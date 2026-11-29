@@ -304,6 +304,32 @@
           "editorHint": "folder_path"
         }
       ]
+    },
+    {
+      "id": "copy_template",
+      "label": "Скопировать шаблон детали",
+      "description": "Копирует файл .sldprt из каталога шаблонов (%ProgramData%\\VELUM\\Templates\\Parts) и открывает его как новую деталь в SolidWorks",
+      "argsSchema": [
+        {
+          "key": "template_id",
+          "label": "Имя шаблона",
+          "type": "string",
+          "required": true,
+          "editorHint": "template_id"
+        },
+        {
+          "key": "target_dir",
+          "label": "Целевая папка",
+          "type": "string",
+          "editorHint": "folder_path"
+        },
+        {
+          "key": "name",
+          "label": "Имя файла детали",
+          "type": "string",
+          "editorHint": "file_name"
+        }
+      ]
     }
   ]
 }

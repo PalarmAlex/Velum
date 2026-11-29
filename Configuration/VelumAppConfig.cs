@@ -109,6 +109,7 @@ namespace Velum.Configuration
           EnsureProductRegistryFolderPathSetting();
           EnsureTechRequirementsFolderPathSetting();
           EnsureAssemblyRegistryFolderPathSetting();
+          EnsureTemplatesFolderPathSetting();
           EnsureDocumentRootPathsSetting();
           TryCreateDirectory(ScenarioReportsFolderPath);
           EnsureDataFolderTree();
@@ -142,6 +143,8 @@ namespace Velum.Configuration
       TryCreateDirectory(ProductRegistryFolderPath);
       TryCreateDirectory(TechRequirementsFolderPath);
       TryCreateDirectory(AssemblyRegistryFolderPath);
+      TryCreateDirectory(TemplatesFolderPath);
+      TryCreateDirectory(TemplatesPartsFolderPath);
     }
 
     /// <summary>
@@ -164,6 +167,22 @@ namespace Velum.Configuration
     public static string AssemblyRegistryFolderPath => GetExpandedDataPathOrDefault(
         "AssemblyRegistryFolderPath",
         Path.Combine(BaseDataPath, "AssemblyRegistry"));
+
+    /// <summary>
+    /// Каталог шаблонов деталей (по умолчанию %ProgramData%\VELUM\Templates).
+    /// Внутри — подпапка <c>Parts</c> с файлами <c>*.sldprt</c> для шага рецепта <c>copy_template</c>.
+    /// </summary>
+    public static string TemplatesFolderPath => GetExpandedDataPathOrDefault(
+        "TemplatesFolderPath",
+        Path.Combine(BaseDataPath, "Templates"));
+
+    /// <summary>
+    /// Каталог файлов-шаблонов деталей <c>*.sldprt</c>
+    /// (по умолчанию %ProgramData%\VELUM\Templates\Parts).
+    /// </summary>
+    public static string TemplatesPartsFolderPath => Path.Combine(
+        TemplatesFolderPath ?? string.Empty,
+        "Parts");
 
     /// <summary>
     /// Путь к корневому каталогу документов на <b>этой</b> машине: <c>Z:\</c> либо
@@ -1128,6 +1147,33 @@ namespace Velum.Configuration
             DefaultVelumDataRootExpression + @"\AssemblyRegistry"));
         doc.Save(ConfigFullPath);
         Logger.Info("Velum: в Settings.xml добавлен AssemblyRegistryFolderPath");
+      }
+      catch (Exception ex)
+      {
+        Logger.Error(ex.Message);
+      }
+    }
+
+    /// <summary>Добавляет путь каталога шаблонов деталей, если ключа ещё нет.</summary>
+    private static void EnsureTemplatesFolderPathSetting()
+    {
+      try
+      {
+        if (!File.Exists(ConfigFullPath))
+          return;
+
+        XDocument doc = XDocument.Load(ConfigFullPath);
+        XElement app = doc.Root?.Element("AppSettings");
+        if (app == null)
+          return;
+
+        if (app.Element("TemplatesFolderPath") != null)
+          return;
+
+        app.Add(new XElement("TemplatesFolderPath",
+            DefaultVelumDataRootExpression + @"\Templates"));
+        doc.Save(ConfigFullPath);
+        Logger.Info("Velum: в Settings.xml добавлен TemplatesFolderPath");
       }
       catch (Exception ex)
       {

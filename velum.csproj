@@ -105,6 +105,7 @@
     <Compile Include="ReactiveCore\RecipeExecutor\RecipeExecutorHandlersBlankSize.cs" />
     <Compile Include="ReactiveCore\RecipeExecutor\RecipeExecutorHandlersRegistry.cs" />
     <Compile Include="ReactiveCore\RecipeExecutor\RecipeExecutorHandlersBomExport.cs" />
+    <Compile Include="ReactiveCore\RecipeExecutor\RecipeExecutorHandlersCopyTemplate.cs" />
     <Compile Include="ReactiveCore\Export\VelumDxfProjectionView.cs" />
     <Compile Include="ReactiveCore\Export\VelumSolidSheetMetalHelper.cs" />
     <Compile Include="ReactiveCore\Export\VelumDxfPartGeometryHelper.cs" />
