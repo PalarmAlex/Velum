@@ -44,14 +44,6 @@ namespace Velum.ReactiveCore
     public IReadOnlyDictionary<string, string> TemplateContext { get; }
 
     /// <summary>
-    /// Переменные психики для плейсхолдеров <c>{V:имя}</c> (параметры гомеостаза, активные
-    /// адаптивные действия). Пустой словарь, если ISIDA недоступна. Заполняется в
-    /// <see cref="RecipeExecutor"/> на UI-потоке SolidWorks.
-    /// </summary>
-    public IReadOnlyDictionary<string, string> PsychicVariables { get; internal set; }
-        = new Dictionary<string, string>();
-
-    /// <summary>
     /// Источник активации действия, из-за которого исполняется рецепт
     /// (безусловный рефлекс, условный рефлекс, автоматизм).
     /// </summary>
@@ -64,14 +56,6 @@ namespace Velum.ReactiveCore
     /// пытается вызвать ту же команду через <c>run_sw_command</c>, шаг пропускается.
     /// </summary>
     public int CommandPatternId { get; internal set; }
-
-    /// <summary>
-    /// Параметры моторного действия из образа (<see cref="ISIDA.Psychic.Automatism.ActionsImagesSystem.ActionsImage.Params"/>).
-    /// Приоритет над <see cref="PsychicVariables"/>: если ключ присутствует в обоих,
-    /// берётся значение из образа. Пустой словарь, если параметры не заданы.
-    /// </summary>
-    public IReadOnlyDictionary<string, string> ImageParams { get; internal set; }
-        = new Dictionary<string, string>();
 
     /// <summary>
     /// Рецепт запущен условным рефлексом: при несовпадении типа документа интерактивные

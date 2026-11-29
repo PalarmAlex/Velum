@@ -105,7 +105,6 @@
     <Compile Include="ReactiveCore\RecipeExecutor\RecipeExecutorHandlersBlankSize.cs" />
     <Compile Include="ReactiveCore\RecipeExecutor\RecipeExecutorHandlersRegistry.cs" />
     <Compile Include="ReactiveCore\RecipeExecutor\RecipeExecutorHandlersBomExport.cs" />
-    <Compile Include="ReactiveCore\RecipeExecutor\RecipeExecutorHandlersGeometry.cs" />
     <Compile Include="ReactiveCore\Export\VelumDxfProjectionView.cs" />
     <Compile Include="ReactiveCore\Export\VelumSolidSheetMetalHelper.cs" />
     <Compile Include="ReactiveCore\Export\VelumDxfPartGeometryHelper.cs" />
@@ -133,8 +132,6 @@
     <Compile Include="ReactiveCore\Export\VelumDxfBatchScanner.cs" />
     <Compile Include="ReactiveCore\Export\VelumDxfBatchDocumentHelper.cs" />
     <Compile Include="ReactiveCore\Export\VelumDxfExportDialogHost.cs" />
-    <Compile Include="ReactiveCore\VelumMotorParamDialogRules.cs" />
-    <Compile Include="ReactiveCore\VelumMotorParamsDialogHost.cs" />
     <Compile Include="ReactiveCore\Export\VelumPdfFileNameHelper.cs" />
     <Compile Include="ReactiveCore\Export\VelumDrawingPathPropertyHelper.cs" />
     <Compile Include="ReactiveCore\Export\VelumDrawingPathSavePropagator.cs" />
@@ -167,9 +164,6 @@
     <Compile Include="ReactiveCore\VelumEnginePulseBridge.cs" />
     <Compile Include="ReactiveCore\VelumRecipeSeqAllocator.cs" />
     <Compile Include="ReactiveCore\VelumRecipeTemplateResolver.cs" />
-    <Compile Include="ReactiveCore\VelumRecipeVariableResolver.cs" />
-    <Compile Include="ReactiveCore\VelumRecipeGeometryRules.cs" />
-    <Compile Include="ReactiveCore\VelumRecipeMotorParameters.cs" />
     <Compile Include="ReactiveCore\VelumRecipeSolidWorksCustomProperties.cs" />
     <Compile Include="ReactiveCore\VelumSolidCustomPropertyTypes.cs" />
     <Compile Include="ReactiveCore\VelumDocumentPropertyTypeDisplayRules.cs" />
@@ -299,9 +293,6 @@
       <DependentUpon>VelumOperatorInfluencesPickerForm.cs</DependentUpon>
     </Compile>
     <Compile Include="Common\Export\VelumDxfExportDialog.cs">
-      <SubType>Form</SubType>
-    </Compile>
-    <Compile Include="Common\VelumMotorParamsDialog.cs">
       <SubType>Form</SubType>
     </Compile>
     <Compile Include="Common\Reflex\VelumConditionedReflexForbidHelper.cs" />
