@@ -23,8 +23,7 @@ namespace Velum.SolidHomeostasis
       if (ctx.HasPartLevelProbeTarget)
       {
         categories |= VelumSolidProbeCategory.PartMaterial |
-                        VelumSolidProbeCategory.ExportDocumentation |
-                        VelumSolidProbeCategory.DocumentParameters;
+                        VelumSolidProbeCategory.ExportDocumentation;
       }
 
       return categories;
