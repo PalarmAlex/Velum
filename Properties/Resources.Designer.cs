@@ -199,5 +199,15 @@ namespace Velum.Properties {
                 return ((System.Drawing.Bitmap)(obj));
             }
         }
+
+        /// <summary>
+        ///   Поиск локализованного ресурса типа System.Drawing.Bitmap.
+        /// </summary>
+        internal static System.Drawing.Bitmap Templates {
+            get {
+                object obj = ResourceManager.GetObject("Templates", resourceCulture);
+                return ((System.Drawing.Bitmap)(obj));
+            }
+        }
   }
 }

@@ -37,6 +37,7 @@ namespace Velum.ReactiveCore
       Register(RecipeExecutorHandlersBomExport.BomExportHandlerId, ExecuteBomExchangeExport);
       Register(RecipeExecutorHandlersBomExport.BomExchangeDialogHandlerId, ExecuteBomExchangeShowDialog);
       Register(RecipeExecutorHandlersCopyTemplate.CopyTemplateHandlerId, ExecuteCopyTemplate);
+      Register(RecipeExecutorHandlersTemplateSelector.ShowTemplateDialogHandlerId, ExecuteShowTemplateDialog);
     }
 
     private static void Register(string handlerId, HandlerDelegate handler)
@@ -332,6 +333,16 @@ namespace Velum.ReactiveCore
           out result);
     }
 
+    private static bool ExecuteShowTemplateDialog(
+        RecipeStepExecutionContext context,
+        IReadOnlyDictionary<string, string> args,
+        out RecipeStepExecutionResult result)
+    {
+      return RecipeExecutorHandlersTemplateSelector.TryExecuteShowTemplateDialog(
+          context.StepIndex,
+          out result);
+    }
+
     /// <summary>true, если все invoke-шаги допускают отсутствие активного ModelDoc.</summary>
     internal static bool AllowsNullModelDoc(IReadOnlyList<RecipeStepDefinition> steps)
     {
@@ -354,6 +365,8 @@ namespace Velum.ReactiveCore
         if (string.Equals(handler, RecipeExecutorHandlersRegistry.ShowProblemsHandlerId, StringComparison.OrdinalIgnoreCase))
           continue;
         if (string.Equals(handler, RecipeExecutorHandlersBomExport.BomExchangeDialogHandlerId, StringComparison.OrdinalIgnoreCase))
+          continue;
+        if (string.Equals(handler, RecipeExecutorHandlersTemplateSelector.ShowTemplateDialogHandlerId, StringComparison.OrdinalIgnoreCase))
           continue;
         return false;
       }

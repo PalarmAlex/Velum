@@ -103,7 +103,7 @@ recipes:
 
   - id: make_base_plate
     display_name: Создать плиту базовую из шаблона
-    description: Копирует шаблон base_plate.sldprt и открывает как новую деталь
+    description: Создаёт новую деталь из шаблона base_plate каталога шаблонов (NewDocument)
     adaptive_action_id: 51
     reactive_eligible: true
     steps:

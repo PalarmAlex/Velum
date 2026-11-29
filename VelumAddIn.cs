@@ -460,6 +460,23 @@ namespace Velum
         case Velum_Commands.Help:
           OpenHelp();
           break;
+
+        case Velum_Commands.Templates:
+          OpenTemplateSelectorForm();
+          break;
+      }
+    }
+
+    private void OpenTemplateSelectorForm()
+    {
+      try
+      {
+        var swApp = Application as ISwApplication;
+        Velum.UI.DocumentTemplates.VelumTemplateSelectorFormHost.TryShow(swApp);
+      }
+      catch (Exception ex)
+      {
+        MessageBox.Show(FormatExceptionForUi(ex), "Velum", MessageBoxButtons.OK, MessageBoxIcon.Error);
       }
     }
 
@@ -634,6 +651,12 @@ namespace Velum
         case Velum_Commands.Help:
           state.Enabled = true;
           break;
+
+        case Velum_Commands.Templates:
+          // Шаблоны: активен при отсутствии документа или активной сборке;
+          // заблокирован при активной детали.
+          state.Enabled = !IsActivePartDocument();
+          break;
       }
     }
 
@@ -660,6 +683,22 @@ namespace Velum
         ModelDoc2 active = swApp?.Sw?.IActiveDoc2 as ModelDoc2;
         return active != null &&
                active.GetType() == (int)swDocumentTypes_e.swDocDRAWING;
+      }
+      catch
+      {
+        return false;
+      }
+    }
+
+    /// <summary>true, если активный документ — деталь.</summary>
+    private bool IsActivePartDocument()
+    {
+      try
+      {
+        var swApp = this.Application as ISwApplication;
+        ModelDoc2 active = swApp?.Sw?.IActiveDoc2 as ModelDoc2;
+        return active != null &&
+               active.GetType() == (int)swDocumentTypes_e.swDocPART;
       }
       catch
       {
@@ -876,6 +915,17 @@ namespace Velum
           showInCmdTabBox: true,
           textStyle: RibbonTabTextDisplay_e.TextBelow)]
       Help = 11,
+
+      [Title("Шаблоны")]
+      [Description("Создать документ (деталь/сборку/чертёж) из каталога шаблонов.")]
+      [Icon(typeof(Resources), nameof(Resources.Templates))]
+      [CommandItemInfo(
+          hasMenu: true,
+          hasToolbar: true,
+          suppWorkspaces: WorkspaceTypes_e.AllDocuments,
+          showInCmdTabBox: true,
+          textStyle: RibbonTabTextDisplay_e.TextBelow)]
+      Templates = 12,
     }
 
     /// <summary>

@@ -3,101 +3,117 @@
 <head>
   <meta http-equiv="X-UA-Compatible" content="IE=edge" />
   <meta charset="utf-8" />
-  <title>Handler copy_template — Справка Velum</title>
+  <title>Шаблоны документов — Справка Velum</title>
   <link rel="stylesheet" href="../styles.css" />
 </head>
 <body>
   <div class="layout">
     <div id="velum-nav" class="nav" data-base="../"></div>
     <div class="content">
-      <h1>Handler copy_template — копирование шаблона детали</h1>
-      <p class="lead">Открывает копию типового шаблона детали <code>*.sldprt</code> как новый документ SolidWorks.</p>
-      <p class="meta">Раздел: <code>copy-template</code> · Файл: <code>RecipeExecutorHandlersCopyTemplate.cs</code></p>
+      <h1>Шаблоны документов</h1>
+      <p class="lead">Создание деталей, сборок и чертежей из каталога шаблонов SolidWorks без копирования файлов на диск.</p>
+      <p class="meta">Раздел: <code>copy-template</code> · Файлы: <code>RecipeExecutorHandlersCopyTemplate.cs</code>, <code>RecipeExecutorHandlersTemplateSelector.cs</code>, <code>VelumTemplateSelectorForm.cs</code></p>
 
       <h2>Назначение</h2>
       <p>
-        Handler <code>copy_template</code> предназначен для создания новых деталей из типовых шаблонов.
-        Вместо генерации геометрии примитивами (линии, прямоугольники, выдавливания) —
-        используется заранее подготовленная деталь SolidWorks с именованными параметрами
-        (размеры эскизов, свойства, формулы).
+        Механизм шаблонов создаёт новые документы SolidWorks через <code>NewDocument</code> из каталога
+        <code>%ProgramData%\VELUM\Templates\</code>. Шаблоны описаны в файле
+        <code>document-templates.json</code>; сам файл шаблона (<code>.sldprt</code>, <code>.sldasm</code>, <code>.slddrw</code>)
+        используется как эталон, но не копируется в рабочую папку.
       </p>
       <p>
-        <strong>Handler делает ровно одно:</strong> копирует файл шаблона в целевую папку
-        и открывает его как новую деталь. Значения параметров уже заданы в шаблоне —
-        менять их не нужно. Изменение параметров — отдельная задача.
+        Доступны два способа: пункт меню <strong>Шаблоны</strong> (интерактивный выбор) и handler рецепта
+        <code>copy_template</code> (автоматическое создание по <code>template_id</code>).
       </p>
 
-      <h2>Параметры шага</h2>
+      <h2>Пункт меню «Шаблоны»</h2>
+      <p>
+        Команда открывает форму выбора шаблона с тремя вкладками: <strong>Детали</strong>, <strong>Сборки</strong>, <strong>Чертёж</strong>.
+        В форме доступны поиск по идентификатору/имени/описанию, предпросмотр параметров и изменение их значений перед созданием.
+      </p>
+      <ul>
+        <li><strong>Активен</strong> при отсутствии открытого документа или при активной сборке.</li>
+        <li><strong>Заблокирован</strong> при активной детали (чтобы не создавать документ в неподходящем контексте).</li>
+        <li>Если активна сборка и выбран шаблон детали — компонент вставляется как <strong>виртуальная деталь</strong> (<code>InsertNewVirtualPart</code>).</li>
+        <li>Отмена диалога или блокировка при активной детали не прерывает выполнение рецепта.</li>
+      </ul>
+
+      <h2>Handler <code>copy_template</code></h2>
+      <p>Создаёт документ из шаблона по идентификатору. В рецепте указывается только <code>template_id</code>; место хранения шаблонов задаётся каталогом.</p>
+
       <table>
         <thead><tr><th>Ключ</th><th>Обяз.</th><th>Описание</th></tr></thead>
         <tbody>
           <tr>
             <td><code>template_id</code></td>
             <td>Да</td>
-            <td>Имя файла шаблона без расширения <code>.sldprt</code> (например, <code>base_plate</code>).</td>
+            <td>Идентификатор шаблона из <code>document-templates.json</code> (например, <code>base_plate</code>).</td>
           </tr>
           <tr>
-            <td><code>target_dir</code></td>
+            <td><code>param.&lt;имя&gt;</code></td>
             <td>Нет</td>
-            <td>Целевая папка для создаваемой детали. Если не задан — используется папка текущего активного документа.</td>
-          </tr>
-          <tr>
-            <td><code>name</code></td>
-            <td>Нет</td>
-            <td>Имя создаваемой детали. Если не задан — генерируется автоматически: <code>&lt;template_id&gt;_YYYYMMDD_HHmmss.sldprt</code>. При совпадении имени добавляется суффикс <code>_1</code>, <code>_2</code> и т.д.</td>
+            <td>Переопределение значения параметра шаблона. Значение по умолчанию берётся из каталога; аргумент шага имеет приоритет.</td>
           </tr>
         </tbody>
       </table>
 
-      <h2>Пример использования в рецепте</h2>
+      <h3>Пример в рецепте</h3>
       <pre><code>steps:
   - type: invoke
     handler: copy_template
     template_id: base_plate
-    # target_dir — опционально, берётся из активного документа
-    # name — опционально, генерируется автоматически</code></pre>
+    # param.thickness: "10"  # необязательно: переопределить параметр шаблона</code></pre>
+
+      <h2>Handler <code>show_template_dialog</code></h2>
+      <p>Открывает модальную форму выбора шаблона. Аргументов не требует. Результат отмены/блокировки возвращается как успешный шаг с сообщением (<code>cancelled</code> / <code>blocked_active_part</code>), чтобы не прерывать рецепт.</p>
+      <pre><code>steps:
+  - type: invoke
+    handler: show_template_dialog</code></pre>
 
       <h2>Алгоритм</h2>
       <ol>
-        <li><strong>Поиск шаблона:</strong> ищет файл <code>&lt;TemplatesPartsFolderPath&gt;/&lt;template_id&gt;.sldprt</code>.</li>
-        <li><strong>Определение папки:</strong> если <code>target_dir</code> не задан — берёт папку из <code>modelDoc.GetPathName()</code>.</li>
-        <li><strong>Генерация имени:</strong> если <code>name</code> не задан — генерирует уникальное имя с временной меткой.</li>
-        <li><strong>Копирование файла:</strong> <code>File.Copy()</code> из каталога шаблонов в целевую папку.</li>
-        <li><strong>Открытие в SolidWorks:</strong> <code>sw.OpenDoc6()</code> с типом <code>swDocPART</code>.</li>
-        <li><strong>Активация:</strong> <code>sw.ActivateDoc3()</code> — новая деталь становится активной.</li>
+        <li><strong>Загрузка каталога:</strong> читается <code>%ProgramData%\VELUM\Templates\document-templates.json</code>.</li>
+        <li><strong>Поиск шаблона:</strong> выбирается запись по <code>template_id</code>, проверяется наличие файла <code>templateFile</code>.</li>
+        <li><strong>Создание документа:</strong> <code>ISldWorks.NewDocument(templatePath, ...)</code> возвращает <code>ModelDoc2</code>.</li>
+        <li><strong>Виртуальная вставка (деталь в сборке):</strong> если активна сборка и шаблон — деталь, вызывается <code>InsertNewVirtualPart(null, out comp)</code>, параметры применяются к документу компонента.</li>
+        <li><strong>Параметры:</strong> значения по умолчанию из каталога объединяются с <code>param.*</code> из шага; свойства записываются через <code>CustomPropertyManager.Set2/Add3</code>, затем <code>EditRebuild3()</code>.</li>
       </ol>
 
       <h2>Каталог шаблонов</h2>
       <p>
-        Каталог шаблонов задаётся в настройках Velum: <code>%ProgramData%\VELUM\Templates\Parts\</code>.
-        Путь хранится в параметре <code>TemplatesFolderPath</code> файла <code>Settings.xml</code>
-        и автоматически создаётся при первом запуске.
+        Каталог: <code>%ProgramData%\VELUM\Templates\</code>. Файл описания: <code>document-templates.json</code>.
+        Рядом с ним размещаются файлы шаблонов, указанные в <code>templateFile</code>.
       </p>
-
-      <h2>Шаблон детали</h2>
-      <p>
-        Файл шаблона — обычная деталь SolidWorks (<code>*.sldprt</code>) с именованными параметрами:
-      </p>
-      <ul>
-        <li><strong>Именованные размеры:</strong> размеры эскизов, привязанные к параметрам (например, <code>D1@Эскиз1</code>).</li>
-        <li><strong>Custom Properties:</strong> свойства детали, ссылающиеся на именованные размеры.</li>
-        <li><strong>Формулы:</strong> зависимости между параметрами (например, <code>spacing = length / (holes + 1)</code>).</li>
-      </ul>
-      <p>
-        Значения по умолчанию уже заданы в шаблоне — handler их не меняет.
-      </p>
+      <pre><code>{
+  "schemaVersion": "1.0",
+  "templates": [
+    {
+      "templateId": "base_plate",
+      "displayName": "Плита базовая",
+      "description": "Базовая плита",
+      "documentType": "part",
+      "templateFile": "Parts/base_plate.sldprt",
+      "parameters": [
+        { "name": "thickness", "type": "number", "defaultValue": "5" }
+      ]
+    }
+  ]
+}</code></pre>
 
       <h2>Коды результатов</h2>
       <table>
         <thead><tr><th>Результат</th><th>Значение</th><th>Описание</th></tr></thead>
         <tbody>
-          <tr><td><code>copied &lt;path&gt;</code></td><td>Успех</td><td>Деталь скопирована и открыта</td></tr>
+          <tr><td><code>created:&lt;id&gt;</code></td><td>Успех</td><td>Документ создан из шаблона</td></tr>
+          <tr><td><code>virtual_part_inserted:&lt;id&gt;</code></td><td>Успех</td><td>Виртуальная деталь вставлена в активную сборку</td></tr>
+          <tr><td><code>cancelled</code></td><td>Успех (диалог)</td><td>Пользователь отменил выбор; рецепт продолжается</td></tr>
+          <tr><td><code>blocked_active_part</code></td><td>Успех (диалог)</td><td>Активна деталь, создание заблокировано; рецепт продолжается</td></tr>
           <tr><td><code>missing_template_id</code></td><td>Ошибка</td><td>Не задан <code>template_id</code></td></tr>
-          <tr><td><code>templates_dir_not_found</code></td><td>Ошибка</td><td>Каталог шаблонов не существует</td></tr>
-          <tr><td><code>template_not_found:&lt;id&gt;</code></td><td>Ошибка</td><td>Файл шаблона не найден</td></tr>
-          <tr><td><code>target_dir_not_found</code></td><td>Ошибка</td><td>Целевая папка не существует</td></tr>
-          <tr><td><code>copy_failed</code></td><td>Ошибка</td><td>Не удалось скопировать файл</td></tr>
-          <tr><td><code>open_failed</code></td><td>Ошибка</td><td><code>sw.OpenDoc6</code> вернул null</td></tr>
+          <tr><td><code>catalog_load_failed:&lt;msg&gt;</code></td><td>Ошибка</td><td>Не удалось прочитать каталог шаблонов</td></tr>
+          <tr><td><code>template_not_found:&lt;id&gt;</code></td><td>Ошибка</td><td>Шаблон не найден в каталоге</td></tr>
+          <tr><td><code>template_file_not_found:&lt;path&gt;</code></td><td>Ошибка</td><td>Файл шаблона отсутствует на диске</td></tr>
+          <tr><td><code>new_document_failed</code></td><td>Ошибка</td><td><code>NewDocument</code> вернул null</td></tr>
+          <tr><td><code>insert_virtual_part_failed:&lt;code&gt;</code></td><td>Ошибка</td><td>Не удалось вставить виртуальную деталь</td></tr>
         </tbody>
       </table>
 

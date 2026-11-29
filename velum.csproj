@@ -106,6 +106,7 @@
     <Compile Include="ReactiveCore\RecipeExecutor\RecipeExecutorHandlersRegistry.cs" />
     <Compile Include="ReactiveCore\RecipeExecutor\RecipeExecutorHandlersBomExport.cs" />
     <Compile Include="ReactiveCore\RecipeExecutor\RecipeExecutorHandlersCopyTemplate.cs" />
+    <Compile Include="ReactiveCore\RecipeExecutor\RecipeExecutorHandlersTemplateSelector.cs" />
     <Compile Include="ReactiveCore\Export\VelumDxfProjectionView.cs" />
     <Compile Include="ReactiveCore\Export\VelumSolidSheetMetalHelper.cs" />
     <Compile Include="ReactiveCore\Export\VelumDxfPartGeometryHelper.cs" />
@@ -562,8 +563,14 @@
       <SubType>Form</SubType>
     </Compile>
     <Compile Include="Common\VelumSensorPrimariesBufferForm.Designer.cs">
-      <DependentUpon>VelumSensorPrimariesBufferForm.cs</DependentUpon>
+      <DependentUpon>VelumSensorPrimariesBufferForm.cs</DependentUpon>   
     </Compile>
+    <Compile Include="Common\DocumentTemplates\VelumDocumentTemplateModels.cs" />
+    <Compile Include="Common\DocumentTemplates\VelumDocumentTemplateCatalogLoader.cs" />
+    <Compile Include="Common\DocumentTemplates\VelumTemplateSelectorForm.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="Common\DocumentTemplates\VelumTemplateSelectorFormHost.cs" />
     <Compile Include="VelumAddIn.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
     <Compile Include="Properties\Resources.Designer.cs">

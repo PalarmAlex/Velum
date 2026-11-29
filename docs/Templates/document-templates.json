@@ -1,0 +1,77 @@
+{
+  "schemaVersion": "templates-catalog/1",
+  "templates": [
+    {
+      "templateId": "base_plate",
+      "displayName": "Плита базовая",
+      "description": "Прямоугольная плита с четырьмя крепёжными отверстиями. Параметры — габариты и диаметр отверстий.",
+      "documentType": "part",
+      "templateFile": "Parts/base_plate.prtdot",
+      "parameters": [
+        { "name": "Длина", "type": "number", "defaultValue": "120" },
+        { "name": "Ширина", "type": "number", "defaultValue": "80" },
+        { "name": "Толщина", "type": "number", "defaultValue": "5" },
+        { "name": "Диаметр_отверстий", "type": "number", "defaultValue": "6.5" }
+      ]
+    },
+    {
+      "templateId": "flange_round",
+      "displayName": "Фланец круглый",
+      "description": "Круглый фланец с bolt-циклом отверстий по окружности.",
+      "documentType": "part",
+      "templateFile": "Parts/flange_round.prtdot",
+      "parameters": [
+        { "name": "Диаметр_внешний", "type": "number", "defaultValue": "160" },
+        { "name": "Толщина", "type": "number", "defaultValue": "10" },
+        { "name": "Диаметр_отверстий", "type": "number", "defaultValue": "9" },
+        { "name": "Количество_отверстий", "type": "number", "defaultValue": "6" }
+      ]
+    },
+    {
+      "templateId": "bracket_std",
+      "displayName": "Кронштейн стандартный",
+      "description": "Г-образный кронштейн из листовой стали с рёбрами жёсткости.",
+      "documentType": "part",
+      "templateFile": "Parts/bracket_std.prtdot",
+      "parameters": [
+        { "name": "Высота", "type": "number", "defaultValue": "100" },
+        { "name": "База", "type": "number", "defaultValue": "70" },
+        { "name": "Толщина", "type": "number", "defaultValue": "4" }
+      ]
+    },
+    {
+      "templateId": "housing_standard",
+      "displayName": "Корпус стандартный",
+      "description": "Сборка корпуса: основание, крышка, крепёж.",
+      "documentType": "assembly",
+      "templateFile": "Assemblies/housing_standard.asmdot",
+      "parameters": [
+        { "name": "Габарит_Д", "type": "number", "defaultValue": "200" },
+        { "name": "Габарит_Ш", "type": "number", "defaultValue": "150" },
+        { "name": "Габарит_В", "type": "number", "defaultValue": "90" }
+      ]
+    },
+    {
+      "templateId": "drive_unit",
+      "displayName": "Привод в сборе",
+      "description": "Мотор-редуктор с муфтой на опорной плите.",
+      "documentType": "assembly",
+      "templateFile": "Assemblies/drive_unit.asmdot",
+      "parameters": [
+        { "name": "Момент", "type": "number", "defaultValue": "12" },
+        { "name": "Обороты", "type": "number", "defaultValue": "1500" }
+      ]
+    },
+    {
+      "templateId": "drawing_a3",
+      "displayName": "Чертёг А3 основная надпись",
+      "description": "Лист А3 со штампом по ЕСКД, рамка и основная надпись заполнены из свойств.",
+      "documentType": "drawing",
+      "templateFile": "Drawings/drawing_a3.drwdot",
+      "parameters": [
+        { "name": "Масштаб", "type": "text", "defaultValue": "1:1" },
+        { "name": "Обозначение", "type": "text", "defaultValue": "" }
+      ]
+    }
+  ]
+}
