@@ -23,7 +23,7 @@ namespace Velum.ReactiveCore
 
     /// <summary>
     /// Создаёт документ по template_id из каталога шаблонов и применяет параметры.
-    /// Если активна сборка и шаблон — деталь, вставляет виртуальный компонент.
+    /// Если активна сборка и шаблон — деталь, вставляет компонент с деревом построения шаблона.
     /// </summary>
     /// <param name="index">Индекс шага рецепта.</param>
     /// <param name="parameters">Аргументы шага: template_id (обязателен), param.&lt;имя&gt; (опц.).</param>
@@ -66,13 +66,15 @@ namespace Velum.ReactiveCore
         return false;
       }
 
-      // 3. Резолвим путь к файлу шаблона (.prtdot/.asmdot/.drwdot)
-      string templatePath = VelumDocumentTemplateCatalogLoader.ResolveTemplateFilePath(entry);
-      if (string.IsNullOrEmpty(templatePath))
+      // 3. Резолвим путь к файлу шаблона (.prtdot/.asmdot/.drwdot) — с причиной отказа
+      string templatePath;
+      string resolveError;
+      if (!VelumDocumentTemplateCatalogLoader.TryResolveTemplateFilePath(
+              entry, out templatePath, out resolveError))
       {
         result = new RecipeStepExecutionResult(
             index, "invoke", false, false, "template_file_missing:" + entry.TemplateFile);
-        Logger.Warning("Velum copy_template: файл шаблона не найден — " + entry.TemplateFile);
+        Logger.Warning("Velum copy_template: файл шаблона недоступен — " + resolveError);
         return false;
       }
 
@@ -88,8 +90,6 @@ namespace Velum.ReactiveCore
             return CreatePartFromTemplate(index, entry, templatePath, paramValues, modelDoc, sw, out result);
 
           case VelumTemplateDocumentType.Assembly:
-            return CreateDocumentFromTemplate(index, entry, templatePath, paramValues, sw, out result);
-
           case VelumTemplateDocumentType.Drawing:
             return CreateDocumentFromTemplate(index, entry, templatePath, paramValues, sw, out result);
 
@@ -147,7 +147,7 @@ namespace Velum.ReactiveCore
     }
 
     /// <summary>
-    /// Создаёт новый документ (сборку/чертёж) из шаблона через NewDocument, применяет параметры, активирует.
+    /// Создаёт новый документ (сборку/чертёж) из шаблона, применяет параметры, активирует.
     /// </summary>
     private static bool CreateDocumentFromTemplate(
         int index,
@@ -157,34 +157,23 @@ namespace Velum.ReactiveCore
         SldWorks sw,
         out RecipeStepExecutionResult result)
     {
-      object newDocObj = sw.NewDocument(templatePath, 0, 0d, 0d);
-      ModelDoc2 newDoc = newDocObj as ModelDoc2;
-      if (newDoc == null)
+      string error;
+      if (!VelumTemplateDocumentFactory.TryCreateDocument(sw, templatePath, entry, paramValues, out error))
       {
         result = new RecipeStepExecutionResult(
             index, "invoke", false, false, "new_document_failed:" + entry.TemplateId);
-        Logger.Error("Velum copy_template: NewDocument вернул null для шаблона " + entry.TemplateId);
+        Logger.Error("Velum copy_template: " + error);
         return false;
       }
 
-      ApplyParameters(newDoc, paramValues);
-
-      string docName = string.Empty;
-      try { docName = newDoc.GetTitle() ?? string.Empty; }
-      catch { }
-
-      int activateErrors = 0;
-      if (!string.IsNullOrEmpty(docName))
-        sw.ActivateDoc3(docName, true, (int)swRebuildOnActivation_e.swDontRebuildActiveDoc, ref activateErrors);
-
       result = new RecipeStepExecutionResult(
           index, "invoke", true, false, "created_from_template:" + entry.TemplateId);
-      Logger.Info("Velum copy_template OK template=" + entry.TemplateId + " doc=" + docName);
+      Logger.Info("Velum copy_template OK template=" + entry.TemplateId);
       return true;
     }
 
     /// <summary>
-    /// Деталь: если активна сборка — вставляем виртуальный компонент (InsertNewVirtualPart);
+    /// Деталь: если активна сборка — вставляем компонент с деревом построения шаблона;
     /// иначе создаём новый документ из шаблона.
     /// </summary>
     private static bool CreatePartFromTemplate(
@@ -209,19 +198,22 @@ namespace Velum.ReactiveCore
 
       if (activeIsAssembly)
       {
-        return InsertVirtualPartFromTemplate(index, entry, templatePath, paramValues, modelDoc, sw, out result);
+        return InsertPartFromTemplate(index, entry, templatePath, paramValues, modelDoc, sw, out result);
       }
 
       return CreateDocumentFromTemplate(index, entry, templatePath, paramValues, sw, out result);
     }
 
     /// <summary>
-    /// Вставка детали-шаблона как виртуального компонента в активную сборку.
-    /// Используется <c>IAssemblyDoc.InsertNewVirtualPart</c>: face/plane = null → первый топ-флейм.
-    /// Шаблон prtdot подставляется как путь имени новой детали (InsertNewPart2-подобный механизм
-    /// для виртуальных частей недоступен), поэтому после вставки применяется имя шаблона и параметры.
+    /// Вставка детали-шаблона в активную сборку.
     /// </summary>
-    private static bool InsertVirtualPartFromTemplate(
+    /// <remarks>
+    /// <c>IAssemblyDoc.InsertNewVirtualPart</c> создаёт ПУСТУЮ виртуальную деталь — дерево
+    /// построения шаблона в неё не переносится. Поэтому фабрика сначала создаёт деталь из
+    /// <c>.prtdot</c>, сохраняет её во временный файл, добавляет компонентом
+    /// (<c>AddComponent5</c>) и только затем делает виртуальной (<c>MakeVirtual2</c>).
+    /// </remarks>
+    private static bool InsertPartFromTemplate(
         int index,
         VelumDocumentTemplateEntry entry,
         string templatePath,
@@ -230,95 +222,20 @@ namespace Velum.ReactiveCore
         SldWorks sw,
         out RecipeStepExecutionResult result)
     {
-      result = null;
-
-      IAssemblyDoc asmDoc = assemblyDoc as IAssemblyDoc;
-      if (asmDoc == null)
-      {
-        result = new RecipeStepExecutionResult(index, "invoke", false, false, "assembly_cast_failed");
-        return false;
-      }
-
-      Component2 inserted;
-      int insertRes = asmDoc.InsertNewVirtualPart(null, out inserted);
-      if (insertRes == 0 || inserted == null)
+      string error;
+      if (!VelumTemplateDocumentFactory.TryInsertPartIntoAssembly(
+              sw, assemblyDoc, templatePath, entry, paramValues, out error))
       {
         result = new RecipeStepExecutionResult(
-            index, "invoke", false, false, "insert_virtual_part_failed:" + insertRes);
-        Logger.Warning("Velum copy_template: InsertNewVirtualPart вернул " + insertRes);
+            index, "invoke", false, false, "insert_virtual_part_failed:" + entry.TemplateId);
+        Logger.Error("Velum copy_template: " + error);
         return false;
-      }
-
-      ModelDoc2 partDoc = inserted.GetModelDoc2() as ModelDoc2;
-      if (partDoc != null)
-      {
-        ApplyParameters(partDoc, paramValues);
       }
 
       result = new RecipeStepExecutionResult(
           index, "invoke", true, false, "virtual_part_inserted:" + entry.TemplateId);
-      Logger.Info("Velum copy_template: виртуальная деталь вставлена из шаблона " + entry.TemplateId);
+      Logger.Info("Velum copy_template: деталь вставлена в сборку из шаблона " + entry.TemplateId);
       return true;
-    }
-
-    /// <summary>
-    /// Применяет значения параметров к документу: записывает пользовательские свойства
-    /// через CustomPropertyManager (числовые — как number, остальные — как text) и перестраивает модель.
-    /// </summary>
-    private static void ApplyParameters(ModelDoc2 doc, Dictionary<string, string> paramValues)
-    {
-      if (doc?.Extension == null || paramValues == null || paramValues.Count == 0)
-        return;
-
-      foreach (KeyValuePair<string, string> kv in paramValues)
-      {
-        if (string.IsNullOrWhiteSpace(kv.Key) || string.IsNullOrWhiteSpace(kv.Value))
-          continue;
-
-        try
-        {
-          CustomPropertyManager cpm = doc.Extension.CustomPropertyManager[string.Empty];
-          if (cpm == null)
-            continue;
-
-          swCustomInfoType_e propType = swCustomInfoType_e.swCustomInfoText;
-          double numVal;
-          if (double.TryParse(kv.Value.Trim(),
-              System.Globalization.NumberStyles.Float,
-              System.Globalization.CultureInfo.InvariantCulture,
-              out numVal))
-          {
-            propType = swCustomInfoType_e.swCustomInfoNumber;
-          }
-
-          string name = kv.Key.Trim();
-          string val = kv.Value;
-
-          int setResult = cpm.Set2(name, val);
-          if (setResult != 0)
-          {
-            int addResult = cpm.Add3(name, (int)propType, val,
-                (int)swCustomPropertyAddOption_e.swCustomPropertyReplaceValue);
-            if (addResult != 0)
-            {
-              Logger.Warning("Velum copy_template: не удалось задать свойство " + name +
-                  " setResult=" + setResult + " addResult=" + addResult);
-            }
-          }
-        }
-        catch (Exception ex)
-        {
-          Logger.Warning("Velum copy_template: исключение при задании свойства " + kv.Key + " — " + ex.Message);
-        }
-      }
-
-      try
-      {
-        doc.EditRebuild3();
-      }
-      catch
-      {
-      }
     }
   }
 }

@@ -566,9 +566,23 @@
       <DependentUpon>VelumSensorPrimariesBufferForm.cs</DependentUpon>   
     </Compile>
     <Compile Include="Common\DocumentTemplates\VelumDocumentTemplateModels.cs" />
+    <Compile Include="Common\DocumentTemplates\VelumTemplateCatalogModels.cs" />
+    <Compile Include="Common\DocumentTemplates\VelumTemplateCatalogRules.cs" />
+    <Compile Include="Common\DocumentTemplates\VelumDocumentTemplateStore.cs" />
     <Compile Include="Common\DocumentTemplates\VelumDocumentTemplateCatalogLoader.cs" />
+    <Compile Include="Common\DocumentTemplates\VelumTemplateDocumentFactory.cs" />
+    <Compile Include="Common\DocumentTemplates\VelumTemplateIcons.cs" />
+    <Compile Include="Common\DocumentTemplates\VelumTemplateFolderDescriptionForm.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="Common\DocumentTemplates\VelumTemplateFolderDescriptionForm.Designer.cs">
+      <DependentUpon>VelumTemplateFolderDescriptionForm.cs</DependentUpon>
+    </Compile>
     <Compile Include="Common\DocumentTemplates\VelumTemplateSelectorForm.cs">
       <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="Common\DocumentTemplates\VelumTemplateSelectorForm.Designer.cs">
+      <DependentUpon>VelumTemplateSelectorForm.cs</DependentUpon>
     </Compile>
     <Compile Include="Common\DocumentTemplates\VelumTemplateSelectorFormHost.cs" />
     <Compile Include="VelumAddIn.cs" />
@@ -597,6 +611,9 @@
     </EmbeddedResource>
     <EmbeddedResource Include="Common\VelumAgentBrickDetailForm.resx">
       <DependentUpon>VelumAgentBrickDetailForm.cs</DependentUpon>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Common\DocumentTemplates\VelumTemplateFolderDescriptionForm.resx">
+      <DependentUpon>VelumTemplateFolderDescriptionForm.cs</DependentUpon>
     </EmbeddedResource>
     <EmbeddedResource Include="Common\DocumentProperties\VelumDocumentPropertyPickerForm.resx">
       <DependentUpon>VelumDocumentPropertyPickerForm.cs</DependentUpon>

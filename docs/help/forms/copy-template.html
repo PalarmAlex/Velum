@@ -12,13 +12,13 @@
     <div class="content">
       <h1>Шаблоны документов</h1>
       <p class="lead">Создание деталей, сборок и чертежей из каталога шаблонов SolidWorks без копирования файлов на диск.</p>
-      <p class="meta">Раздел: <code>copy-template</code> · Файлы: <code>RecipeExecutorHandlersCopyTemplate.cs</code>, <code>RecipeExecutorHandlersTemplateSelector.cs</code>, <code>VelumTemplateSelectorForm.cs</code></p>
+      <p class="meta">Раздел: <code>templates</code> · Файлы: <code>VelumTemplateSelectorForm.cs</code>, <code>VelumDocumentTemplateStore.cs</code>, <code>VelumTemplateCatalogRules.cs</code>, <code>VelumTemplateDocumentFactory.cs</code>, <code>RecipeExecutorHandlersCopyTemplate.cs</code>, <code>RecipeExecutorHandlersTemplateSelector.cs</code></p>
 
       <h2>Назначение</h2>
       <p>
         Механизм шаблонов создаёт новые документы SolidWorks через <code>NewDocument</code> из каталога
         <code>%ProgramData%\VELUM\Templates\</code>. Шаблоны описаны в файле
-        <code>document-templates.json</code>; сам файл шаблона (<code>.sldprt</code>, <code>.sldasm</code>, <code>.slddrw</code>)
+        <code>document-templates.json</code>; сам файл шаблона (<code>.prtdot</code>, <code>.asmdot</code>, <code>.drwdot</code>)
         используется как эталон, но не копируется в рабочую папку.
       </p>
       <p>
@@ -26,17 +26,64 @@
         <code>copy_template</code> (автоматическое создание по <code>template_id</code>).
       </p>
 
-      <h2>Пункт меню «Шаблоны»</h2>
+      <h2>Дерево каталогов шаблонов</h2>
       <p>
-        Команда открывает форму выбора шаблона с тремя вкладками: <strong>Детали</strong>, <strong>Сборки</strong>, <strong>Чертёж</strong>.
-        В форме доступны поиск по идентификатору/имени/описанию, предпросмотр параметров и изменение их значений перед созданием.
+        Каталог шаблонов — это <strong>только реестр ссылок</strong>, как реестр документов
+        (<code>VelumProductRegistryForm</code>). В <code>document-templates.json</code> хранится раскладка:
+        каталоги дерева (<code>folders</code>) и у каждой записи шаблона — ссылка на каталог
+        (<code>folderId</code>) и на файл (<code>templateFile</code>).
       </p>
       <ul>
-        <li><strong>Активен</strong> при отсутствии открытого документа или при активной сборке.</li>
-        <li><strong>Заблокирован</strong> при активной детали (чтобы не создавать документ в неподходящем контексте).</li>
-        <li>Если активна сборка и выбран шаблон детали — компонент вставляется как <strong>виртуальная деталь</strong> (<code>InsertNewVirtualPart</code>).</li>
+        <li>Создание каталога не создаёт папку на диске.</li>
+        <li>Переименование каталога не переименовывает папку и файлы шаблонов.</li>
+        <li>Перемещение каталога в дереве не перемещает файлы; записи шаблонов остаются привязанными к своему каталогу.</li>
+        <li>Удаление каталога не удаляет файлы: записи шаблонов перепривязываются к родительскому каталогу удаляемого.</li>
+        <li>Перетаскивание записи шаблона в другой каталог меняет только <code>folderId</code> — файл остаётся на месте.</li>
+      </ul>
+
+      <h2>Пункт меню «Шаблоны»</h2>
+      <p>
+        Команда открывает форму выбора шаблона: слева — дерево каталогов шаблонов, справа — список шаблонов
+        выбранного каталога (включая вложенные), внизу — параметры выбранного шаблона.
+      </p>
+      <ul>
+        <li><strong>Активна</strong> при отсутствии открытого документа или при активной сборке.</li>
+        <li><strong>Заблокирована</strong> при активной детали (чтобы не создавать документ в неподходящем контексте).</li>
+        <li>Если активна сборка и выбран шаблон детали — деталь вставляется компонентом с деревом построения шаблона.</li>
         <li>Отмена диалога или блокировка при активной детали не прерывает выполнение рецепта.</li>
       </ul>
+
+      <h3>Дерево каталогов</h3>
+      <table>
+        <thead><tr><th>Действие</th><th>Как выполнить</th><th>Результат</th></tr></thead>
+        <tbody>
+          <tr><td>Добавить каталог</td><td><kbd>Insert</kbd>, контекстное меню «Добавить»</td><td>Создаётся вложенный каталог выбранного; имя сразу редактируется</td></tr>
+          <tr><td>Переименовать</td><td><kbd>F2</kbd>, повторный клик по имени</td><td>Меняется только имя в каталоге шаблонов</td></tr>
+          <tr><td>Описание</td><td>Контекстное меню «Описание»</td><td>Описание хранится в каталоге и видно в дереве/подсказке</td></tr>
+          <tr><td>Переместить в другой каталог</td><td>Перетаскивание узла на узел</td><td>Меняется <code>parentId</code>; шаблоны переезжают вместе с каталогом</td></tr>
+          <tr><td>Изменить порядок</td><td>Контекстное меню «Вверх» / «Вниз»</td><td>Меняется <code>sortOrder</code> в группе соседей</td></tr>
+          <tr><td>Удалить</td><td><kbd>Delete</kbd>, контекстное меню «Удалить»</td><td>Каталог и вложенные удаляются, шаблоны перепривязываются к родителю</td></tr>
+        </tbody>
+      </table>
+      <p>
+        Поиск по дереву: поля <strong>Имя</strong> и <strong>Описание</strong> (условия объединяются по И),
+        кнопки перехода по совпадениям и сброс. Флажок «Показать описание» выводит вторую строку в узлах дерева.
+        Совпадение подсвечивается жёлтым.
+      </p>
+
+      <h3>Список шаблонов</h3>
+      <ul>
+        <li>Фильтр по типу документа (<strong>Детали</strong>, <strong>Сборки</strong>, <strong>Чертежи</strong>) и по имени/описанию (маски — см. <a href="../shared/list-filters.html">Фильтры списков</a>).</li>
+        <li>Сортировка по колонкам: имя шаблона, описание, файл шаблона.</li>
+        <li>Перетаскивание строки в дерево — перепривязка шаблона к каталогу (с подтверждением).</li>
+      </ul>
+
+      <h3>Параметры шаблона</h3>
+      <p>
+        Для выбранного шаблона выводится список параметров из каталога со значениями по умолчанию.
+        Параметр с типом <code>number</code> принимает только число (точка или запятая как разделитель);
+        неверное значение подсвечивается, создание документа блокируется до исправления.
+      </p>
 
       <h2>Handler <code>copy_template</code></h2>
       <p>Создаёт документ из шаблона по идентификатору. В рецепте указывается только <code>template_id</code>; место хранения шаблонов задаётся каталогом.</p>
@@ -72,56 +119,77 @@
 
       <h2>Алгоритм</h2>
       <ol>
-        <li><strong>Загрузка каталога:</strong> читается <code>%ProgramData%\VELUM\Templates\document-templates.json</code>.</li>
-        <li><strong>Поиск шаблона:</strong> выбирается запись по <code>template_id</code>, проверяется наличие файла <code>templateFile</code>.</li>
+        <li><strong>Проверка каталога:</strong> проверяется настройка «Каталог шаблонов», наличие каталога и файла <code>document-templates.json</code>. При отказе выводится сообщение с причиной и ожидаемым путём.</li>
+        <li><strong>Загрузка каталога:</strong> читается <code>%ProgramData%\VELUM\Templates\document-templates.json</code>; битые ссылки на каталоги и циклы в дереве исправляются при загрузке.</li>
+        <li><strong>Поиск шаблона:</strong> выбирается запись по <code>template_id</code>; путь файла разрешается относительно каталога шаблонов, наличие файла проверяется вне UI-потока SolidWorks.</li>
         <li><strong>Создание документа:</strong> <code>ISldWorks.NewDocument(templatePath, ...)</code> возвращает <code>ModelDoc2</code>.</li>
-        <li><strong>Виртуальная вставка (деталь в сборке):</strong> если активна сборка и шаблон — деталь, вызывается <code>InsertNewVirtualPart(null, out comp)</code>, параметры применяются к документу компонента.</li>
-        <li><strong>Параметры:</strong> значения по умолчанию из каталога объединяются с <code>param.*</code> из шага; свойства записываются через <code>CustomPropertyManager.Set2/Add3</code>, затем <code>EditRebuild3()</code>.</li>
+        <li><strong>Вставка детали в сборку:</strong> деталь создаётся из <code>.prtdot</code> (дерево построения берётся из шаблона), сохраняется во временный файл, добавляется в сборку через <code>AddComponent5</code> и затем преобразуется в виртуальную через <code>IComponent2.MakeVirtual2</code>. Временный файл удаляется. <code>InsertNewVirtualPart</code> для шаблонов не используется — он создаёт пустую деталь без дерева построения.</li>
+        <li><strong>Параметры:</strong> значения по умолчанию из каталога объединяются с <code>param.*</code> из шага; свойства записываются через <code>CustomPropertyManager.Set2/Add3</code> (числовые — как <code>number</code> в машинном формате), затем <code>EditRebuild3()</code>.</li>
       </ol>
 
       <h2>Каталог шаблонов</h2>
       <p>
         Каталог: <code>%ProgramData%\VELUM\Templates\</code>. Файл описания: <code>document-templates.json</code>.
-        Рядом с ним размещаются файлы шаблонов, указанные в <code>templateFile</code>.
+        Файлы шаблонов размещаются внутри этого каталога; <code>templateFile</code> задаётся относительным путём.
       </p>
       <pre><code>{
-  "schemaVersion": "1.0",
+  "schemaVersion": "templates-catalog/2",
+  "nextFolderId": 4,
+  "folders": [
+    { "id": 1, "parentId": 0, "name": "Детали",  "description": "", "sortOrder": 0 },
+    { "id": 2, "parentId": 0, "name": "Сборки",  "description": "", "sortOrder": 1 },
+    { "id": 3, "parentId": 1, "name": "Плиты",   "description": "Базовая оснастка", "sortOrder": 0 }
+  ],
   "templates": [
     {
       "templateId": "base_plate",
+      "folderId": 3,
       "displayName": "Плита базовая",
       "description": "Базовая плита",
       "documentType": "part",
-      "templateFile": "Parts/base_plate.sldprt",
+      "templateFile": "Parts/base_plate.prtdot",
       "parameters": [
         { "name": "thickness", "type": "number", "defaultValue": "5" }
       ]
     }
   ]
 }</code></pre>
+      <p>
+        Если дерево каталогов отсутствует (старый файл без <code>folders</code>), при загрузке создаются каталоги
+        <strong>Детали</strong>, <strong>Сборки</strong>, <strong>Чертежи</strong>, а записи раскладываются по ним
+        согласно <code>documentType</code>. Запись с ссылкой на отсутствующий каталог поднимается на верхний уровень.
+      </p>
 
       <h2>Коды результатов</h2>
       <table>
         <thead><tr><th>Результат</th><th>Значение</th><th>Описание</th></tr></thead>
         <tbody>
-          <tr><td><code>created:&lt;id&gt;</code></td><td>Успех</td><td>Документ создан из шаблона</td></tr>
-          <tr><td><code>virtual_part_inserted:&lt;id&gt;</code></td><td>Успех</td><td>Виртуальная деталь вставлена в активную сборку</td></tr>
+          <tr><td><code>created_from_template:&lt;id&gt;</code></td><td>Успех</td><td>Документ создан из шаблона</td></tr>
+          <tr><td><code>virtual_part_inserted:&lt;id&gt;</code></td><td>Успех</td><td>Деталь вставлена в активную сборку с деревом построения шаблона</td></tr>
           <tr><td><code>cancelled</code></td><td>Успех (диалог)</td><td>Пользователь отменил выбор; рецепт продолжается</td></tr>
           <tr><td><code>blocked_active_part</code></td><td>Успех (диалог)</td><td>Активна деталь, создание заблокировано; рецепт продолжается</td></tr>
           <tr><td><code>missing_template_id</code></td><td>Ошибка</td><td>Не задан <code>template_id</code></td></tr>
-          <tr><td><code>catalog_load_failed:&lt;msg&gt;</code></td><td>Ошибка</td><td>Не удалось прочитать каталог шаблонов</td></tr>
-          <tr><td><code>template_not_found:&lt;id&gt;</code></td><td>Ошибка</td><td>Шаблон не найден в каталоге</td></tr>
-          <tr><td><code>template_file_not_found:&lt;path&gt;</code></td><td>Ошибка</td><td>Файл шаблона отсутствует на диске</td></tr>
-          <tr><td><code>new_document_failed</code></td><td>Ошибка</td><td><code>NewDocument</code> вернул null</td></tr>
-          <tr><td><code>insert_virtual_part_failed:&lt;code&gt;</code></td><td>Ошибка</td><td>Не удалось вставить виртуальную деталь</td></tr>
+          <tr><td><code>template_not_in_catalog:&lt;id&gt;</code></td><td>Ошибка</td><td>Шаблон не найден в каталоге</td></tr>
+          <tr><td><code>template_file_missing:&lt;file&gt;</code></td><td>Ошибка</td><td>Не задан <code>templateFile</code>, каталог недоступен или файл отсутствует</td></tr>
+          <tr><td><code>new_document_failed:&lt;id&gt;</code></td><td>Ошибка</td><td><code>NewDocument</code> не создал документ</td></tr>
+          <tr><td><code>insert_virtual_part_failed:&lt;id&gt;</code></td><td>Ошибка</td><td>Не удалось вставить деталь в сборку или сохранить временный файл</td></tr>
+          <tr><td><code>unknown_document_type:&lt;type&gt;</code></td><td>Ошибка</td><td>Некорректный <code>documentType</code> у шаблона</td></tr>
         </tbody>
       </table>
+
+      <h2>Сообщения формы выбора</h2>
+      <ul>
+        <li>Не задан каталог шаблонов, каталог недоступен, нет <code>document-templates.json</code> — сообщение с ожидаемым путём и подсказкой о настройке.</li>
+        <li>Каталог пуст — сообщение с путём к файлу каталога.</li>
+        <li>У выбранного шаблона нет файла — сообщение с полным ожидаемым путём.</li>
+        <li>Ошибка создания/вставки — сообщение с текстом ошибки SolidWorks.</li>
+      </ul>
 
       <h2>См. также</h2>
       <ul>
         <li><a href="dialog-recipes.html">Диалоговые рецепты</a></li>
-        <li><a href="motor-handlers.html">Handler run_sw_command</a></li>
         <li><a href="product-registry.html">Реестр документов</a></li>
+        <li><a href="../shared/list-filters.html">Фильтры списков</a></li>
       </ul>
     </div>
   </div>

@@ -2,8 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using Newtonsoft.Json;
 using Velum.Configuration;
+using Velum.ReactiveCore.Export;
 
 namespace Velum.UI.DocumentTemplates
 {
@@ -11,155 +11,139 @@ namespace Velum.UI.DocumentTemplates
   /// Загрузчик каталога шаблонов документов из JSON-файла
   /// (<c>%ProgramData%\VELUM\Templates\document-templates.json</c>).
   /// </summary>
-  public static class VelumDocumentTemplateCatalogLoader
+  /// <remarks>
+  /// Тонкий фасад над <see cref="VelumDocumentTemplateStore"/>: нужен handler'ам рецептов,
+  /// которым не интересно дерево каталогов. Проверки путей выполняются через
+  /// <see cref="VelumPathExists"/> — форма и handler'ы работают в UI-потоке SolidWorks,
+  /// где прямой <c>File.Exists</c> на недоступном сетевом каталоге вешает интерфейс.
+  /// </remarks>
+  internal static class VelumDocumentTemplateCatalogLoader
   {
-    private const string CatalogFileName = "document-templates.json";
-
     /// <summary>
-    /// Загружает каталог шаблонов из настроек Velum.
+    /// Загружает записи шаблонов из настроек Velum.
     /// Пустой список при отсутствии файла или ошибке чтения.
     /// </summary>
-    public static IList<VelumDocumentTemplateEntry> Load()
+    internal static IList<VelumDocumentTemplateEntry> Load()
     {
-      try
-      {
-        string catalogPath = ResolveCatalogPath();
-        if (string.IsNullOrWhiteSpace(catalogPath) || !File.Exists(catalogPath))
-          return new List<VelumDocumentTemplateEntry>();
-
-        string json = File.ReadAllText(catalogPath);
-        var dto = JsonConvert.DeserializeObject<CatalogDto>(json);
-        if (dto?.templates == null)
-          return new List<VelumDocumentTemplateEntry>();
-
-        return dto.templates
-            .Where(t => !string.IsNullOrWhiteSpace(t.templateId))
-            .Select(MapToEntry)
-            .ToList();
-      }
-      catch
-      {
-        return new List<VelumDocumentTemplateEntry>();
-      }
+      return VelumDocumentTemplateStore.LoadTemplatesOnly();
     }
 
     /// <summary>
     /// Ищет шаблон по идентификатору. Возвращает <c>null</c>, если не найден.
     /// </summary>
-    public static VelumDocumentTemplateEntry FindById(string templateId)
+    internal static VelumDocumentTemplateEntry FindById(string templateId)
     {
-      if (string.IsNullOrWhiteSpace(templateId))
+      string trimmed = (templateId ?? string.Empty).Trim();
+      if (trimmed.Length == 0)
         return null;
 
-      string trimmed = templateId.Trim();
       return Load().FirstOrDefault(
           t => string.Equals(t.TemplateIdTrimmed, trimmed, StringComparison.OrdinalIgnoreCase));
     }
 
-    /// <summary>Полный путь к файлу шаблона на диске (или пустая строка).</summary>
-    public static string ResolveTemplateFilePath(VelumDocumentTemplateEntry entry)
+    /// <summary>
+    /// Полный путь к файлу шаблона на диске (или пустая строка, если файла нет).
+    /// </summary>
+    internal static string ResolveTemplateFilePath(VelumDocumentTemplateEntry entry)
     {
-      if (entry == null || string.IsNullOrWhiteSpace(entry.TemplateFile))
-        return string.Empty;
+      string path;
+      string error;
+      return TryResolveTemplateFilePath(entry, out path, out error) ? path : string.Empty;
+    }
 
-      string root = VelumAppConfig.TemplatesFolderPath ?? string.Empty;
+    /// <summary>
+    /// Разрешает путь к файлу шаблона и возвращает причину отказа
+    /// (не задан каталог шаблонов, не задан <c>templateFile</c>, файл отсутствует).
+    /// </summary>
+    /// <param name="entry">Запись каталога шаблонов.</param>
+    /// <param name="path">Полный путь к существующему файлу шаблона.</param>
+    /// <param name="error">Понятное пользователю сообщение об отказе.</param>
+    /// <returns>true — файл найден.</returns>
+    internal static bool TryResolveTemplateFilePath(
+        VelumDocumentTemplateEntry entry,
+        out string path,
+        out string error)
+    {
+      path = string.Empty;
+      error = null;
+
+      if (entry == null)
+      {
+        error = "Шаблон не выбран.";
+        return false;
+      }
+
+      string root = (VelumAppConfig.TemplatesFolderPath ?? string.Empty).Trim();
+      if (root.Length == 0)
+      {
+        error = "Не задан каталог шаблонов (настройка TemplatesFolderPath).";
+        return false;
+      }
+
+      if (!VelumPathExists.DirectoryExists(root))
+      {
+        error = "Каталог шаблонов недоступен:" + System.Environment.NewLine + root;
+        return false;
+      }
+
+      if (string.IsNullOrWhiteSpace(entry.TemplateFile))
+      {
+        error = "У шаблона «" + entry.DisplayNameTrimmed + "» (" + entry.TemplateIdTrimmed +
+                ") не задан файл шаблона (templateFile).";
+        return false;
+      }
+
+      string full;
       try
       {
-        string full = Path.GetFullPath(Path.Combine(root, entry.TemplateFile));
-        return File.Exists(full) ? full : string.Empty;
+        full = Path.GetFullPath(Path.Combine(root, entry.TemplateFile.Trim()));
       }
-      catch
+      catch (Exception ex)
       {
-        return string.Empty;
-      }
-    }
-
-    private static string ResolveCatalogPath()
-    {
-      string root = VelumAppConfig.TemplatesFolderPath;
-      if (string.IsNullOrWhiteSpace(root))
-        return string.Empty;
-      return Path.Combine(root, CatalogFileName);
-    }
-
-    private static VelumDocumentTemplateEntry MapToEntry(TemplateDto dto)
-    {
-      var entry = new VelumDocumentTemplateEntry
-      {
-        TemplateId = dto.templateId ?? string.Empty,
-        DisplayName = dto.displayName ?? string.Empty,
-        Description = dto.description ?? string.Empty,
-        DocumentType = ParseDocType(dto.documentType),
-        TemplateFile = dto.templateFile ?? string.Empty
-      };
-
-      if (dto.parameters != null)
-      {
-        foreach (ParamDto p in dto.parameters)
-        {
-          if (string.IsNullOrWhiteSpace(p.name))
-            continue;
-          entry.Parameters.Add(new VelumTemplateParameter(p.name, p.type, p.defaultValue));
-        }
+        error = "Некорректный путь файла шаблона «" + entry.TemplateFile + "»: " + ex.Message;
+        return false;
       }
 
-      return entry;
+      if (!VelumPathExists.FileExists(full))
+      {
+        error = "Файл шаблона не найден:" + System.Environment.NewLine + full;
+        return false;
+      }
+
+      path = full;
+      return true;
     }
 
-    private static VelumTemplateDocumentType ParseDocType(string value)
+    /// <summary>
+    /// Проверяет наличие каталога шаблонов и файла описания.
+    /// </summary>
+    /// <param name="error">Сообщение, если каталог или файл описания недоступны.</param>
+    /// <returns>true — каталог и <c>document-templates.json</c> на месте.</returns>
+    internal static bool TryCheckCatalogAvailability(out string error)
     {
-      if (string.IsNullOrWhiteSpace(value))
-        return VelumTemplateDocumentType.Unknown;
+      error = null;
+      string root = (VelumAppConfig.TemplatesFolderPath ?? string.Empty).Trim();
+      if (root.Length == 0)
+      {
+        error = "Не задан каталог шаблонов (настройка TemplatesFolderPath).";
+        return false;
+      }
 
-      string v = value.Trim().ToLowerInvariant();
-      if (v == "part") return VelumTemplateDocumentType.Part;
-      if (v == "assembly") return VelumTemplateDocumentType.Assembly;
-      if (v == "drawing") return VelumTemplateDocumentType.Drawing;
-      return VelumTemplateDocumentType.Unknown;
-    }
+      if (!VelumPathExists.DirectoryExists(root))
+      {
+        error = "Каталог шаблонов недоступен:" + System.Environment.NewLine + root;
+        return false;
+      }
 
-    // ── DTO ────────────────────────────────────────────────────────────────
+      string catalogPath = VelumDocumentTemplateStore.CatalogFilePath;
+      if (string.IsNullOrEmpty(catalogPath) || !VelumPathExists.FileExists(catalogPath))
+      {
+        error = "Не найден файл каталога шаблонов:" + System.Environment.NewLine +
+                (string.IsNullOrEmpty(catalogPath) ? root : catalogPath);
+        return false;
+      }
 
-    private sealed class CatalogDto
-    {
-      [JsonProperty("schemaVersion")]
-      public string schemaVersion = string.Empty;
-
-      [JsonProperty("templates")]
-      public List<TemplateDto> templates = new List<TemplateDto>();
-    }
-
-    private sealed class TemplateDto
-    {
-      [JsonProperty("templateId")]
-      public string templateId = string.Empty;
-
-      [JsonProperty("displayName")]
-      public string displayName = string.Empty;
-
-      [JsonProperty("description")]
-      public string description = string.Empty;
-
-      [JsonProperty("documentType")]
-      public string documentType = string.Empty;
-
-      [JsonProperty("templateFile")]
-      public string templateFile = string.Empty;
-
-      [JsonProperty("parameters")]
-      public List<ParamDto> parameters = new List<ParamDto>();
-    }
-
-    private sealed class ParamDto
-    {
-      [JsonProperty("name")]
-      public string name = string.Empty;
-
-      [JsonProperty("type")]
-      public string type = string.Empty;
-
-      [JsonProperty("defaultValue")]
-      public string defaultValue = string.Empty;
+      return true;
     }
   }
 }

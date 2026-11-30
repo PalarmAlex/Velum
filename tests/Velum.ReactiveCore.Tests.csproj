@@ -64,6 +64,9 @@
     <Compile Include="..\ReactiveCore\VelumDocumentPropertyTypeDisplayRules.cs" Link="src\VelumDocumentPropertyTypeDisplayRules.cs" />
     <Compile Include="..\Common\DocumentProperties\VelumDocumentPropertyChoiceRules.cs" Link="src\VelumDocumentPropertyChoiceRules.cs" />
     <Compile Include="..\Common\ProductRegistry\VelumProductRegistryLinkFolderRules.cs" Link="src\VelumProductRegistryLinkFolderRules.cs" />
+    <Compile Include="..\Common\DocumentTemplates\VelumDocumentTemplateModels.cs" Link="src\VelumDocumentTemplateModels.cs" />
+    <Compile Include="..\Common\DocumentTemplates\VelumTemplateCatalogModels.cs" Link="src\VelumTemplateCatalogModels.cs" />
+    <Compile Include="..\Common\DocumentTemplates\VelumTemplateCatalogRules.cs" Link="src\VelumTemplateCatalogRules.cs" />
   </ItemGroup>
 
   <!-- Конвейер «сканер → кэш проблем → снимок gate → плашка»: оригиналы без COM/WinForms -->
@@ -130,6 +133,7 @@
     <Compile Include="VelumDocumentPropertyTypeDisplayRulesTests.cs" />
     <Compile Include="VelumDocumentPropertyChoiceRulesTests.cs" />
     <Compile Include="VelumProductRegistryLinkFolderRulesTests.cs" />
+    <Compile Include="VelumTemplateCatalogRulesTests.cs" />
   </ItemGroup>
 
 </Project>

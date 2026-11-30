@@ -1,0 +1,228 @@
+using System.Collections.Generic;
+using Velum.UI.DocumentTemplates;
+using Xunit;
+
+namespace Velum.ReactiveCore.Tests;
+
+/// <summary>
+/// Регрессионные тесты чистых правил каталога шаблонов: дерево каталогов
+/// (перемещение, циклы, порядок, пути, фильтры) и валидация параметров по типу.
+/// </summary>
+/// <remarks>
+/// Каталог шаблонов хранит только ссылки: файлы на диске не участвуют в правилах,
+/// поэтому все проверки выполняются на моделях в памяти.
+/// </remarks>
+public sealed class VelumTemplateCatalogRulesTests
+{
+  private static VelumTemplateFolder Folder(int id, int parentId, string name, int sortOrder = 0, string description = "")
+  {
+    return new VelumTemplateFolder
+    {
+      Id = id,
+      ParentId = parentId,
+      Name = name,
+      Description = description,
+      SortOrder = sortOrder
+    };
+  }
+
+  private static VelumDocumentTemplateEntry Template(string id, int folderId, string name, string description = "")
+  {
+    return new VelumDocumentTemplateEntry
+    {
+      TemplateId = id,
+      FolderId = folderId,
+      DisplayName = name,
+      Description = description,
+      DocumentType = VelumTemplateDocumentType.Part
+    };
+  }
+
+  [Theory]
+  [InlineData("number", "number")]
+  [InlineData("int", "number")]
+  [InlineData("Integer", "number")]
+  [InlineData("double", "number")]
+  [InlineData("float", "number")]
+  [InlineData(" NUMBER ", "number")]
+  [InlineData("text", "text")]
+  [InlineData("", "text")]
+  [InlineData(null, "text")]
+  [InlineData("string", "text")]
+  public void НормализацияТипаПараметра(string declared, string expected)
+  {
+    Assert.Equal(expected, VelumTemplateCatalogRules.NormalizeParameterType(declared));
+  }
+
+  [Fact]
+  public void ЧисловойПараметр_РаспознаётсяПоТипу()
+  {
+    Assert.True(VelumTemplateCatalogRules.IsNumberParameter("int"));
+    Assert.False(VelumTemplateCatalogRules.IsNumberParameter("text"));
+  }
+
+  [Theory]
+  [InlineData("12")]
+  [InlineData("12.5")]
+  [InlineData("-3.25")]
+  [InlineData(" 7 ")]
+  [InlineData("")]
+  public void ЧисловоеЗначение_ПроходитВалидацию(string value)
+  {
+    string error;
+    Assert.True(VelumTemplateCatalogRules.TryValidateParameterValue("number", value, out error));
+    Assert.Null(error);
+  }
+
+  [Theory]
+  [InlineData("abc")]
+  [InlineData("12 мм")]
+  [InlineData("1.2.3")]
+  public void НечисловоеЗначение_ДляЧисловогоПараметраОтклоняется(string value)
+  {
+    string error;
+    Assert.False(VelumTemplateCatalogRules.TryValidateParameterValue("number", value, out error));
+    Assert.False(string.IsNullOrWhiteSpace(error));
+  }
+
+  [Fact]
+  public void ТекстовыйПараметр_ПринимаетЛюбоеЗначение()
+  {
+    string error;
+    Assert.True(VelumTemplateCatalogRules.TryValidateParameterValue("text", "12 мм", out error));
+    Assert.Null(error);
+  }
+
+  [Fact]
+  public void СборкаПотомков_ВключаетСамКаталогИВсеВложенные()
+  {
+    var folders = new List<VelumTemplateFolder>
+    {
+      Folder(1, 0, "Детали"),
+      Folder(2, 1, "Плиты"),
+      Folder(3, 2, "Толстые"),
+      Folder(4, 0, "Сборки")
+    };
+
+    List<int> ids = VelumTemplateCatalogRules.CollectDescendantFolderIds(folders, 1);
+
+    Assert.Equal(3, ids.Count);
+    Assert.Contains(1, ids);
+    Assert.Contains(2, ids);
+    Assert.Contains(3, ids);
+    Assert.DoesNotContain(4, ids);
+  }
+
+  [Fact]
+  public void ПеремещениеВСебяИлиВПотомка_Запрещено()
+  {
+    var folders = new List<VelumTemplateFolder>
+    {
+      Folder(1, 0, "Детали"),
+      Folder(2, 1, "Плиты"),
+      Folder(3, 2, "Толстые")
+    };
+
+    Assert.False(VelumTemplateCatalogRules.CanMoveFolder(folders, 1, 1));
+    Assert.False(VelumTemplateCatalogRules.CanMoveFolder(folders, 1, 2));
+    Assert.False(VelumTemplateCatalogRules.CanMoveFolder(folders, 1, 3));
+    Assert.True(VelumTemplateCatalogRules.CanMoveFolder(folders, 3, 1));
+    Assert.True(VelumTemplateCatalogRules.CanMoveFolder(folders, 3, 0));
+    Assert.False(VelumTemplateCatalogRules.CanMoveFolder(folders, 3, 99));
+  }
+
+  [Fact]
+  public void БитыеСсылкиИЦиклы_ИсправляютсяПриЗагрузке()
+  {
+    var folders = new List<VelumTemplateFolder>
+    {
+      Folder(1, 0, "Детали"),
+      Folder(2, 99, "Потерянный родитель"),
+      Folder(3, 4, "Цикл A"),
+      Folder(4, 3, "Цикл B")
+    };
+
+    int repaired = VelumTemplateCatalogRules.RepairFolderTree(folders);
+
+    Assert.True(repaired >= 2);
+    Assert.Equal(0, folders[1].ParentId);
+    Assert.True(folders[2].ParentId == 0 || folders[3].ParentId == 0);
+  }
+
+  [Fact]
+  public void ДочерниеКаталоги_УпорядоченыПоПорядкуЗатемПоИмени()
+  {
+    var folders = new List<VelumTemplateFolder>
+    {
+      Folder(1, 0, "Якорь"),
+      Folder(2, 1, "Бета", 1),
+      Folder(3, 1, "Альфа", 1),
+      Folder(4, 1, "Гамма", 0)
+    };
+
+    List<VelumTemplateFolder> children = VelumTemplateCatalogRules.GetChildFolders(folders, 1);
+
+    Assert.Equal(new[] { 4, 3, 2 }, new[] { children[0].Id, children[1].Id, children[2].Id });
+  }
+
+  [Fact]
+  public void СдвигВнутриСоседей_МеняетПорядокИSortOrder()
+  {
+    var siblings = new List<VelumTemplateFolder>
+    {
+      Folder(1, 0, "Первый", 0),
+      Folder(2, 0, "Второй", 1),
+      Folder(3, 0, "Третий", 2)
+    };
+
+    Assert.True(VelumTemplateCatalogRules.TryMoveWithinSiblings(siblings, 3, -1));
+    Assert.Equal(new[] { 1, 3, 2 }, new[] { siblings[0].Id, siblings[1].Id, siblings[2].Id });
+    Assert.Equal(0, siblings[0].SortOrder);
+    Assert.Equal(1, siblings[1].SortOrder);
+    Assert.Equal(2, siblings[2].SortOrder);
+
+    Assert.False(VelumTemplateCatalogRules.TryMoveWithinSiblings(siblings, 1, -1));
+    Assert.False(VelumTemplateCatalogRules.TryMoveWithinSiblings(siblings, 2, 1));
+  }
+
+  [Fact]
+  public void ПутьКаталога_СобираетсяОтКорня()
+  {
+    var folders = new List<VelumTemplateFolder>
+    {
+      Folder(1, 0, "Детали"),
+      Folder(2, 1, "Плиты"),
+      Folder(3, 2, "Толстые")
+    };
+
+    Assert.Equal("Детали / Плиты / Толстые", VelumTemplateCatalogRules.BuildFolderPath(folders, 3));
+    Assert.Equal(string.Empty, VelumTemplateCatalogRules.BuildFolderPath(folders, 0));
+  }
+
+  [Fact]
+  public void ФильтрКаталогов_ПроверяетИмяИОписание()
+  {
+    VelumTemplateFolder folder = Folder(1, 0, "Плиты", 0, "Базовая оснастка");
+
+    Assert.True(VelumTemplateCatalogRules.MatchesFolderFilter(folder, string.Empty, string.Empty));
+    Assert.True(VelumTemplateCatalogRules.MatchesFolderFilter(folder, "плит", string.Empty));
+    Assert.True(VelumTemplateCatalogRules.MatchesFolderFilter(folder, string.Empty, "оснаст"));
+    Assert.True(VelumTemplateCatalogRules.MatchesFolderFilter(folder, "плит", "оснаст"));
+    Assert.False(VelumTemplateCatalogRules.MatchesFolderFilter(folder, "сборк", string.Empty));
+    Assert.False(VelumTemplateCatalogRules.MatchesFolderFilter(folder, "плит", "сборк"));
+    Assert.False(VelumTemplateCatalogRules.MatchesFolderFilter(null, "плит", string.Empty));
+  }
+
+  [Fact]
+  public void ФильтрШаблонов_ПроверяетИдентификаторИмяИОписание()
+  {
+    VelumDocumentTemplateEntry entry = Template("base_plate", 3, "Плита базовая", "Основание");
+
+    Assert.True(VelumTemplateCatalogRules.MatchesTemplateFilter(entry, string.Empty));
+    Assert.True(VelumTemplateCatalogRules.MatchesTemplateFilter(entry, "base"));
+    Assert.True(VelumTemplateCatalogRules.MatchesTemplateFilter(entry, "ПЛИТА"));
+    Assert.True(VelumTemplateCatalogRules.MatchesTemplateFilter(entry, "основ"));
+    Assert.False(VelumTemplateCatalogRules.MatchesTemplateFilter(entry, "крышка"));
+    Assert.False(VelumTemplateCatalogRules.MatchesTemplateFilter(null, "плита"));
+  }
+}

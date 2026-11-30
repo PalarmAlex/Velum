@@ -905,17 +905,6 @@ namespace Velum
           textStyle: RibbonTabTextDisplay_e.TextBelow)]
       AssemblyRegistry = 10,
 
-      [Title("Справка")]
-      [Description("Открыть справку Velum (стартовая страница).")]
-      [Icon(typeof(Resources), nameof(Resources.Help32))]
-      [CommandItemInfo(
-          hasMenu: true,
-          hasToolbar: true,
-          suppWorkspaces: WorkspaceTypes_e.AllDocuments,
-          showInCmdTabBox: true,
-          textStyle: RibbonTabTextDisplay_e.TextBelow)]
-      Help = 11,
-
       [Title("Шаблоны")]
       [Description("Создать документ (деталь/сборку/чертёж) из каталога шаблонов.")]
       [Icon(typeof(Resources), nameof(Resources.Templates))]
@@ -925,7 +914,18 @@ namespace Velum
           suppWorkspaces: WorkspaceTypes_e.AllDocuments,
           showInCmdTabBox: true,
           textStyle: RibbonTabTextDisplay_e.TextBelow)]
-      Templates = 12,
+      Templates = 11,
+
+      [Title("Справка")]
+      [Description("Открыть справку Velum (стартовая страница).")]
+      [Icon(typeof(Resources), nameof(Resources.Help32))]
+      [CommandItemInfo(
+          hasMenu: true,
+          hasToolbar: true,
+          suppWorkspaces: WorkspaceTypes_e.AllDocuments,
+          showInCmdTabBox: true,
+          textStyle: RibbonTabTextDisplay_e.TextBelow)]
+      Help = 12,
     }
 
     /// <summary>

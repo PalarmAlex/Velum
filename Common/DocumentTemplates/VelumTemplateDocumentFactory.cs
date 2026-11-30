@@ -1,0 +1,380 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using ISIDA.Common;
+using SolidWorks.Interop.sldworks;
+using SolidWorks.Interop.swconst;
+using Velum.ReactiveCore.Export;
+
+namespace Velum.UI.DocumentTemplates
+{
+  /// <summary>
+  /// Создание документов SolidWorks по шаблону каталога и вставка детали-шаблона
+  /// в активную сборку с сохранением дерева построения.
+  /// </summary>
+  /// <remarks>
+  /// <c>IAssemblyDoc.InsertNewVirtualPart</c> создаёт ПУСТУЮ виртуальную деталь
+  /// (дерево построения шаблона в неё не переносится). Поэтому вставка выполняется в два
+  /// шага: документ создаётся из <c>.prtdot</c> через <c>NewDocument</c>, применяются
+  /// параметры, деталь сохраняется во временный файл, добавляется в сборку
+  /// (<c>AddComponent5</c>) и только затем преобразуется в виртуальную
+  /// (<c>IComponent2.MakeVirtual2</c>). Временный файл удаляется после преобразования.
+  /// </remarks>
+  internal static class VelumTemplateDocumentFactory
+  {
+    /// <summary>
+    /// Создаёт новый документ из шаблона, применяет параметры и активирует его.
+    /// </summary>
+    /// <param name="sw">COM-объект SolidWorks.</param>
+    /// <param name="templatePath">Полный путь к файлу шаблона.</param>
+    /// <param name="entry">Запись каталога шаблонов.</param>
+    /// <param name="paramValues">Значения параметров (свойства документа).</param>
+    /// <param name="error">Сообщение об ошибке.</param>
+    /// <returns>true — документ создан.</returns>
+    internal static bool TryCreateDocument(
+        SldWorks sw,
+        string templatePath,
+        VelumDocumentTemplateEntry entry,
+        IDictionary<string, string> paramValues,
+        out string error)
+    {
+      error = null;
+      if (sw == null)
+      {
+        error = "SolidWorks недоступен.";
+        return false;
+      }
+
+      object newDocObj;
+      try
+      {
+        newDocObj = sw.NewDocument(templatePath, 0, 0d, 0d);
+      }
+      catch (Exception ex)
+      {
+        error = "Не удалось создать документ из шаблона: " + ex.Message;
+        return false;
+      }
+
+      var newDoc = newDocObj as ModelDoc2;
+      if (newDoc == null)
+      {
+        error = "SolidWorks не смог создать документ из шаблона:" + System.Environment.NewLine + templatePath;
+        return false;
+      }
+
+      ApplyParameters(newDoc, entry, paramValues);
+
+      string docName = string.Empty;
+      try { docName = newDoc.GetTitle() ?? string.Empty; }
+      catch { }
+
+      if (docName.Length > 0)
+      {
+        int activateErrors = 0;
+        try
+        {
+          sw.ActivateDoc3(docName, true, (int)swRebuildOnActivation_e.swDontRebuildActiveDoc, ref activateErrors);
+        }
+        catch (Exception ex)
+        {
+          Logger.Warning("Velum template: ActivateDoc3 failed for " + docName + " — " + ex.Message);
+        }
+      }
+
+      Logger.Info("Velum template: документ создан из шаблона " + entry?.TemplateIdTrimmed + " (" + docName + ")");
+      return true;
+    }
+
+    /// <summary>
+    /// Вставляет деталь по шаблону в активную сборку как виртуальный компонент
+    /// с сохранением дерева построения шаблона.
+    /// </summary>
+    /// <param name="sw">COM-объект SolidWorks.</param>
+    /// <param name="assemblyDoc">Активная сборка.</param>
+    /// <param name="templatePath">Полный путь к файлу шаблона (<c>.prtdot</c>/<c>.sldprt</c>).</param>
+    /// <param name="entry">Запись каталога шаблонов.</param>
+    /// <param name="paramValues">Значения параметров (свойства документа).</param>
+    /// <param name="error">Сообщение об ошибке.</param>
+    /// <returns>true — компонент вставлен.</returns>
+    internal static bool TryInsertPartIntoAssembly(
+        SldWorks sw,
+        ModelDoc2 assemblyDoc,
+        string templatePath,
+        VelumDocumentTemplateEntry entry,
+        IDictionary<string, string> paramValues,
+        out string error)
+    {
+      error = null;
+      if (sw == null || assemblyDoc == null)
+      {
+        error = "SolidWorks недоступен.";
+        return false;
+      }
+
+      var asmDoc = assemblyDoc as IAssemblyDoc;
+      if (asmDoc == null)
+      {
+        error = "Активный документ не является сборкой.";
+        return false;
+      }
+
+      string tempFile = BuildTempPartPath(entry);
+      VelumPathExists.TryCreateDirectory(Path.GetDirectoryName(tempFile) ?? string.Empty);
+      string assemblyTitle = string.Empty;
+      try { assemblyTitle = assemblyDoc.GetTitle() ?? string.Empty; }
+      catch { }
+
+      ModelDoc2 partDoc = null;
+      try
+      {
+        // 1. Деталь из шаблона — дерево построения берётся из .prtdot.
+        object newDocObj = sw.NewDocument(templatePath, 0, 0d, 0d);
+        partDoc = newDocObj as ModelDoc2;
+        if (partDoc == null)
+        {
+          error = "SolidWorks не смог создать деталь из шаблона:" + System.Environment.NewLine + templatePath;
+          return false;
+        }
+
+        ApplyParameters(partDoc, entry, paramValues);
+
+        // 2. Сохраняем деталь во временный файл — AddComponent5 работает с файлом.
+        int saveErrors = 0;
+        int saveWarnings = 0;
+        bool saved;
+        try
+        {
+          saved = partDoc.SaveAs4(
+              tempFile,
+              (int)swSaveAsVersion_e.swSaveAsCurrentVersion,
+              (int)swSaveAsOptions_e.swSaveAsOptions_Silent,
+              ref saveErrors,
+              ref saveWarnings);
+        }
+        catch (Exception ex)
+        {
+          error = "Не удалось сохранить деталь во временный файл: " + ex.Message;
+          return false;
+        }
+
+        if (!saved)
+        {
+          error = "Не удалось сохранить деталь во временный файл (ошибки: " + saveErrors +
+                  ", предупреждения: " + saveWarnings + "):" + System.Environment.NewLine + tempFile;
+          return false;
+        }
+
+        // 3. Возвращаемся в сборку и добавляем компонент.
+        int activateErrors = 0;
+        if (assemblyTitle.Length > 0)
+          sw.ActivateDoc3(assemblyTitle, true, (int)swRebuildOnActivation_e.swDontRebuildActiveDoc, ref activateErrors);
+
+        Component2 component = asmDoc.AddComponent5(
+            tempFile,
+            (int)swAddComponentConfigOptions_e.swAddComponentConfigOptions_CurrentSelectedConfig,
+            string.Empty,
+            false,
+            string.Empty,
+            0d,
+            0d,
+            0d);
+
+        if (component == null)
+        {
+          error = "Не удалось добавить деталь в сборку:" + System.Environment.NewLine + tempFile;
+          return false;
+        }
+
+        // 4. Только теперь преобразуем компонент в виртуальный — дерево построения
+        //    уже перенесено из шаблона, поэтому деталь не пустая.
+        bool madeVirtual;
+        try
+        {
+          madeVirtual = component.MakeVirtual2(true);
+        }
+        catch (Exception ex)
+        {
+          madeVirtual = false;
+          Logger.Warning("Velum template: MakeVirtual2 exception — " + ex.Message);
+        }
+
+        if (!madeVirtual)
+          Logger.Warning("Velum template: компонент добавлен, но не преобразован в виртуальный");
+
+        Logger.Info("Velum template: деталь " + entry?.TemplateIdTrimmed + " вставлена в сборку " + assemblyTitle);
+        return true;
+      }
+      catch (Exception ex)
+      {
+        error = "Ошибка вставки детали в сборку: " + ex.Message;
+        return false;
+      }
+      finally
+      {
+        CloseTemporaryDocument(sw, partDoc, assemblyTitle);
+        TryDeleteTemporaryFile(tempFile);
+      }
+    }
+
+    /// <summary>
+    /// Применяет параметры шаблона как пользовательские свойства документа
+    /// (числовые — как number, остальные — как text) и перестраивает модель.
+    /// </summary>
+    /// <param name="doc">Документ SolidWorks.</param>
+    /// <param name="entry">Запись каталога (источник объявленных типов параметров).</param>
+    /// <param name="paramValues">Значения параметров.</param>
+    internal static void ApplyParameters(
+        ModelDoc2 doc,
+        VelumDocumentTemplateEntry entry,
+        IDictionary<string, string> paramValues)
+    {
+      if (doc?.Extension == null || paramValues == null || paramValues.Count == 0)
+        return;
+
+      foreach (KeyValuePair<string, string> kv in paramValues)
+      {
+        if (string.IsNullOrWhiteSpace(kv.Key))
+          continue;
+
+        try
+        {
+          CustomPropertyManager cpm = doc.Extension.CustomPropertyManager[string.Empty];
+          if (cpm == null)
+            continue;
+
+          string name = kv.Key.Trim();
+          string val = kv.Value ?? string.Empty;
+          string declaredType = ResolveDeclaredType(entry, name);
+
+          swCustomInfoType_e propType = swCustomInfoType_e.swCustomInfoText;
+          if (VelumTemplateCatalogRules.IsNumberParameter(declaredType))
+          {
+            // Числовое свойство SolidWorks принимает только машинный формат.
+            double parsed;
+            if (double.TryParse(val.Trim(),
+                System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture,
+                out parsed)
+                || double.TryParse(val.Trim(),
+                System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.CurrentCulture,
+                out parsed))
+            {
+              propType = swCustomInfoType_e.swCustomInfoNumber;
+              val = parsed.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            }
+          }
+
+          int setResult = cpm.Set2(name, val);
+          if (setResult != 0)
+          {
+            int addResult = cpm.Add3(name, (int)propType, val,
+                (int)swCustomPropertyAddOption_e.swCustomPropertyReplaceValue);
+            if (addResult != 0)
+            {
+              Logger.Warning("Velum template: не удалось задать свойство " + name +
+                  " setResult=" + setResult + " addResult=" + addResult);
+            }
+          }
+        }
+        catch (Exception ex)
+        {
+          Logger.Warning("Velum template: исключение при задании свойства " + kv.Key + " — " + ex.Message);
+        }
+      }
+
+      try
+      {
+        doc.EditRebuild3();
+      }
+      catch
+      {
+      }
+    }
+
+    /// <summary>
+    /// Объявленный тип параметра по имени; при отсутствии в каталоге — <c>text</c>.
+    /// </summary>
+    private static string ResolveDeclaredType(VelumDocumentTemplateEntry entry, string name)
+    {
+      if (entry?.Parameters == null)
+        return VelumTemplateCatalogRules.TextType;
+
+      foreach (VelumTemplateParameter parameter in entry.Parameters)
+      {
+        if (parameter == null)
+          continue;
+        if (string.Equals(parameter.NameTrimmed, name, StringComparison.OrdinalIgnoreCase))
+          return parameter.Type;
+      }
+
+      return VelumTemplateCatalogRules.TextType;
+    }
+
+    /// <summary>Путь временного файла детали (уникальный на вставку).</summary>
+    private static string BuildTempPartPath(VelumDocumentTemplateEntry entry)
+    {
+      string name = entry == null ? "template" : entry.TemplateIdTrimmed;
+      if (name.Length == 0)
+        name = "template";
+      foreach (char invalid in Path.GetInvalidFileNameChars())
+        name = name.Replace(invalid, '_');
+
+      string dir = Path.Combine(Path.GetTempPath(), "VelumTemplates");
+      return Path.Combine(dir, name + "_" + Guid.NewGuid().ToString("N") + ".sldprt");
+    }
+
+    /// <summary>
+    /// Закрывает временный документ детали, если он ещё открыт, и активирует сборку.
+    /// </summary>
+    private static void CloseTemporaryDocument(SldWorks sw, ModelDoc2 partDoc, string assemblyTitle)
+    {
+      if (sw == null || partDoc == null)
+        return;
+
+      try
+      {
+        string title = partDoc.GetTitle();
+        if (!string.IsNullOrEmpty(title))
+          sw.CloseDoc(title);
+      }
+      catch (Exception ex)
+      {
+        Logger.Warning("Velum template: CloseDoc temporary part — " + ex.Message);
+      }
+
+      if (string.IsNullOrEmpty(assemblyTitle))
+        return;
+
+      try
+      {
+        int errors = 0;
+        sw.ActivateDoc3(assemblyTitle, true, (int)swRebuildOnActivation_e.swDontRebuildActiveDoc, ref errors);
+      }
+      catch
+      {
+      }
+    }
+
+    /// <summary>
+    /// Удаляет временный файл детали. Проверка и удаление — вне UI-потока
+    /// (<see cref="VelumPathExists"/>), чтобы недоступный %TEMP% не вешал SolidWorks.
+    /// </summary>
+    private static void TryDeleteTemporaryFile(string path)
+    {
+      if (string.IsNullOrEmpty(path))
+        return;
+
+      try
+      {
+        if (VelumPathExists.FileExists(path))
+          File.Delete(path);
+      }
+      catch (Exception ex)
+      {
+        Logger.Warning("Velum template: не удалось удалить временный файл " + path + " — " + ex.Message);
+      }
+    }
+  }
+}

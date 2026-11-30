@@ -64,6 +64,12 @@ namespace Velum.UI.DocumentTemplates
     /// <summary>Уникальный идентификатор шаблона (используется в рецепте как <c>template_id</c>).</summary>
     public string TemplateId { get; set; }
 
+    /// <summary>
+    /// Идентификатор каталога дерева (<see cref="VelumTemplateFolder"/>); 0 — верхний уровень.
+    /// Перемещение записи между каталогами меняет только это поле — файл шаблона не трогается.
+    /// </summary>
+    public int FolderId { get; set; }
+
     /// <summary>Отображаемое имя (подпись в списке).</summary>
     public string DisplayName { get; set; }
 

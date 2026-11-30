@@ -32,6 +32,7 @@
     "operator-influences": "forms/operator-influences.html",
     "sensor-buffer": "forms/sensor-buffer.html",
     "dialog-recipes": "forms/dialog-recipes.html",
+    "templates": "forms/copy-template.html",
     "bom-exchange": "forms/bom-exchange.html",
     "bom-exchange-layout": "forms/bom-exchange-layout.html",
     "bom-tracked-properties": "forms/bom-tracked-properties.html"
