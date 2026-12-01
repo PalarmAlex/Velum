@@ -590,6 +590,7 @@ namespace Velum.UI.DocumentTemplates
             continue;
           entry.Parameters.Add(new VelumTemplateParameter(
               p.name.Trim(),
+              (p.description ?? string.Empty).Trim(),
               VelumTemplateCatalogRules.NormalizeParameterType(p.type),
               p.defaultValue ?? string.Empty));
         }
@@ -614,6 +615,7 @@ namespace Velum.UI.DocumentTemplates
             .Select(p => new ParamDto
             {
               name = p.NameTrimmed,
+              description = p.DescriptionTrimmed,
               type = VelumTemplateCatalogRules.NormalizeParameterType(p.Type),
               defaultValue = p.DefaultValue ?? string.Empty
             })
@@ -737,6 +739,9 @@ namespace Velum.UI.DocumentTemplates
     {
       [JsonProperty("name")]
       public string name = string.Empty;
+
+      [JsonProperty("description")]
+      public string description = string.Empty;
 
       [JsonProperty("type")]
       public string type = string.Empty;

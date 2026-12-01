@@ -40,8 +40,26 @@ namespace Velum.UI.DocumentTemplates
       DefaultValue = defaultValue ?? string.Empty;
     }
 
+    /// <summary>
+    /// Создаёт параметр.
+    /// </summary>
+    /// <param name="name">Имя параметра (резервируется в handler'е, выводится как подпись).</param>
+    /// <param name="description">Краткое описание параметра для отображения в таблице.</param>
+    /// <param name="type">Тип значения (<c>number</c>, <c>text</c>).</param>
+    /// <param name="defaultValue">Значение по умолчанию.</param>
+    public VelumTemplateParameter(string name, string description, string type, string defaultValue)
+    {
+      Name = name ?? string.Empty;
+      Description = description ?? string.Empty;
+      Type = type ?? "text";
+      DefaultValue = defaultValue ?? string.Empty;
+    }
+
     /// <summary>Имя параметра (подпись в редакторе рецептов и в диалоге).</summary>
     public string Name { get; set; }
+
+    /// <summary>Краткое описание параметра для отображения в таблице.</summary>
+    public string Description { get; set; }
 
     /// <summary>Тип значения: <c>number</c> или <c>text</c>.</summary>
     public string Type { get; set; }
@@ -51,6 +69,9 @@ namespace Velum.UI.DocumentTemplates
 
     /// <summary>Имя без обрамлящих пробелов.</summary>
     public string NameTrimmed => (Name ?? string.Empty).Trim();
+
+    /// <summary>Описание без обрамлящих пробелов.</summary>
+    public string DescriptionTrimmed => (Description ?? string.Empty).Trim();
 
     /// <summary>Значение без обрамлящих пробелов.</summary>
     public string DefaultValueTrimmed => (DefaultValue ?? string.Empty).Trim();

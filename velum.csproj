@@ -584,12 +584,6 @@
     <Compile Include="Common\DocumentTemplates\VelumTemplateSelectorForm.Designer.cs">
       <DependentUpon>VelumTemplateSelectorForm.cs</DependentUpon>
     </Compile>
-    <Compile Include="Common\DocumentTemplates\VelumTemplateItemForm.cs">
-      <SubType>Form</SubType>
-    </Compile>
-    <Compile Include="Common\DocumentTemplates\VelumTemplateItemForm.Designer.cs">
-      <DependentUpon>VelumTemplateItemForm.cs</DependentUpon>
-    </Compile>
     <Compile Include="Common\DocumentTemplates\VelumTemplateFolderPickerForm.cs">
       <SubType>Form</SubType>
     </Compile>
