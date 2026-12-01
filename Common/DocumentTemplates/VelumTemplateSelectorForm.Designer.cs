@@ -32,25 +32,22 @@ namespace Velum.UI.DocumentTemplates
       this._folderSearchStatusLabel = new System.Windows.Forms.Label();
       this._folderTreeView = new System.Windows.Forms.TreeView();
       this._listPanel = new System.Windows.Forms.TableLayoutPanel();
-      this._filtersHost = new System.Windows.Forms.TableLayoutPanel();
-      this._filtersTopRow = new System.Windows.Forms.TableLayoutPanel();
-      this._lblFilterType = new System.Windows.Forms.Label();
-      this._filterTypeBox = new System.Windows.Forms.ComboBox();
-      this._btnFilterApply = new System.Windows.Forms.Button();
-      this._btnFilterReset = new System.Windows.Forms.Button();
-      this._btnFilterHelp = new System.Windows.Forms.Button();
-      this._filtersBottomRow = new System.Windows.Forms.TableLayoutPanel();
+      this._filtersRow = new System.Windows.Forms.TableLayoutPanel();
       this._lblFilterName = new System.Windows.Forms.Label();
       this._filterNameBox = new System.Windows.Forms.TextBox();
       this._lblFilterDescription = new System.Windows.Forms.Label();
       this._filterDescriptionBox = new System.Windows.Forms.TextBox();
+      this._btnFilterReset = new System.Windows.Forms.Button();
+      this._btnFilterHelp = new System.Windows.Forms.Button();
       this._listStatusLabel = new System.Windows.Forms.Label();
       this._listView = new System.Windows.Forms.ListView();
       this._colName = ((System.Windows.Forms.ColumnHeader)(new System.Windows.Forms.ColumnHeader()));
       this._colDescription = ((System.Windows.Forms.ColumnHeader)(new System.Windows.Forms.ColumnHeader()));
       this._colFile = ((System.Windows.Forms.ColumnHeader)(new System.Windows.Forms.ColumnHeader()));
       this._paramsGroupBox = new System.Windows.Forms.GroupBox();
+      this._previewLayout = new System.Windows.Forms.TableLayoutPanel();
       this._paramPanel = new System.Windows.Forms.FlowLayoutPanel();
+      this._previewPicture = new System.Windows.Forms.PictureBox();
       this._btnRow = new System.Windows.Forms.FlowLayoutPanel();
       this._btnCancel = new System.Windows.Forms.Button();
       this._btnOk = new System.Windows.Forms.Button();
@@ -63,10 +60,10 @@ namespace Velum.UI.DocumentTemplates
       this._folderSearchPanel.SuspendLayout();
       this._folderSearchButtonsRow.SuspendLayout();
       this._listPanel.SuspendLayout();
-      this._filtersHost.SuspendLayout();
-      this._filtersTopRow.SuspendLayout();
-      this._filtersBottomRow.SuspendLayout();
+      this._filtersRow.SuspendLayout();
       this._paramsGroupBox.SuspendLayout();
+      this._previewLayout.SuspendLayout();
+      ((System.ComponentModel.ISupportInitialize)(this._previewPicture)).BeginInit();
       this._btnRow.SuspendLayout();
       this.SuspendLayout();
       // 
@@ -83,9 +80,9 @@ namespace Velum.UI.DocumentTemplates
       this._rootLayout.Padding = new System.Windows.Forms.Padding(10);
       this._rootLayout.RowCount = 3;
       this._rootLayout.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Percent, 100F));
-      this._rootLayout.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Absolute, 168F));
+      this._rootLayout.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Absolute, 240F));
       this._rootLayout.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Absolute, 42F));
-      this._rootLayout.Size = new System.Drawing.Size(1160, 700);
+      this._rootLayout.Size = new System.Drawing.Size(1160, 772);
       this._rootLayout.TabIndex = 0;
       // 
       // _splitContainer
@@ -280,132 +277,49 @@ namespace Velum.UI.DocumentTemplates
       // 
       this._listPanel.ColumnCount = 1;
       this._listPanel.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Percent, 100F));
-      this._listPanel.Controls.Add(this._filtersHost, 0, 0);
+      this._listPanel.Controls.Add(this._filtersRow, 0, 0);
       this._listPanel.Controls.Add(this._listView, 0, 1);
       this._listPanel.Dock = System.Windows.Forms.DockStyle.Fill;
       this._listPanel.Location = new System.Drawing.Point(0, 0);
       this._listPanel.Name = "_listPanel";
       this._listPanel.RowCount = 2;
-      this._listPanel.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Absolute, 60F));
+      this._listPanel.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Absolute, 34F));
       this._listPanel.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Percent, 100F));
       this._listPanel.Size = new System.Drawing.Size(750, 474);
       this._listPanel.TabIndex = 0;
       // 
-      // _filtersHost
+      // _filtersRow
       // 
-      this._filtersHost.ColumnCount = 1;
-      this._filtersHost.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Percent, 100F));
-      this._filtersHost.Controls.Add(this._filtersTopRow, 0, 0);
-      this._filtersHost.Controls.Add(this._filtersBottomRow, 0, 1);
-      this._filtersHost.Dock = System.Windows.Forms.DockStyle.Fill;
-      this._filtersHost.Location = new System.Drawing.Point(0, 0);
-      this._filtersHost.Margin = new System.Windows.Forms.Padding(0);
-      this._filtersHost.Name = "_filtersHost";
-      this._filtersHost.RowCount = 2;
-      this._filtersHost.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Percent, 50F));
-      this._filtersHost.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Percent, 50F));
-      this._filtersHost.Size = new System.Drawing.Size(750, 60);
-      this._filtersHost.TabIndex = 0;
-      // 
-      // _filtersTopRow
-      // 
-      this._filtersTopRow.ColumnCount = 6;
-      this._filtersTopRow.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle());
-      this._filtersTopRow.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Absolute, 150F));
-      this._filtersTopRow.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Absolute, 84F));
-      this._filtersTopRow.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Absolute, 64F));
-      this._filtersTopRow.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Absolute, 26F));
-      this._filtersTopRow.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Percent, 100F));
-      this._filtersTopRow.Controls.Add(this._lblFilterType, 0, 0);
-      this._filtersTopRow.Controls.Add(this._filterTypeBox, 1, 0);
-      this._filtersTopRow.Controls.Add(this._btnFilterApply, 2, 0);
-      this._filtersTopRow.Controls.Add(this._btnFilterReset, 3, 0);
-      this._filtersTopRow.Controls.Add(this._btnFilterHelp, 4, 0);
-      this._filtersTopRow.Dock = System.Windows.Forms.DockStyle.Fill;
-      this._filtersTopRow.Location = new System.Drawing.Point(0, 0);
-      this._filtersTopRow.Margin = new System.Windows.Forms.Padding(0);
-      this._filtersTopRow.Name = "_filtersTopRow";
-      this._filtersTopRow.RowCount = 1;
-      this._filtersTopRow.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Percent, 100F));
-      this._filtersTopRow.Size = new System.Drawing.Size(750, 30);
-      this._filtersTopRow.TabIndex = 0;
-      // 
-      // _lblFilterType
-      // 
-      this._lblFilterType.Anchor = System.Windows.Forms.AnchorStyles.Left;
-      this._lblFilterType.AutoSize = true;
-      this._lblFilterType.Location = new System.Drawing.Point(3, 8);
-      this._lblFilterType.Name = "_lblFilterType";
-      this._lblFilterType.Size = new System.Drawing.Size(29, 13);
-      this._lblFilterType.TabIndex = 0;
-      this._lblFilterType.Text = "Тип:";
-      // 
-      // _filterTypeBox
-      // 
-      this._filterTypeBox.Dock = System.Windows.Forms.DockStyle.Fill;
-      this._filterTypeBox.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
-      this._filterTypeBox.Location = new System.Drawing.Point(38, 3);
-      this._filterTypeBox.Name = "_filterTypeBox";
-      this._filterTypeBox.Size = new System.Drawing.Size(144, 21);
-      this._filterTypeBox.TabIndex = 1;
-      // 
-      // _btnFilterApply
-      // 
-      this._btnFilterApply.Dock = System.Windows.Forms.DockStyle.Fill;
-      this._btnFilterApply.Location = new System.Drawing.Point(188, 3);
-      this._btnFilterApply.Name = "_btnFilterApply";
-      this._btnFilterApply.Size = new System.Drawing.Size(78, 24);
-      this._btnFilterApply.TabIndex = 2;
-      this._btnFilterApply.Text = "Применить";
-      this._btnFilterApply.UseVisualStyleBackColor = true;
-      // 
-      // _btnFilterReset
-      // 
-      this._btnFilterReset.Dock = System.Windows.Forms.DockStyle.Fill;
-      this._btnFilterReset.Location = new System.Drawing.Point(272, 3);
-      this._btnFilterReset.Name = "_btnFilterReset";
-      this._btnFilterReset.Size = new System.Drawing.Size(58, 24);
-      this._btnFilterReset.TabIndex = 3;
-      this._btnFilterReset.Text = "Сброс";
-      this._btnFilterReset.UseVisualStyleBackColor = true;
-      // 
-      // _btnFilterHelp
-      // 
-      this._btnFilterHelp.Location = new System.Drawing.Point(336, 3);
-      this._btnFilterHelp.Name = "_btnFilterHelp";
-      this._btnFilterHelp.Size = new System.Drawing.Size(20, 24);
-      this._btnFilterHelp.TabIndex = 4;
-      this._btnFilterHelp.Text = "?";
-      this._btnFilterHelp.UseVisualStyleBackColor = true;
-      // 
-      // _filtersBottomRow
-      // 
-      this._filtersBottomRow.ColumnCount = 6;
-      this._filtersBottomRow.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle());
-      this._filtersBottomRow.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Percent, 50F));
-      this._filtersBottomRow.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle());
-      this._filtersBottomRow.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Percent, 50F));
-      this._filtersBottomRow.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Absolute, 110F));
-      this._filtersBottomRow.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle());
-      this._filtersBottomRow.Controls.Add(this._lblFilterName, 0, 0);
-      this._filtersBottomRow.Controls.Add(this._filterNameBox, 1, 0);
-      this._filtersBottomRow.Controls.Add(this._lblFilterDescription, 2, 0);
-      this._filtersBottomRow.Controls.Add(this._filterDescriptionBox, 3, 0);
-      this._filtersBottomRow.Controls.Add(this._listStatusLabel, 5, 0);
-      this._filtersBottomRow.Dock = System.Windows.Forms.DockStyle.Fill;
-      this._filtersBottomRow.Location = new System.Drawing.Point(0, 30);
-      this._filtersBottomRow.Margin = new System.Windows.Forms.Padding(0);
-      this._filtersBottomRow.Name = "_filtersBottomRow";
-      this._filtersBottomRow.RowCount = 1;
-      this._filtersBottomRow.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Percent, 100F));
-      this._filtersBottomRow.Size = new System.Drawing.Size(750, 30);
-      this._filtersBottomRow.TabIndex = 1;
+      // Колонки: подпись «Имя», поле, подпись «Описание», поле, «Сброс», «?», счётчик записей.
+      this._filtersRow.ColumnCount = 7;
+      this._filtersRow.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Absolute, 66F));
+      this._filtersRow.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Percent, 45F));
+      this._filtersRow.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Absolute, 94F));
+      this._filtersRow.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Percent, 55F));
+      this._filtersRow.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Absolute, 32F));
+      this._filtersRow.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Absolute, 32F));
+      this._filtersRow.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Absolute, 110F));
+      this._filtersRow.Controls.Add(this._lblFilterName, 0, 0);
+      this._filtersRow.Controls.Add(this._filterNameBox, 1, 0);
+      this._filtersRow.Controls.Add(this._lblFilterDescription, 2, 0);
+      this._filtersRow.Controls.Add(this._filterDescriptionBox, 3, 0);
+      this._filtersRow.Controls.Add(this._btnFilterReset, 4, 0);
+      this._filtersRow.Controls.Add(this._btnFilterHelp, 5, 0);
+      this._filtersRow.Controls.Add(this._listStatusLabel, 6, 0);
+      this._filtersRow.Dock = System.Windows.Forms.DockStyle.Fill;
+      this._filtersRow.Location = new System.Drawing.Point(0, 0);
+      this._filtersRow.Margin = new System.Windows.Forms.Padding(0);
+      this._filtersRow.Name = "_filtersRow";
+      this._filtersRow.RowCount = 1;
+      this._filtersRow.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Percent, 100F));
+      this._filtersRow.Size = new System.Drawing.Size(750, 34);
+      this._filtersRow.TabIndex = 0;
       // 
       // _lblFilterName
       // 
       this._lblFilterName.Anchor = System.Windows.Forms.AnchorStyles.Left;
       this._lblFilterName.AutoSize = true;
-      this._lblFilterName.Location = new System.Drawing.Point(3, 8);
+      this._lblFilterName.Location = new System.Drawing.Point(3, 10);
       this._lblFilterName.Name = "_lblFilterName";
       this._lblFilterName.Size = new System.Drawing.Size(32, 13);
       this._lblFilterName.TabIndex = 0;
@@ -413,17 +327,17 @@ namespace Velum.UI.DocumentTemplates
       // 
       // _filterNameBox
       // 
-      this._filterNameBox.Dock = System.Windows.Forms.DockStyle.Fill;
-      this._filterNameBox.Location = new System.Drawing.Point(41, 3);
+      this._filterNameBox.Anchor = System.Windows.Forms.AnchorStyles.Left | System.Windows.Forms.AnchorStyles.Right;
+      this._filterNameBox.Location = new System.Drawing.Point(69, 7);
       this._filterNameBox.Name = "_filterNameBox";
-      this._filterNameBox.Size = new System.Drawing.Size(159, 20);
+      this._filterNameBox.Size = new System.Drawing.Size(228, 20);
       this._filterNameBox.TabIndex = 1;
       // 
       // _lblFilterDescription
       // 
       this._lblFilterDescription.Anchor = System.Windows.Forms.AnchorStyles.Left;
       this._lblFilterDescription.AutoSize = true;
-      this._lblFilterDescription.Location = new System.Drawing.Point(206, 8);
+      this._lblFilterDescription.Location = new System.Drawing.Point(303, 10);
       this._lblFilterDescription.Name = "_lblFilterDescription";
       this._lblFilterDescription.Size = new System.Drawing.Size(60, 13);
       this._lblFilterDescription.TabIndex = 2;
@@ -431,22 +345,41 @@ namespace Velum.UI.DocumentTemplates
       // 
       // _filterDescriptionBox
       // 
-      this._filterDescriptionBox.Dock = System.Windows.Forms.DockStyle.Fill;
-      this._filterDescriptionBox.Location = new System.Drawing.Point(272, 3);
+      this._filterDescriptionBox.Anchor = System.Windows.Forms.AnchorStyles.Left | System.Windows.Forms.AnchorStyles.Right;
+      this._filterDescriptionBox.Location = new System.Drawing.Point(403, 7);
       this._filterDescriptionBox.Name = "_filterDescriptionBox";
-      this._filterDescriptionBox.Size = new System.Drawing.Size(159, 20);
+      this._filterDescriptionBox.Size = new System.Drawing.Size(277, 20);
       this._filterDescriptionBox.TabIndex = 3;
+      // 
+      // _btnFilterReset
+      // 
+      this._btnFilterReset.Dock = System.Windows.Forms.DockStyle.Fill;
+      this._btnFilterReset.Location = new System.Drawing.Point(686, 5);
+      this._btnFilterReset.Name = "_btnFilterReset";
+      this._btnFilterReset.Size = new System.Drawing.Size(26, 24);
+      this._btnFilterReset.TabIndex = 4;
+      this._btnFilterReset.UseVisualStyleBackColor = true;
+      // 
+      // _btnFilterHelp
+      // 
+      this._btnFilterHelp.Dock = System.Windows.Forms.DockStyle.Fill;
+      this._btnFilterHelp.Location = new System.Drawing.Point(718, 5);
+      this._btnFilterHelp.Name = "_btnFilterHelp";
+      this._btnFilterHelp.Size = new System.Drawing.Size(26, 24);
+      this._btnFilterHelp.TabIndex = 5;
+      this._btnFilterHelp.Text = "?";
+      this._btnFilterHelp.UseVisualStyleBackColor = true;
       // 
       // _listStatusLabel
       // 
       this._listStatusLabel.Anchor = System.Windows.Forms.AnchorStyles.Left;
       this._listStatusLabel.AutoSize = true;
       this._listStatusLabel.ForeColor = System.Drawing.SystemColors.GrayText;
-      this._listStatusLabel.Location = new System.Drawing.Point(641, 8);
-      this._listStatusLabel.Margin = new System.Windows.Forms.Padding(8, 0, 3, 0);
+      this._listStatusLabel.Location = new System.Drawing.Point(750, 10);
+      this._listStatusLabel.Margin = new System.Windows.Forms.Padding(3, 0, 3, 0);
       this._listStatusLabel.Name = "_listStatusLabel";
       this._listStatusLabel.Size = new System.Drawing.Size(62, 13);
-      this._listStatusLabel.TabIndex = 4;
+      this._listStatusLabel.TabIndex = 6;
       this._listStatusLabel.Text = "Записей: 0";
       // 
       // _listView
@@ -458,9 +391,9 @@ namespace Velum.UI.DocumentTemplates
       this._listView.Dock = System.Windows.Forms.DockStyle.Fill;
       this._listView.FullRowSelect = true;
       this._listView.HideSelection = false;
-      this._listView.Location = new System.Drawing.Point(3, 63);
+      this._listView.Location = new System.Drawing.Point(3, 37);
       this._listView.Name = "_listView";
-      this._listView.Size = new System.Drawing.Size(744, 408);
+      this._listView.Size = new System.Drawing.Size(744, 434);
       this._listView.TabIndex = 1;
       this._listView.UseCompatibleStateImageBehavior = false;
       this._listView.View = System.Windows.Forms.View.Details;
@@ -482,25 +415,53 @@ namespace Velum.UI.DocumentTemplates
       // 
       // _paramsGroupBox
       // 
-      this._paramsGroupBox.Controls.Add(this._paramPanel);
+      this._paramsGroupBox.Controls.Add(this._previewLayout);
       this._paramsGroupBox.Dock = System.Windows.Forms.DockStyle.Fill;
       this._paramsGroupBox.Location = new System.Drawing.Point(13, 493);
       this._paramsGroupBox.Name = "_paramsGroupBox";
       this._paramsGroupBox.Padding = new System.Windows.Forms.Padding(6);
-      this._paramsGroupBox.Size = new System.Drawing.Size(1134, 162);
+      this._paramsGroupBox.Size = new System.Drawing.Size(1134, 240);
       this._paramsGroupBox.TabIndex = 1;
       this._paramsGroupBox.TabStop = false;
       this._paramsGroupBox.Text = "Параметры шаблона";
+      // 
+      // _previewLayout
+      // 
+      // Левая часть (2/3) — параметры в 3 колонки, правая (1/3) — рисунок шаблона.
+      this._previewLayout.ColumnCount = 2;
+      this._previewLayout.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Percent, 67F));
+      this._previewLayout.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Percent, 33F));
+      this._previewLayout.Controls.Add(this._paramPanel, 0, 0);
+      this._previewLayout.Controls.Add(this._previewPicture, 1, 0);
+      this._previewLayout.Dock = System.Windows.Forms.DockStyle.Fill;
+      this._previewLayout.Location = new System.Drawing.Point(6, 19);
+      this._previewLayout.Name = "_previewLayout";
+      this._previewLayout.RowCount = 1;
+      this._previewLayout.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Percent, 100F));
+      this._previewLayout.Size = new System.Drawing.Size(1122, 215);
+      this._previewLayout.TabIndex = 0;
       // 
       // _paramPanel
       // 
       this._paramPanel.AutoScroll = true;
       this._paramPanel.Dock = System.Windows.Forms.DockStyle.Fill;
-      this._paramPanel.Location = new System.Drawing.Point(6, 19);
+      this._paramPanel.Location = new System.Drawing.Point(3, 3);
       this._paramPanel.Name = "_paramPanel";
-      this._paramPanel.Size = new System.Drawing.Size(1122, 137);
+      this._paramPanel.Size = new System.Drawing.Size(748, 209);
       this._paramPanel.TabIndex = 0;
-      this._paramPanel.WrapContents = false;
+      this._paramPanel.WrapContents = true;
+      // 
+      // _previewPicture
+      // 
+      this._previewPicture.BorderStyle = System.Windows.Forms.BorderStyle.FixedSingle;
+      this._previewPicture.Dock = System.Windows.Forms.DockStyle.Fill;
+      this._previewPicture.Location = new System.Drawing.Point(757, 3);
+      this._previewPicture.Margin = new System.Windows.Forms.Padding(6, 3, 3, 3);
+      this._previewPicture.Name = "_previewPicture";
+      this._previewPicture.Size = new System.Drawing.Size(362, 209);
+      this._previewPicture.SizeMode = System.Windows.Forms.PictureBoxSizeMode.Zoom;
+      this._previewPicture.TabIndex = 1;
+      this._previewPicture.TabStop = false;
       // 
       // _btnRow
       // 
@@ -508,7 +469,7 @@ namespace Velum.UI.DocumentTemplates
       this._btnRow.Controls.Add(this._btnOk);
       this._btnRow.Dock = System.Windows.Forms.DockStyle.Fill;
       this._btnRow.FlowDirection = System.Windows.Forms.FlowDirection.RightToLeft;
-      this._btnRow.Location = new System.Drawing.Point(13, 661);
+      this._btnRow.Location = new System.Drawing.Point(13, 681);
       this._btnRow.Name = "_btnRow";
       this._btnRow.Padding = new System.Windows.Forms.Padding(4);
       this._btnRow.Size = new System.Drawing.Size(1134, 36);
@@ -539,7 +500,7 @@ namespace Velum.UI.DocumentTemplates
       // 
       this.AutoScaleDimensions = new System.Drawing.SizeF(6F, 13F);
       this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font;
-      this.ClientSize = new System.Drawing.Size(1160, 700);
+      this.ClientSize = new System.Drawing.Size(1160, 772);
       this.Controls.Add(this._rootLayout);
       this.MinimizeBox = false;
       this.Name = "VelumTemplateSelectorForm";
@@ -557,12 +518,11 @@ namespace Velum.UI.DocumentTemplates
       this._folderSearchButtonsRow.ResumeLayout(false);
       this._folderSearchButtonsRow.PerformLayout();
       this._listPanel.ResumeLayout(false);
-      this._filtersHost.ResumeLayout(false);
-      this._filtersTopRow.ResumeLayout(false);
-      this._filtersTopRow.PerformLayout();
-      this._filtersBottomRow.ResumeLayout(false);
-      this._filtersBottomRow.PerformLayout();
+      this._filtersRow.ResumeLayout(false);
+      this._filtersRow.PerformLayout();
       this._paramsGroupBox.ResumeLayout(false);
+      this._previewLayout.ResumeLayout(false);
+      ((System.ComponentModel.ISupportInitialize)(this._previewPicture)).EndInit();
       this._btnRow.ResumeLayout(false);
       this.ResumeLayout(false);
 
@@ -587,25 +547,22 @@ namespace Velum.UI.DocumentTemplates
     private System.Windows.Forms.Label _folderSearchStatusLabel;
     private System.Windows.Forms.TreeView _folderTreeView;
     private System.Windows.Forms.TableLayoutPanel _listPanel;
-    private System.Windows.Forms.TableLayoutPanel _filtersHost;
-    private System.Windows.Forms.TableLayoutPanel _filtersTopRow;
-    private System.Windows.Forms.TableLayoutPanel _filtersBottomRow;
-    private System.Windows.Forms.Label _lblFilterType;
-    private System.Windows.Forms.ComboBox _filterTypeBox;
-    private System.Windows.Forms.Button _btnFilterApply;
-    private System.Windows.Forms.Button _btnFilterReset;
-    private System.Windows.Forms.Button _btnFilterHelp;
+    private System.Windows.Forms.TableLayoutPanel _filtersRow;
     private System.Windows.Forms.Label _lblFilterName;
     private System.Windows.Forms.TextBox _filterNameBox;
     private System.Windows.Forms.Label _lblFilterDescription;
     private System.Windows.Forms.TextBox _filterDescriptionBox;
+    private System.Windows.Forms.Button _btnFilterReset;
+    private System.Windows.Forms.Button _btnFilterHelp;
     private System.Windows.Forms.Label _listStatusLabel;
     private System.Windows.Forms.ListView _listView;
     private System.Windows.Forms.ColumnHeader _colName;
     private System.Windows.Forms.ColumnHeader _colDescription;
     private System.Windows.Forms.ColumnHeader _colFile;
     private System.Windows.Forms.GroupBox _paramsGroupBox;
+    private System.Windows.Forms.TableLayoutPanel _previewLayout;
     private System.Windows.Forms.FlowLayoutPanel _paramPanel;
+    private System.Windows.Forms.PictureBox _previewPicture;
     private System.Windows.Forms.FlowLayoutPanel _btnRow;
     private System.Windows.Forms.Button _btnCancel;
     private System.Windows.Forms.Button _btnOk;

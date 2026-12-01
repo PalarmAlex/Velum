@@ -764,6 +764,49 @@ namespace Velum.ReactiveCore.Export
     }
 
     /// <summary>
+    /// Читает содержимое файла как байты с жёстким таймаутом. Нужен для бинарных
+    /// ресурсов (рисунки шаблонов): на недоступной сетевой шаре
+    /// <c>File.ReadAllBytes</c> / <c>new Bitmap(path)</c> блокируют UI-поток
+    /// SolidWorks, поэтому чтение выполняется в пуле потоков с таймаутом.
+    /// Файл предварительно проверяется трёхзначным <see cref="Check"/>.
+    /// </summary>
+    /// <param name="path">Полный путь к файлу.</param>
+    /// <param name="timeoutMs">Таймаут одной операции чтения, мс.</param>
+    /// <returns>Содержимое файла либо <c>null</c> при отсутствии, таймауте или ошибке.</returns>
+    internal static byte[] ReadAllBytesWithTimeout(string path, int timeoutMs = DefaultTimeoutMs)
+    {
+      if (string.IsNullOrWhiteSpace(path))
+        return null;
+
+      if (Check(false, path, timeoutMs) != Result.Yes)
+        return null;
+
+      try
+      {
+        Task<byte[]> task = Task.Run(() =>
+        {
+          try
+          {
+            return System.IO.File.ReadAllBytes(path);
+          }
+          catch
+          {
+            return null;
+          }
+        });
+
+        if (!task.Wait(timeoutMs) || task.IsFaulted || task.IsCanceled)
+          return null;
+
+        return task.Result;
+      }
+      catch
+      {
+        return null;
+      }
+    }
+
+    /// <summary>
     /// Чтение текста с таймаутом и различением «файла нет» и «чтение не удалось».
     /// Обёртка над <see cref="ReadAllTextWithTimeout"/>: тот же трёхзначный
     /// <see cref="Check"/>, тот же пул потоков и таймаут, но сбой чтения

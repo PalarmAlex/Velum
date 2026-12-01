@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Linq;
+using System.Text;
 
 namespace Velum.UI.DocumentTemplates
 {
@@ -255,6 +257,221 @@ namespace Velum.UI.DocumentTemplates
       return Contains(entry.TemplateIdTrimmed, f)
           || Contains(entry.DisplayNameTrimmed, f)
           || Contains(entry.DescriptionTrimmed, f);
+    }
+
+    /// <summary>Текст типа документа в файле каталога (<c>part</c>/<c>assembly</c>/<c>drawing</c>).</summary>
+    internal static string ToDocumentTypeText(VelumTemplateDocumentType type)
+    {
+      switch (type)
+      {
+        case VelumTemplateDocumentType.Part:
+          return "part";
+        case VelumTemplateDocumentType.Assembly:
+          return "assembly";
+        case VelumTemplateDocumentType.Drawing:
+          return "drawing";
+        default:
+          return "unknown";
+      }
+    }
+
+    /// <summary>Разбирает текст типа документа из файла каталога в <see cref="VelumTemplateDocumentType"/>.</summary>
+    internal static VelumTemplateDocumentType ParseDocumentType(string value)
+    {
+      string v = (value ?? string.Empty).Trim().ToLowerInvariant();
+      if (v == "part") return VelumTemplateDocumentType.Part;
+      if (v == "assembly") return VelumTemplateDocumentType.Assembly;
+      if (v == "drawing") return VelumTemplateDocumentType.Drawing;
+      return VelumTemplateDocumentType.Unknown;
+    }
+
+    /// <summary>
+    /// Приводит идентификатор шаблона к ключу реестра: строчные буквы, вместо пробелов
+    /// и иных недопустимых символов — подчёркивание. Пустой результат — <c>string.Empty</c>.
+    /// </summary>
+    internal static string NormalizeTemplateId(string templateId)
+    {
+      string source = (templateId ?? string.Empty).Trim().ToLowerInvariant();
+      if (source.Length == 0)
+        return string.Empty;
+
+      var builder = new StringBuilder(source.Length);
+      foreach (char c in source)
+      {
+        if (char.IsLetterOrDigit(c) || c == '_' || c == '-' || c == '.')
+          builder.Append(c);
+        else
+          builder.Append('_');
+      }
+
+      string result = builder.ToString().Trim('_');
+      while (result.Contains("__"))
+        result = result.Replace("__", "_");
+      return result;
+    }
+
+    /// <summary>
+    /// Строит свободный идентификатор шаблона: к базовому имени добавляет счётчик
+    /// (<c>base_2</c>, <c>base_3</c>, …), пока ключ не станет уникальным.
+    /// </summary>
+    /// <param name="baseId">Желаемый идентификатор (нормализуется).</param>
+    /// <param name="takenIds">Уже занятые идентификаторы (сравнение без учёта регистра).</param>
+    internal static string BuildUniqueTemplateId(string baseId, IEnumerable<string> takenIds)
+    {
+      string normalized = NormalizeTemplateId(baseId);
+      if (normalized.Length == 0)
+        normalized = "template";
+
+      var taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+      if (takenIds != null)
+      {
+        foreach (string id in takenIds)
+        {
+          if (!string.IsNullOrWhiteSpace(id))
+            taken.Add(id.Trim());
+        }
+      }
+
+      if (!taken.Contains(normalized))
+        return normalized;
+
+      for (int suffix = 2; suffix < 1000; suffix++)
+      {
+        string candidate = normalized + "_" + suffix.ToString(CultureInfo.InvariantCulture);
+        if (!taken.Contains(candidate))
+          return candidate;
+      }
+
+      return normalized + "_" + Guid.NewGuid().ToString("N").Substring(0, 8);
+    }
+
+    /// <summary>
+    /// Делает путь к файлу шаблона относительным корня каталога шаблонов (в реестре хранятся
+    /// только относительные пути). Путь вне каталога или некорректный возвращается без изменений.
+    /// </summary>
+    /// <param name="templatesRoot">Корень каталога шаблонов (<c>TemplatesFolderPath</c>).</param>
+    /// <param name="path">Полный или относительный путь к файлу шаблона.</param>
+    internal static string MakeTemplateFileRelative(string templatesRoot, string path)
+    {
+      string value = (path ?? string.Empty).Trim();
+      if (value.Length == 0)
+        return string.Empty;
+
+      string root = (templatesRoot ?? string.Empty).Trim().TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+      if (root.Length == 0)
+        return NormalizePathSeparators(value);
+
+      string full;
+      try
+      {
+        full = Path.IsPathRooted(value) ? value : Path.Combine(root, value);
+      }
+      catch
+      {
+        return NormalizePathSeparators(value);
+      }
+
+      string sep = Path.DirectorySeparatorChar.ToString();
+      string fullTrimmed = full.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+      if (string.Equals(fullTrimmed, root, StringComparison.OrdinalIgnoreCase))
+        return string.Empty;
+
+      if (fullTrimmed.Length <= root.Length + 1
+          || !fullTrimmed.StartsWith(root + sep, StringComparison.OrdinalIgnoreCase))
+        return NormalizePathSeparators(value);
+
+      return NormalizePathSeparators(fullTrimmed.Substring(root.Length + 1));
+    }
+
+    /// <summary>Определяет тип документа по расширению файла шаблона (для подстановки в карточке).</summary>
+    internal static VelumTemplateDocumentType DetectDocumentTypeByExtension(string templateFile)
+    {
+      string ext = Path.GetExtension((templateFile ?? string.Empty).Trim()).ToLowerInvariant();
+      switch (ext)
+      {
+        case ".prtdot":
+        case ".sldprt":
+          return VelumTemplateDocumentType.Part;
+        case ".asmdot":
+        case ".sldasm":
+          return VelumTemplateDocumentType.Assembly;
+        case ".drwdot":
+        case ".slddrw":
+          return VelumTemplateDocumentType.Drawing;
+        default:
+          return VelumTemplateDocumentType.Unknown;
+      }
+    }
+
+    /// <summary>Отображаемое имя по файлу шаблона (имя без расширения).</summary>
+    internal static string SuggestDisplayName(string templateFile)
+    {
+      string value = (templateFile ?? string.Empty).Trim();
+      if (value.Length == 0)
+        return string.Empty;
+
+      try
+      {
+        return Path.GetFileNameWithoutExtension(value);
+      }
+      catch
+      {
+        return string.Empty;
+      }
+    }
+
+    /// <summary>
+    /// Расширения растровых рисунков, которые показываются в предпросмотре шаблона.
+    /// PNG предпочтителен (без потерь, прозрачность), JPG/BMP/GIF/TIFF поддерживаются
+    /// «как есть» средствами GDI+ без внешних кодеков.
+    /// </summary>
+    internal static readonly string[] SupportedImageExtensions =
+    {
+      ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tif", ".tiff"
+    };
+
+    /// <summary>Фильтр <see cref="System.Windows.Forms.OpenFileDialog"/> для выбора рисунка шаблона.</summary>
+    internal static string ImageFileFilter
+    {
+      get
+      {
+        return "Изображения (*.png;*.jpg;*.jpeg;*.gif;*.bmp;*.tif;*.tiff)|"
+            + "*.png;*.jpg;*.jpeg;*.gif;*.bmp;*.tif;*.tiff|"
+            + "PNG (*.png)|*.png|Все файлы (*.*)|*.*";
+      }
+    }
+
+    /// <summary>
+    /// true — у пути расширение из <see cref="SupportedImageExtensions"/>
+    /// (регистронезависимо). Пустой путь или неизвестное расширение — false.
+    /// </summary>
+    internal static bool IsSupportedImageFile(string path)
+    {
+      string value = (path ?? string.Empty).Trim();
+      if (value.Length == 0)
+        return false;
+
+      string ext;
+      try
+      {
+        ext = Path.GetExtension(value).ToLowerInvariant();
+      }
+      catch
+      {
+        return false;
+      }
+
+      for (int i = 0; i < SupportedImageExtensions.Length; i++)
+      {
+        if (string.Equals(ext, SupportedImageExtensions[i], StringComparison.Ordinal))
+          return true;
+      }
+      return false;
+    }
+
+    private static string NormalizePathSeparators(string path)
+    {
+      return (path ?? string.Empty).Trim().Replace('/', Path.DirectorySeparatorChar);
     }
 
     /// <summary>

@@ -12,7 +12,7 @@
     <div class="content">
       <h1>Шаблоны документов</h1>
       <p class="lead">Создание деталей, сборок и чертежей из каталога шаблонов SolidWorks без копирования файлов на диск.</p>
-      <p class="meta">Раздел: <code>templates</code> · Файлы: <code>VelumTemplateSelectorForm.cs</code>, <code>VelumDocumentTemplateStore.cs</code>, <code>VelumTemplateCatalogRules.cs</code>, <code>VelumTemplateDocumentFactory.cs</code>, <code>RecipeExecutorHandlersCopyTemplate.cs</code>, <code>RecipeExecutorHandlersTemplateSelector.cs</code></p>
+      <p class="meta">Раздел: <code>templates</code> · Файлы: <code>VelumTemplateSelectorForm.cs</code>, <code>VelumTemplateItemForm.cs</code>, <code>VelumTemplateFolderPickerForm.cs</code>, <code>VelumDocumentTemplateStore.cs</code>, <code>VelumTemplateCatalogRules.cs</code>, <code>VelumTemplateDocumentFactory.cs</code>, <code>RecipeExecutorHandlersCopyTemplate.cs</code>, <code>RecipeExecutorHandlersTemplateSelector.cs</code></p>
 
       <h2>Назначение</h2>
       <p>
@@ -73,14 +73,35 @@
 
       <h3>Список шаблонов</h3>
       <ul>
-        <li>Фильтр по типу документа (<strong>Детали</strong>, <strong>Сборки</strong>, <strong>Чертежи</strong>) и по имени/описанию (маски — см. <a href="../shared/list-filters.html">Фильтры списков</a>).</li>
+        <li>Фильтры <strong>Имя</strong> и <strong>Описание</strong> применяются сразу при вводе (маски — см. <a href="../shared/list-filters.html">Фильтры списков</a>); условия складываются по И. Отдельная кнопка «Применить» не нужна. Фильтр по типу документа убран — список и так ограничен выбранным узлом дерева и его вложенными каталогами.</li>
+        <li>Кнопка <strong>Сброс</strong> (квадратная, красный крестик — как сброс поиска по дереву) очищает оба поля фильтра и показывает все записи каталога.</li>
         <li>Сортировка по колонкам: имя шаблона, описание, файл шаблона.</li>
         <li>Перетаскивание строки в дерево — перепривязка шаблона к каталогу (с подтверждением).</li>
       </ul>
 
+      <h3>Контекстное меню списка</h3>
+      <p>
+        Пункты правки реестра доступны только администратору (настройка «Реестр — права администратора»);
+        для обычного пользователя остаются «Открыть шаблон» и «Выбрать». Файлы шаблонов на диске при правке
+        реестра не создаются, не копируются и не удаляются — меняется только запись в
+        <code>document-templates.json</code>.
+      </p>
+      <table>
+        <thead><tr><th>Пункт</th><th>Действие</th></tr></thead>
+        <tbody>
+          <tr><td><strong>Добавить</strong></td><td>Открывает карточку нового шаблона: имя, описание, тип документа и файл (кнопка «Обзор…» берёт файл и делает путь относительным корню шаблонов, по расширению подставляется тип). <code>template_id</code> генерируется автоматически из имени с проверкой уникальности.</td></tr>
+          <tr><td><strong>Удалить</strong></td><td>Убирает запись из каталога с подтверждением. Файл шаблона на диске не трогается.</td></tr>
+          <tr><td><strong>Редактировать</strong></td><td>Открывает карточку выбранной записи на правку (существующий <code>template_id</code> сохраняется, чтобы не рвать ссылки рецептов).</td></tr>
+          <tr><td><strong>Связать с узлом</strong></td><td>Открывает выбор каталога дерева шаблонов и перепривязывает запись (файл не перемещается).</td></tr>
+          <tr><td><strong>Открыть шаблон</strong></td><td>Открывает сам файл шаблона оболочкой Windows (путь разрешается относительно каталога шаблонов).</td></tr>
+        </tbody>
+      </table>
+
       <h3>Параметры шаблона</h3>
       <p>
-        Для выбранного шаблона выводится список параметров из каталога со значениями по умолчанию.
+        Для выбранного шаблона выводится заголовок (имя и <code>template_id</code>), описание и параметры
+        из каталога со значениями по умолчанию. Параметры располагаются в три колонки (переносятся на новую
+        строку по ширине блока), при нехватке места включается вертикальная прокрутка.
         Параметр с типом <code>number</code> принимает только число (точка или запятая как разделитель);
         неверное значение подсвечивается, создание документа блокируется до исправления.
       </p>

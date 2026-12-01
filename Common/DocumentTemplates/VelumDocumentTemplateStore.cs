@@ -398,6 +398,124 @@ namespace Velum.UI.DocumentTemplates
       return true;
     }
 
+    /// <summary>
+    /// Добавляет запись шаблона в каталог (файл на диске не создаётся и не копируется —
+    /// реестр хранит только ссылку). <paramref name="entry.TemplateId"/> должен быть пуст
+    /// или свободен; при пустом идентификаторе он строится из имени.
+    /// </summary>
+    /// <param name="entry">Заполненная карточка шаблона.</param>
+    /// <param name="persist">Сохранить файл каталога сразу.</param>
+    /// <returns>Сохранённая запись (с итоговым <c>TemplateId</c>).</returns>
+    /// <exception cref="InvalidOperationException">Идентификатор занят или карточка некорректна.</exception>
+    internal VelumDocumentTemplateEntry AddTemplate(VelumDocumentTemplateEntry entry, bool persist = true)
+    {
+      if (entry == null)
+        throw new ArgumentNullException(nameof(entry));
+
+      string name = entry.DisplayNameTrimmed;
+      if (name.Length == 0)
+        throw new InvalidOperationException("Не задано имя шаблона.");
+      if (entry.FolderId != 0 && !_folders.ContainsKey(entry.FolderId))
+        throw new InvalidOperationException("Каталог шаблонов не найден.");
+
+      string requested = VelumTemplateCatalogRules.NormalizeTemplateId(entry.TemplateId);
+      string id = requested.Length == 0
+          ? VelumTemplateCatalogRules.BuildUniqueTemplateId(name, TemplateIds())
+          : requested;
+
+      if (FindById(id) != null)
+        throw new InvalidOperationException(
+            "Шаблон с идентификатором «" + id + "» уже есть в каталоге. Идентификатор должен быть уникальным.");
+
+      entry.TemplateId = id;
+      entry.DisplayName = name;
+      entry.Description = entry.DescriptionTrimmed;
+      entry.TemplateFile = entry.TemplateFile == null
+          ? string.Empty
+          : entry.TemplateFile.Trim().Replace('/', Path.DirectorySeparatorChar);
+      entry.ImageFile = entry.ImageFile == null
+          ? string.Empty
+          : entry.ImageFile.Trim().Replace('/', Path.DirectorySeparatorChar);
+      _templates.Add(entry);
+      _dirty = true;
+      if (persist)
+        Save();
+      return entry;
+    }
+
+    /// <summary>
+    /// Обновляет существующую запись шаблона (по <paramref name="templateId"/>).
+    /// Файл шаблона на диске не трогается — меняются только поля ссылки в каталоге.
+    /// </summary>
+    /// <param name="templateId">Идентификатор обновляемой записи.</param>
+    /// <param name="values">Новые значения полей (имя, описание, тип, файл, каталог, параметры).</param>
+    /// <param name="persist">Сохранить файл каталога сразу.</param>
+    /// <returns>true — запись обновлена.</returns>
+    internal bool UpdateTemplate(string templateId, VelumDocumentTemplateEntry values, bool persist = true)
+    {
+      VelumDocumentTemplateEntry entry = FindById(templateId);
+      if (entry == null || values == null)
+        return false;
+
+      string name = values.DisplayNameTrimmed;
+      if (name.Length == 0)
+        throw new InvalidOperationException("Не задано имя шаблона.");
+      if (values.FolderId != 0 && !_folders.ContainsKey(values.FolderId))
+        throw new InvalidOperationException("Каталог шаблонов не найден.");
+
+      string newId = VelumTemplateCatalogRules.NormalizeTemplateId(values.TemplateId);
+      if (newId.Length > 0
+          && !string.Equals(newId, entry.TemplateIdTrimmed, StringComparison.OrdinalIgnoreCase))
+      {
+        if (FindById(newId) != null)
+          throw new InvalidOperationException(
+              "Шаблон с идентификатором «" + newId + "» уже есть в каталоге. Идентификатор должен быть уникальным.");
+        entry.TemplateId = newId;
+      }
+
+      entry.DisplayName = name;
+      entry.Description = values.DescriptionTrimmed;
+      entry.DocumentType = values.DocumentType;
+      entry.TemplateFile = values.TemplateFile == null
+          ? string.Empty
+          : values.TemplateFile.Trim().Replace('/', Path.DirectorySeparatorChar);
+      entry.ImageFile = values.ImageFile == null
+          ? string.Empty
+          : values.ImageFile.Trim().Replace('/', Path.DirectorySeparatorChar);
+      entry.FolderId = values.FolderId;
+      entry.Parameters = values.Parameters ?? new List<VelumTemplateParameter>();
+
+      _dirty = true;
+      if (persist)
+        Save();
+      return true;
+    }
+
+    /// <summary>
+    /// Удаляет запись из каталога шаблонов. Файл шаблона на диске не удаляется и не изменяется.
+    /// </summary>
+    /// <param name="templateId">Идентификатор записи.</param>
+    /// <param name="persist">Сохранить файл каталога сразу.</param>
+    /// <returns>true — запись удалена.</returns>
+    internal bool DeleteTemplate(string templateId, bool persist = true)
+    {
+      VelumDocumentTemplateEntry entry = FindById(templateId);
+      if (entry == null)
+        return false;
+
+      _templates.Remove(entry);
+      _dirty = true;
+      if (persist)
+        Save();
+      return true;
+    }
+
+    /// <summary>Занятые идентификаторы шаблонов (для проверки уникальности в карточке).</summary>
+    internal IEnumerable<string> TemplateIds()
+    {
+      return _templates.Select(t => t.TemplateIdTrimmed);
+    }
+
     /// <summary>Ищет запись шаблона по идентификатору.</summary>
     internal VelumDocumentTemplateEntry FindById(string templateId)
     {
@@ -459,8 +577,9 @@ namespace Velum.UI.DocumentTemplates
         FolderId = dto.folderId,
         DisplayName = (dto.displayName ?? string.Empty).Trim(),
         Description = (dto.description ?? string.Empty).Trim(),
-        DocumentType = ParseDocType(dto.documentType),
-        TemplateFile = (dto.templateFile ?? string.Empty).Trim()
+        DocumentType = VelumTemplateCatalogRules.ParseDocumentType(dto.documentType),
+        TemplateFile = (dto.templateFile ?? string.Empty).Trim(),
+        ImageFile = (dto.imageFile ?? string.Empty).Trim()
       };
 
       if (dto.parameters != null)
@@ -487,8 +606,9 @@ namespace Velum.UI.DocumentTemplates
         folderId = entry.FolderId,
         displayName = entry.DisplayNameTrimmed,
         description = entry.DescriptionTrimmed,
-        documentType = ToDocTypeText(entry.DocumentType),
+        documentType = VelumTemplateCatalogRules.ToDocumentTypeText(entry.DocumentType),
         templateFile = (entry.TemplateFile ?? string.Empty).Trim(),
+        imageFile = (entry.ImageFile ?? string.Empty).Trim(),
         parameters = (entry.Parameters ?? new List<VelumTemplateParameter>())
             .Where(p => p != null && p.NameTrimmed.Length > 0)
             .Select(p => new ParamDto
@@ -605,6 +725,9 @@ namespace Velum.UI.DocumentTemplates
 
       [JsonProperty("templateFile")]
       public string templateFile = string.Empty;
+
+      [JsonProperty("imageFile")]
+      public string imageFile = string.Empty;
 
       [JsonProperty("parameters")]
       public List<ParamDto> parameters = new List<ParamDto>();

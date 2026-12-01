@@ -225,4 +225,85 @@ public sealed class VelumTemplateCatalogRulesTests
     Assert.False(VelumTemplateCatalogRules.MatchesTemplateFilter(entry, "крышка"));
     Assert.False(VelumTemplateCatalogRules.MatchesTemplateFilter(null, "плита"));
   }
+
+  [Theory]
+  [InlineData("Base Plate", "base_plate")]
+  [InlineData("  Вал 12мм  ", "вал_12мм")]
+  [InlineData("a//b..c", "a_b..c")]
+  [InlineData("__x__", "x")]
+  [InlineData("", "")]
+  [InlineData(null, "")]
+  public void ИдентификаторШаблона_НормализуетсяВКлюч(string input, string expected)
+  {
+    Assert.Equal(expected, VelumTemplateCatalogRules.NormalizeTemplateId(input));
+  }
+
+  [Fact]
+  public void СвободныйИдентификатор_ДобавляетСчётчикПриКонфликте()
+  {
+    var taken = new[] { "plate", "plate_2" };
+
+    Assert.Equal("plate_3", VelumTemplateCatalogRules.BuildUniqueTemplateId("plate", taken));
+    Assert.Equal("cover", VelumTemplateCatalogRules.BuildUniqueTemplateId("cover", taken));
+    // Пустой базовый ключ не остаётся пустым — используется резервное имя.
+    Assert.Equal("template", VelumTemplateCatalogRules.BuildUniqueTemplateId("   ", taken));
+  }
+
+  [Theory]
+  [InlineData(@"C:\Templates\Parts\base.prtdot", @"C:\Templates", @"Parts\base.prtdot")]
+  [InlineData(@"C:\Templates\", @"C:\Templates", "")]
+  [InlineData(@"D:\Other\base.prtdot", @"C:\Templates", @"D:\Other\base.prtdot")]
+  [InlineData("Parts/base.prtdot", @"C:\Templates", @"Parts\base.prtdot")]
+  [InlineData("", @"C:\Templates", "")]
+  public void ФайлШаблона_ДелаетсяОтносительнымКорня(string path, string root, string expected)
+  {
+    string result = VelumTemplateCatalogRules.MakeTemplateFileRelative(root, path);
+    Assert.Equal(expected.Replace('/', System.IO.Path.DirectorySeparatorChar), result);
+  }
+
+  [Theory]
+  [InlineData("Parts/base.prtdot", VelumTemplateDocumentType.Part)]
+  [InlineData(@"Asm\unit.sldasm", VelumTemplateDocumentType.Assembly)]
+  [InlineData("A3.drwdot", VelumTemplateDocumentType.Drawing)]
+  [InlineData("readme.txt", VelumTemplateDocumentType.Unknown)]
+  [InlineData("", VelumTemplateDocumentType.Unknown)]
+  public void ТипДокумента_ОпределяетсяПоРасширению(string file, VelumTemplateDocumentType expected)
+  {
+    Assert.Equal(expected, VelumTemplateCatalogRules.DetectDocumentTypeByExtension(file));
+  }
+
+  [Theory]
+  [InlineData(VelumTemplateDocumentType.Part, "part")]
+  [InlineData(VelumTemplateDocumentType.Assembly, "assembly")]
+  [InlineData(VelumTemplateDocumentType.Drawing, "drawing")]
+  [InlineData(VelumTemplateDocumentType.Unknown, "unknown")]
+  public void ТипДокумента_КодируетсяИЧитаетсяОбратно(VelumTemplateDocumentType type, string text)
+  {
+    Assert.Equal(text, VelumTemplateCatalogRules.ToDocumentTypeText(type));
+    Assert.Equal(type, VelumTemplateCatalogRules.ParseDocumentType(text));
+    Assert.Equal(type, VelumTemplateCatalogRules.ParseDocumentType("  " + text.ToUpperInvariant() + " "));
+  }
+
+  [Fact]
+  public void ИмяИзФайла_БерётсяБезРасширения()
+  {
+    Assert.Equal("base", VelumTemplateCatalogRules.SuggestDisplayName(@"Parts\base.prtdot"));
+    Assert.Equal(string.Empty, VelumTemplateCatalogRules.SuggestDisplayName(null));
+  }
+
+  [Theory]
+  [InlineData("Parts/base.png", true)]
+  [InlineData(@"Img\cover.JPG", true)]
+  [InlineData("a.jpeg", true)]
+  [InlineData("a.gif", true)]
+  [InlineData("a.bmp", true)]
+  [InlineData("a.tiff", true)]
+  [InlineData("Parts/base.prtdot", false)]
+  [InlineData("readme.txt", false)]
+  [InlineData("", false)]
+  [InlineData(null, false)]
+  public void Рисунок_РаспознаётсяПоРасширению(string path, bool expected)
+  {
+    Assert.Equal(expected, VelumTemplateCatalogRules.IsSupportedImageFile(path));
+  }
 }

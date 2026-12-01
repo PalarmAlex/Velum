@@ -2,9 +2,13 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Windows.Forms;
+using SolidWorks.Interop.sldworks;
+using SolidWorks.Interop.swconst;
 using Velum.Configuration;
+using Velum.ReactiveCore.Export;
 
 namespace Velum.UI.DocumentTemplates
 {
@@ -22,19 +26,31 @@ namespace Velum.UI.DocumentTemplates
   {
     private const string FolderImageClosedKey = "closed";
     private const string FolderImageOpenKey = "open";
-    private const string FilterTypeAll = "(все)";
+
+    /// <summary>Число колонок параметров в блоке предпросмотра.</summary>
+    private const int TemplateParameterColumns = 3;
+
+    /// <summary>Ширина ячейки параметра до первой раскладки (пересчитывается по ширине блока).</summary>
+    private const int ParameterCellWidth = 360;
+
+    /// <summary>Высота ячейки параметра: подпись сверху, поле ввода снизу.</summary>
+    private const int ParameterCellHeight = 44;
 
     private readonly VelumDocumentTemplateStore _store;
     private readonly bool _isAdmin = VelumAppConfig.IsProductRegistryAdmin;
     private readonly List<TreeNode> _folderSearchResults = new List<TreeNode>();
+    private readonly List<Panel> _parameterCells = new List<Panel>();
     private int _folderSearchIndex = -1;
     private TreeNode _searchHighlightNode;
+    private Label _previewHeader;
+    private Label _previewDescription;
+    private Image _currentPreviewImage;
     private ContextMenuStrip _treeMenu;
     private ContextMenuStrip _listMenu;
     private bool _suppressTreeEvents;
+    private SldWorks _sw;
     private string _activeFilterName = string.Empty;
     private string _activeFilterDescription = string.Empty;
-    private VelumTemplateDocumentType? _activeFilterType;
     private int _sortColumn;
     private SortOrder _sortOrder = SortOrder.Ascending;
     private bool _suppressParamValidation;
@@ -57,8 +73,23 @@ namespace Velum.UI.DocumentTemplates
     /// </summary>
     /// <param name="store">Хранилище каталога шаблонов (уже загруженное или загружаемое здесь).</param>
     internal VelumTemplateSelectorForm(VelumDocumentTemplateStore store)
+        : this(store, null)
+    {
+    }
+
+    /// <summary>
+    /// Создаёт форму выбора шаблона над хранилищем и экземпляром SolidWorks.
+    /// </summary>
+    /// <param name="store">Хранилище каталога шаблонов (уже загруженное или загружаемое здесь).</param>
+    /// <param name="sw">
+    /// Экземпляр SolidWorks для пункта «Открыть шаблон» (чтобы файл открывал сам SolidWorks,
+    /// а не оболочка Windows с предложением выбрать приложение). Может быть <c>null</c> —
+    /// тогда открытие откатывается на shell.
+    /// </param>
+    internal VelumTemplateSelectorForm(VelumDocumentTemplateStore store, SldWorks sw)
     {
       _store = store ?? new VelumDocumentTemplateStore();
+      _sw = sw;
       InitializeComponent();
       VelumFormIcon.Apply(this);
       VelumFormHelp.Bind(this, VelumHelpTopics.Templates);
@@ -72,6 +103,7 @@ namespace Velum.UI.DocumentTemplates
       SetupFolderSearch();
       SetupFilters();
       SetupButtons();
+      _paramPanel.Resize += (s, e) => LayoutParameterCells();
       ApplyTreeItemHeight();
       ApplyAccessLevel();
       RebuildTree(null);
@@ -188,8 +220,19 @@ namespace Velum.UI.DocumentTemplates
       _folderTreeView.LabelEdit = false;
       _folderTreeView.AllowDrop = false;
       _folderTreeView.ContextMenuStrip = null;
-      if (_listMenu != null)
-        _listMenu.Enabled = false;
+
+      // Правка записей каталога недоступна, «Открыть шаблон» остаётся.
+      if (_listMenu == null)
+        return;
+      foreach (ToolStripItem item in _listMenu.Items)
+      {
+        string text = item.Text;
+        if (string.Equals(text, "Добавить", StringComparison.Ordinal)
+            || string.Equals(text, "Удалить", StringComparison.Ordinal)
+            || string.Equals(text, "Редактировать", StringComparison.Ordinal)
+            || string.Equals(text, "Связать с узлом", StringComparison.Ordinal))
+          item.Visible = false;
+      }
     }
 
     private void ApplyTreeItemHeight()
@@ -865,13 +908,334 @@ namespace Velum.UI.DocumentTemplates
     {
       _listView.ColumnClick += OnListColumnClick;
       _listView.SelectedIndexChanged += (s, e) => UpdatePreviewFromSelection();
-      _listView.DoubleClick += (s, e) => OnOkClick(s, e);
+      _listView.DoubleClick += (s, e) =>
+      {
+        // Двойной клик в списке — то же, что кнопка «Создать».
+        if (GetSelectedTemplate() != null)
+          OnOkClick(s, e);
+      };
       _listView.ItemDrag += OnListItemDrag;
       _listView.MouseDown += OnListMouseDown;
 
+      Image addIcon = TryLoadMenuBitmap("Add.png");
+      Image deleteIcon = TryLoadMenuBitmap("Delete.png");
+      Image modifyIcon = TryLoadMenuBitmap("Modify.png");
+      Image folderIcon = TryLoadMenuBitmap("Folder.png");
+      Image openIcon = TryLoadMenuBitmap("Parts.png");
+
       _listMenu = new ContextMenuStrip();
-      _listMenu.Items.Add(new ToolStripMenuItem("Выбрать", null, (s, e) => OnOkClick(s, e)));
+      if (_isAdmin)
+      {
+        _listMenu.Items.Add(new ToolStripMenuItem("Добавить", addIcon, (s, e) => AddTemplateItem()));
+        _listMenu.Items.Add(new ToolStripMenuItem("Удалить", deleteIcon, (s, e) => DeleteSelectedTemplate()));
+        _listMenu.Items.Add(new ToolStripMenuItem("Редактировать", modifyIcon, (s, e) => EditSelectedTemplate()));
+        _listMenu.Items.Add(new ToolStripMenuItem("Связать с узлом", folderIcon, (s, e) => LinkSelectedTemplateToFolder()));
+        _listMenu.Items.Add(new ToolStripSeparator());
+      }
+      _listMenu.Items.Add(new ToolStripMenuItem("Открыть шаблон", openIcon, (s, e) => OpenSelectedTemplate()));
       _listView.ContextMenuStrip = _listMenu;
+    }
+
+    // ── Записи каталога: добавить/удалить/редактировать/связать/открыть ──────
+
+    /// <summary>Добавляет запись шаблона (файл на диске не создаётся и не копируется).</summary>
+    private void AddTemplateItem()
+    {
+      if (!_isAdmin)
+        return;
+
+      int? folderId = GetSelectedFolderId();
+      if (folderId == null)
+      {
+        MessageBox.Show(this, "Выберите каталог шаблонов.", "Шаблоны документов",
+            MessageBoxButtons.OK, MessageBoxIcon.Information);
+        return;
+      }
+
+      var draft = new VelumDocumentTemplateEntry { FolderId = folderId.Value };
+      using (var form = new VelumTemplateItemForm(draft, isNew: true, _store))
+      {
+        if (form.ShowDialog(this) != DialogResult.OK || form.ResultEntry == null)
+          return;
+
+        VelumDocumentTemplateEntry created;
+        try
+        {
+          created = _store.AddTemplate(form.ResultEntry);
+        }
+        catch (InvalidOperationException ex)
+        {
+          MessageBox.Show(this, ex.Message, "Шаблоны документов",
+              MessageBoxButtons.OK, MessageBoxIcon.Warning);
+          return;
+        }
+
+        BindList();
+        SelectTemplateInList(created.TemplateIdTrimmed);
+      }
+    }
+
+    /// <summary>Открывает карточку выбранной записи на правку.</summary>
+    private void EditSelectedTemplate()
+    {
+      if (!_isAdmin)
+        return;
+
+      VelumDocumentTemplateEntry entry = GetSelectedTemplate();
+      if (entry == null)
+        return;
+
+      var draft = new VelumDocumentTemplateEntry
+      {
+        TemplateId = entry.TemplateId,
+        FolderId = entry.FolderId,
+        DisplayName = entry.DisplayName,
+        Description = entry.Description,
+        DocumentType = entry.DocumentType,
+        TemplateFile = entry.TemplateFile,
+        ImageFile = entry.ImageFile
+      };
+      foreach (VelumTemplateParameter param in entry.Parameters ?? new List<VelumTemplateParameter>())
+      {
+        if (param == null)
+          continue;
+        draft.Parameters.Add(new VelumTemplateParameter(param.Name, param.Type, param.DefaultValue));
+      }
+
+      using (var form = new VelumTemplateItemForm(draft, isNew: false, _store))
+      {
+        if (form.ShowDialog(this) != DialogResult.OK || form.ResultEntry == null)
+          return;
+
+        int oldFolderId = entry.FolderId;
+        try
+        {
+          _store.UpdateTemplate(entry.TemplateIdTrimmed, form.ResultEntry);
+        }
+        catch (InvalidOperationException ex)
+        {
+          MessageBox.Show(this, ex.Message, "Шаблоны документов",
+              MessageBoxButtons.OK, MessageBoxIcon.Warning);
+          return;
+        }
+
+        if (oldFolderId != form.ResultEntry.FolderId)
+          RebuildTree(form.ResultEntry.FolderId);
+        BindList();
+        SelectTemplateInList(form.ResultEntry.TemplateIdTrimmed);
+      }
+    }
+
+    /// <summary>Удаляет запись из каталога шаблонов; файл шаблона на диске остаётся.</summary>
+    private void DeleteSelectedTemplate()
+    {
+      if (!_isAdmin)
+        return;
+
+      VelumDocumentTemplateEntry entry = GetSelectedTemplate();
+      if (entry == null)
+        return;
+
+      DialogResult confirm = MessageBox.Show(
+          this,
+          "Удалить запись шаблона «" + entry.DisplayNameTrimmed + "» (" + entry.TemplateIdTrimmed + ") из каталога?"
+          + System.Environment.NewLine + System.Environment.NewLine +
+          "Файл шаблона на диске не удаляется и не изменяется — убирается только ссылка из каталога.",
+          "Шаблоны документов",
+          MessageBoxButtons.YesNo,
+          MessageBoxIcon.Warning,
+          MessageBoxDefaultButton.Button2);
+      if (confirm != DialogResult.Yes)
+        return;
+
+      _store.DeleteTemplate(entry.TemplateIdTrimmed);
+      BindList();
+    }
+
+    /// <summary>Перепривязывает выбранную запись к другому узлу дерева шаблонов.</summary>
+    private void LinkSelectedTemplateToFolder()
+    {
+      if (!_isAdmin)
+        return;
+
+      VelumDocumentTemplateEntry entry = GetSelectedTemplate();
+      if (entry == null)
+      {
+        MessageBox.Show(this, "Выберите шаблон в списке.", "Шаблоны документов",
+            MessageBoxButtons.OK, MessageBoxIcon.Information);
+        return;
+      }
+
+      using (var form = new VelumTemplateFolderPickerForm(_store, entry.FolderId))
+      {
+        if (form.ShowDialog(this) != DialogResult.OK || form.SelectedFolderId == null)
+          return;
+
+        int targetFolderId = form.SelectedFolderId.Value;
+        if (targetFolderId == entry.FolderId)
+        {
+          MessageBox.Show(this, "Запись уже привязана к выбранному каталогу.", "Шаблоны документов",
+              MessageBoxButtons.OK, MessageBoxIcon.Information);
+          return;
+        }
+
+        string path = _store.GetFolderPath(targetFolderId);
+        DialogResult confirm = MessageBox.Show(
+            this,
+            "Переназначить привязку записи «" + entry.DisplayNameTrimmed + "» к каталогу «" +
+            (path.Length == 0 ? "(верхний уровень)" : path) + "»?" + System.Environment.NewLine +
+            System.Environment.NewLine +
+            "Файл шаблона не перемещается — меняется только ссылка в каталоге шаблонов.",
+            "Шаблоны документов",
+            MessageBoxButtons.YesNo,
+            MessageBoxIcon.Question,
+            MessageBoxDefaultButton.Button2);
+        if (confirm != DialogResult.Yes)
+          return;
+
+        _store.MoveTemplate(entry.TemplateIdTrimmed, targetFolderId);
+        RebuildTree(targetFolderId);
+        BindList();
+        SelectTemplateInList(entry.TemplateIdTrimmed);
+      }
+    }
+
+    /// <summary>Открывает файл шаблона оболочкой Windows (запись каталога не меняется).</summary>
+    /// <summary>
+    /// Открывает файл шаблона. Если доступен экземпляр SolidWorks — открывает его
+    /// средствами SolidWorks (шаблон <c>*.dot</c> — через <c>NewDocument</c>, обычный
+    /// документ — через <c>OpenDoc6</c>), иначе откатывается на оболочку Windows.
+    /// Запись каталога при этом не меняется.
+    /// </summary>
+    /// <remarks>
+    /// Раньше файл открывался через <c>Process.Start</c> с <c>UseShellExecute</c>:
+    /// для <c>*.prtdot</c> и т. п. ассоциация в реестре Windows часто отсутствует,
+    /// и система показывала «Выберите приложение». SolidWorks открывает такие файлы сам.
+    /// </remarks>
+    private void OpenSelectedTemplate()
+    {
+      VelumDocumentTemplateEntry entry = GetSelectedTemplate();
+      if (entry == null)
+        return;
+
+      string path;
+      string error;
+      if (!VelumDocumentTemplateCatalogLoader.TryResolveTemplateFilePath(entry, out path, out error))
+      {
+        MessageBox.Show(this, error, "Шаблоны документов", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        return;
+      }
+
+      if (_sw == null)
+      {
+        OpenTemplateViaShell(path);
+        return;
+      }
+
+      try
+      {
+        if (IsTemplateDocument(path))
+        {
+          // Шаблон (*.prtdot/*.asmdot/*.drwdot): NewDocument создаёт новый документ из него.
+          object docObj = _sw.NewDocument(path, (int)ResolveTemplateDocType(path), 0d, 0d);
+          if (docObj == null)
+          {
+            MessageBox.Show(this,
+                "SolidWorks не смог создать документ из шаблона:" + System.Environment.NewLine + path,
+                "Шаблоны документов", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+          }
+          return;
+        }
+
+        // Обычный документ SolidWorks: открыть сам файл.
+        int openErrors = 0;
+        int openWarnings = 0;
+        ModelDoc2 model = _sw.OpenDoc6(
+            path,
+            (int)ResolveTemplateDocType(path),
+            (int)swOpenDocOptions_e.swOpenDocOptions_Silent,
+            string.Empty,
+            ref openErrors,
+            ref openWarnings) as ModelDoc2;
+        if (model == null && openErrors != 0)
+        {
+          MessageBox.Show(this,
+              "Не удалось открыть файл шаблона в SolidWorks (ошибки: " + openErrors +
+              ", предупреждения: " + openWarnings + "):" + System.Environment.NewLine + path,
+              "Шаблоны документов", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+      }
+      catch (Exception ex)
+      {
+        MessageBox.Show(this, "Не удалось открыть файл шаблона в SolidWorks:" + System.Environment.NewLine +
+            path + System.Environment.NewLine + System.Environment.NewLine + ex.Message,
+            "Шаблоны документов", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+      }
+    }
+
+    /// <summary>Откатный путь открытия файла — оболочкой Windows (если SolidWorks недоступен).</summary>
+    private void OpenTemplateViaShell(string path)
+    {
+      try
+      {
+        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+        {
+          FileName = path,
+          UseShellExecute = true
+        });
+      }
+      catch (Exception ex)
+      {
+        MessageBox.Show(this, "Не удалось открыть файл шаблона:" + System.Environment.NewLine +
+            path + System.Environment.NewLine + System.Environment.NewLine + ex.Message,
+            "Шаблоны документов", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+      }
+    }
+
+    /// <summary>true — файл является шаблоном SolidWorks (<c>*.prtdot/.asmdot/.drwdot</c>).</summary>
+    private static bool IsTemplateDocument(string path)
+    {
+      string ext = Path.GetExtension((path ?? string.Empty).Trim()).ToLowerInvariant();
+      return ext == ".prtdot" || ext == ".asmdot" || ext == ".drwdot";
+    }
+
+    /// <summary>Тип документа SolidWorks для API по файлу шаблона (по его расширению).</summary>
+    private static swDocumentTypes_e ResolveTemplateDocType(string path)
+    {
+      switch (VelumTemplateCatalogRules.DetectDocumentTypeByExtension(path))
+      {
+        case VelumTemplateDocumentType.Part:
+          return swDocumentTypes_e.swDocPART;
+        case VelumTemplateDocumentType.Assembly:
+          return swDocumentTypes_e.swDocASSEMBLY;
+        case VelumTemplateDocumentType.Drawing:
+          return swDocumentTypes_e.swDocDRAWING;
+        default:
+          return swDocumentTypes_e.swDocNONE;
+      }
+    }
+
+    /// <summary>Выделяет в списке запись с указанным идентификатором (после правки/добавления).</summary>
+    private void SelectTemplateInList(string templateId)
+    {
+      string id = (templateId ?? string.Empty).Trim();
+      if (id.Length == 0)
+        return;
+
+      foreach (ListViewItem row in _listView.Items)
+      {
+        var drag = row.Tag as TemplateDragItem;
+        if (drag == null || drag.Entry == null)
+          continue;
+        if (!string.Equals(drag.Entry.TemplateIdTrimmed, id, StringComparison.OrdinalIgnoreCase))
+          continue;
+
+        row.Selected = true;
+        row.Focused = true;
+        row.EnsureVisible();
+        return;
+      }
     }
 
     private void OnListMouseDown(object sender, MouseEventArgs e)
@@ -899,27 +1263,13 @@ namespace Velum.UI.DocumentTemplates
 
     private void SetupFilters()
     {
-      _filterTypeBox.Items.Clear();
-      _filterTypeBox.Items.Add(FilterTypeAll);
-      _filterTypeBox.Items.Add("Детали");
-      _filterTypeBox.Items.Add("Сборки");
-      _filterTypeBox.Items.Add("Чертежи");
-      _filterTypeBox.SelectedIndex = 0;
+      // Фильтрация живая: условия складываются (И), поэтому достаточно перечитать поля.
+      EventHandler liveFilter = (s, e) => ApplyItemFiltersFromUi();
+      _filterNameBox.TextChanged += liveFilter;
+      _filterDescriptionBox.TextChanged += liveFilter;
 
-      _btnFilterApply.Click += (s, e) => ApplyItemFiltersFromUi();
-      _btnFilterReset.Click += (s, e) =>
-      {
-        _filterTypeBox.SelectedIndex = 0;
-        _filterNameBox.Text = string.Empty;
-        _filterDescriptionBox.Text = string.Empty;
-        _activeFilterType = null;
-        _activeFilterName = string.Empty;
-        _activeFilterDescription = string.Empty;
-        BindList();
-      };
-      _btnFilterHelp.Click += (s, e) => VelumListFilterHelper.ShowHelp(this);
-
-      KeyEventHandler enterApply = (s, e) =>
+      // Enter в полях фильтра — не команда «Создать», а просто подтверждение ввода.
+      KeyEventHandler swallowEnter = (s, e) =>
       {
         if (e.KeyCode != Keys.Enter)
           return;
@@ -927,27 +1277,47 @@ namespace Velum.UI.DocumentTemplates
         e.Handled = true;
         e.SuppressKeyPress = true;
       };
-      _filterNameBox.KeyDown += enterApply;
-      _filterDescriptionBox.KeyDown += enterApply;
+      _filterNameBox.KeyDown += swallowEnter;
+      _filterDescriptionBox.KeyDown += swallowEnter;
+
+      _btnFilterReset.Click += (s, e) => ResetItemFilters();
+      _btnFilterHelp.Click += (s, e) => VelumListFilterHelper.ShowHelp(this);
+
+      ApplyFilterButtonIcons();
+    }
+
+    /// <summary>Возвращает «Сброс» фильтра списка к виду квадратной кнопки с красным крестиком.</summary>
+    private void ApplyFilterButtonIcons()
+    {
+      Image erase = TryLoadMenuBitmap("Erase.png");
+      if (erase != null)
+      {
+        _btnFilterReset.Image = erase;
+        _btnFilterReset.ImageAlign = ContentAlignment.MiddleCenter;
+        _btnFilterReset.Text = string.Empty;
+      }
+      else
+        _btnFilterReset.Text = "×";
 
       var tip = new ToolTip();
-      tip.SetToolTip(_btnFilterApply, "Применить фильтры списка");
       tip.SetToolTip(_btnFilterReset, "Очистить фильтры списка");
       tip.SetToolTip(_btnFilterHelp, "Справка по маскам фильтра");
-      tip.SetToolTip(_filterTypeBox, "Фильтр по типу документа шаблона");
+      tip.SetToolTip(_filterNameBox, "Фильтр по имени шаблона (применяется при вводе)");
+      tip.SetToolTip(_filterDescriptionBox, "Фильтр по описанию шаблона (применяется при вводе)");
+    }
+
+    /// <summary>Очищает поля фильтра списка и показывает все записи каталога.</summary>
+    private void ResetItemFilters()
+    {
+      _filterNameBox.Text = string.Empty;
+      _filterDescriptionBox.Text = string.Empty;
+      _activeFilterName = string.Empty;
+      _activeFilterDescription = string.Empty;
+      BindList();
     }
 
     private void ApplyItemFiltersFromUi()
     {
-      _activeFilterType = null;
-      int index = _filterTypeBox.SelectedIndex;
-      if (index == 1)
-        _activeFilterType = VelumTemplateDocumentType.Part;
-      else if (index == 2)
-        _activeFilterType = VelumTemplateDocumentType.Assembly;
-      else if (index == 3)
-        _activeFilterType = VelumTemplateDocumentType.Drawing;
-
       _activeFilterName = (_filterNameBox.Text ?? string.Empty).Trim();
       _activeFilterDescription = (_filterDescriptionBox.Text ?? string.Empty).Trim();
       BindList();
@@ -994,16 +1364,12 @@ namespace Velum.UI.DocumentTemplates
 
     private List<VelumDocumentTemplateEntry> ApplyItemFilters(List<VelumDocumentTemplateEntry> items)
     {
-      if (_activeFilterType == null
-          && string.IsNullOrEmpty(_activeFilterName)
-          && string.IsNullOrEmpty(_activeFilterDescription))
+      if (string.IsNullOrEmpty(_activeFilterName) && string.IsNullOrEmpty(_activeFilterDescription))
         return items;
 
       var filtered = new List<VelumDocumentTemplateEntry>(items.Count);
       foreach (VelumDocumentTemplateEntry entry in items)
       {
-        if (_activeFilterType != null && entry.DocumentType != _activeFilterType.Value)
-          continue;
         if (!string.IsNullOrEmpty(_activeFilterName)
             && !VelumListFilterHelper.Matches(entry.DisplayNameTrimmed, _activeFilterName))
           continue;
@@ -1066,7 +1432,82 @@ namespace Velum.UI.DocumentTemplates
 
     private void UpdatePreviewFromSelection()
     {
-      ShowPreview(GetSelectedTemplate());
+      VelumDocumentTemplateEntry entry = GetSelectedTemplate();
+      ShowPreview(entry);
+      ShowPreviewImage(entry);
+    }
+
+    /// <summary>
+    /// Показывает рисунок выбранного шаблона в правой части блока предпросмотра.
+    /// Файл читается через <see cref="VelumPathExists.ReadAllBytesWithTimeout"/> —
+    /// на недоступной сетевой шаре прямой <c>new Bitmap(path)</c> подвесил бы UI
+    /// SolidWorks. Путь в реестре хранится относительно корня каталога шаблонов.
+    /// </summary>
+    private void ShowPreviewImage(VelumDocumentTemplateEntry entry)
+    {
+      DisposePreviewImage();
+
+      if (entry == null)
+      {
+        _previewPicture.Image = null;
+        _previewPicture.SizeMode = PictureBoxSizeMode.CenterImage;
+        return;
+      }
+
+      string relative = entry.ImageFileTrimmed;
+      if (relative.Length == 0 || !VelumTemplateCatalogRules.IsSupportedImageFile(relative))
+        return;
+
+      string root = (VelumAppConfig.TemplatesFolderPath ?? string.Empty).Trim();
+      string full;
+      try
+      {
+        full = Path.IsPathRooted(relative) ? relative : Path.Combine(root, relative);
+      }
+      catch
+      {
+        return;
+      }
+
+      byte[] bytes = VelumPathExists.ReadAllBytesWithTimeout(full);
+      if (bytes == null || bytes.Length == 0)
+        return;
+
+      try
+      {
+        using (var ms = new MemoryStream(bytes))
+        {
+          _currentPreviewImage = Image.FromStream(ms);
+        }
+      }
+      catch
+      {
+        // Битый или нечитаемый растр — показываем пустую область, не мешая работе.
+        _currentPreviewImage = null;
+      }
+
+      _previewPicture.Image = _currentPreviewImage;
+      _previewPicture.SizeMode = _currentPreviewImage == null
+          ? PictureBoxSizeMode.CenterImage
+          : PictureBoxSizeMode.Zoom;
+    }
+
+    /// <summary>Освобождает предыдущий рисунок предпросмотра (GDI+-ресурс).</summary>
+    private void DisposePreviewImage()
+    {
+      if (_currentPreviewImage != null)
+      {
+        _previewPicture.Image = null;
+        _currentPreviewImage.Dispose();
+        _currentPreviewImage = null;
+      }
+    }
+
+    /// <summary>При закрытии освобождает GDI+-ресурс предпросмотра рисунка.</summary>
+    protected override void OnFormClosed(FormClosedEventArgs e)
+    {
+      DisposePreviewImage();
+      base.OnFormClosed(e);
     }
 
     private void ShowPreview(VelumDocumentTemplateEntry entry)
@@ -1076,29 +1517,32 @@ namespace Velum.UI.DocumentTemplates
       try
       {
         _paramPanel.Controls.Clear();
+        _previewHeader = null;
+        _previewDescription = null;
+        _parameterCells.Clear();
         if (entry == null)
           return;
 
-        var lblName = new Label
+        _previewHeader = new Label
         {
           Text = entry.DisplayNameTrimmed + " (" + entry.TemplateIdTrimmed + ")",
           Font = new Font("Segoe UI", 9.75f, FontStyle.Bold),
-          AutoSize = true,
-          Margin = new Padding(0, 0, 0, 6)
+          AutoSize = false,
+          Height = 18,
+          Margin = new Padding(0, 0, 0, 4)
         };
-        _paramPanel.Controls.Add(lblName);
+        _paramPanel.Controls.Add(_previewHeader);
 
         if (entry.DescriptionTrimmed.Length > 0)
         {
-          var lblDesc = new Label
+          _previewDescription = new Label
           {
             Text = entry.DescriptionTrimmed,
             AutoSize = false,
-            Width = 760,
-            Height = 32,
-            Margin = new Padding(0, 0, 0, 8)
+            Height = 30,
+            Margin = new Padding(0, 0, 0, 6)
           };
-          _paramPanel.Controls.Add(lblDesc);
+          _paramPanel.Controls.Add(_previewDescription);
         }
 
         if (entry.Parameters == null || entry.Parameters.Count == 0)
@@ -1118,31 +1562,70 @@ namespace Velum.UI.DocumentTemplates
           if (param == null || param.NameTrimmed.Length == 0)
             continue;
 
+          var cell = new Panel
+          {
+            Margin = new Padding(0, 2, 4, 2),
+            Height = ParameterCellHeight
+          };
           var lbl = new Label
           {
             Text = param.NameTrimmed +
                     (VelumTemplateCatalogRules.IsNumberParameter(param.Type) ? " (число)" : string.Empty),
             AutoSize = true,
-            Margin = new Padding(0, 6, 4, 0)
+            Location = new Point(2, 2)
           };
-          _paramPanel.Controls.Add(lbl);
-
           var tb = new TextBox
           {
-            Width = 140,
-            Margin = new Padding(0, 4, 16, 4),
+            Location = new Point(2, 20),
+            Height = 20,
+            Width = ParameterCellWidth - 12,
+            Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
             Tag = param
           };
           tb.Text = param.DefaultValue ?? string.Empty;
           tb.Enter += (s, e) => tb.SelectAll();
           tb.TextChanged += OnParameterTextChanged;
-          _paramPanel.Controls.Add(tb);
+          cell.Controls.Add(lbl);
+          cell.Controls.Add(tb);
+          _parameterCells.Add(cell);
+          _paramPanel.Controls.Add(cell);
         }
       }
       finally
       {
+        LayoutParameterCells();
         _paramPanel.ResumeLayout();
         _suppressParamValidation = false;
+      }
+    }
+
+    /// <summary>
+    /// Раскладывает параметры в три колонки по текущей ширине блока: ячейкам задаётся
+    /// треть ширины, и <c>FlowLayoutPanel</c> сам переносит лишние на новую строку
+    /// с вертикальной прокруткой.
+    /// </summary>
+    private void LayoutParameterCells()
+    {
+      if (_paramPanel == null)
+        return;
+
+      int available = Math.Max(240, _paramPanel.ClientSize.Width - SystemInformation.VerticalScrollBarWidth - 6);
+      int cellWidth = Math.Max(200, available / TemplateParameterColumns - 4);
+
+      if (_previewHeader != null)
+        _previewHeader.Width = available;
+      if (_previewDescription != null)
+        _previewDescription.Width = available;
+
+      foreach (Panel cell in _parameterCells)
+      {
+        cell.Width = cellWidth;
+        foreach (Control inner in cell.Controls)
+        {
+          var tb = inner as TextBox;
+          if (tb != null)
+            tb.Width = Math.Max(60, cellWidth - 12);
+        }
       }
     }
 
@@ -1167,25 +1650,27 @@ namespace Velum.UI.DocumentTemplates
     {
       error = null;
       ParameterValues.Clear();
-      foreach (Control c in _paramPanel.Controls)
+      foreach (Panel cell in _parameterCells)
       {
-        var tb = c as TextBox;
-        var param = tb?.Tag as VelumTemplateParameter;
-        if (tb == null || param == null)
-          continue;
-
-        string validationError;
-        if (!VelumTemplateCatalogRules.TryValidateParameterValue(param.Type, tb.Text, out validationError))
+        foreach (Control c in cell.Controls)
         {
-          error = "Параметр «" + param.NameTrimmed + "»: " + validationError;
-          tb.Focus();
-          tb.SelectAll();
-          return false;
+          var tb = c as TextBox;
+          var param = tb?.Tag as VelumTemplateParameter;
+          if (tb == null || param == null)
+            continue;
+
+          string validationError;
+          if (!VelumTemplateCatalogRules.TryValidateParameterValue(param.Type, tb.Text, out validationError))
+          {
+            error = "Параметр «" + param.NameTrimmed + "»: " + validationError;
+            tb.Focus();
+            tb.SelectAll();
+            return false;
+          }
+
+          ParameterValues[param.NameTrimmed] = (tb.Text ?? string.Empty).Trim();
         }
-
-        ParameterValues[param.NameTrimmed] = (tb.Text ?? string.Empty).Trim();
       }
-
       return true;
     }
 

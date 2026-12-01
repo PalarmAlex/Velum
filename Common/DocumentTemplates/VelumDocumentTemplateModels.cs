@@ -85,6 +85,13 @@ namespace Velum.UI.DocumentTemplates
     /// </summary>
     public string TemplateFile { get; set; }
 
+    /// <summary>
+    /// Путь к файлу изображения (рисунка) шаблона относительно корня каталога шаблонов
+    /// (например <c>Parts/base_plate.png</c>). Поддерживаемые форматы:
+    /// PNG, JPG, JPEG, GIF, BMP, TIFF.
+    /// </summary>
+    public string ImageFile { get; set; }
+
     /// <summary>Параметры по умолчанию (имена резервируются в handler'е).</summary>
     public IList<VelumTemplateParameter> Parameters { get; set; } =
         new List<VelumTemplateParameter>();
@@ -97,5 +104,8 @@ namespace Velum.UI.DocumentTemplates
 
     /// <summary>Описание без пробелов.</summary>
     public string DescriptionTrimmed => (Description ?? string.Empty).Trim();
+
+    /// <summary>Путь к файлу изображения без обрамляющих пробелов.</summary>
+    public string ImageFileTrimmed => (ImageFile ?? string.Empty).Trim();
   }
 }

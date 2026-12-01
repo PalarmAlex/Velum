@@ -94,7 +94,7 @@ namespace Velum.UI.DocumentTemplates
           return false;
         }
 
-        using (var form = new VelumTemplateSelectorForm(store))
+        using (var form = new VelumTemplateSelectorForm(store, sw))
         {
           if (form.ShowDialog() != DialogResult.OK)
             return false;
