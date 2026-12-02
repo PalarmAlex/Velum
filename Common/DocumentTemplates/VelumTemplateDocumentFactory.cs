@@ -1,6 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Runtime.ExceptionServices;
+using System.Runtime.InteropServices;
+using System.Security;
 using ISIDA.Common;
 using SolidWorks.Interop.sldworks;
 using SolidWorks.Interop.swconst;
@@ -28,7 +31,7 @@ namespace Velum.UI.DocumentTemplates
     /// <param name="sw">COM-объект SolidWorks.</param>
     /// <param name="templatePath">Полный путь к файлу шаблона.</param>
     /// <param name="entry">Запись каталога шаблонов.</param>
-    /// <param name="paramValues">Значения параметров (свойства документа).</param>
+    /// <param name="paramValues">Значения геометрических параметров (полное имя размера → значение).</param>
     /// <param name="error">Сообщение об ошибке.</param>
     /// <returns>true — документ создан.</returns>
     internal static bool TryCreateDocument(
@@ -94,7 +97,7 @@ namespace Velum.UI.DocumentTemplates
     /// <param name="assemblyDoc">Активная сборка.</param>
     /// <param name="templatePath">Полный путь к файлу шаблона (<c>.prtdot</c>/<c>.sldprt</c>).</param>
     /// <param name="entry">Запись каталога шаблонов.</param>
-    /// <param name="paramValues">Значения параметров (свойства документа).</param>
+    /// <param name="paramValues">Значения геометрических параметров (полное имя размера → значение).</param>
     /// <param name="error">Сообщение об ошибке.</param>
     /// <returns>true — компонент вставлен.</returns>
     internal static bool TryInsertPartIntoAssembly(
@@ -218,12 +221,23 @@ namespace Velum.UI.DocumentTemplates
     }
 
     /// <summary>
-    /// Применяет параметры шаблона как пользовательские свойства документа
-    /// (числовые — как number, остальные — как text) и перестраивает модель.
+    /// Применяет параметры карточки к документу как размеры эскизов
+    /// (<c>ModelDocExtension.SetParameterValue</c> в единицах длины документа)
+    /// и перестраивает модель. Пользовательские свойства не записываются.
     /// </summary>
     /// <param name="doc">Документ SolidWorks.</param>
     /// <param name="entry">Запись каталога (источник объявленных типов параметров).</param>
-    /// <param name="paramValues">Значения параметров.</param>
+    /// <param name="paramValues">Значения параметров (полное имя размера → значение).</param>
+    /// <remarks>
+    /// Геометрические параметры имеют полное имя типа <c>D1@Эскиз1</c>. Значение задаётся
+    /// в единицах длины документа (по умолчанию миллиметры): <c>GetUnits()[0]</c> читается
+    /// один раз и передаётся в <c>SetParameterValue</c>. Нечисловые значения и параметры,
+    /// которых нет в геометрии, пропускаются (логируются) — свойства документа не создаются.
+    /// Документ только что создан из шаблона и ещё не сохранён, поэтому запись размера
+    /// защищена от <c>AccessViolationException</c>/<c>SEHException</c> (см. случай 65).
+    /// </remarks>
+    [HandleProcessCorruptedStateExceptions]
+    [SecurityCritical]
     internal static void ApplyParameters(
         ModelDoc2 doc,
         VelumDocumentTemplateEntry entry,
@@ -232,57 +246,59 @@ namespace Velum.UI.DocumentTemplates
       if (doc?.Extension == null || paramValues == null || paramValues.Count == 0)
         return;
 
+      // Единицы длины документа (swLengthUnit_e): базовый SystemValue — метры,
+      // а в карточке значение хранится в единицах отображения (по умолчанию мм).
+      int lengthUnit = VelumTemplateParameterSyncHelper.ReadLengthUnit(doc);
+      ModelDocExtension ext = doc.Extension;
+      int applied = 0;
+
       foreach (KeyValuePair<string, string> kv in paramValues)
       {
         if (string.IsNullOrWhiteSpace(kv.Key))
           continue;
 
+        string name = kv.Key.Trim();
+        string val = (kv.Value ?? string.Empty).Trim();
+
+        double parsed;
+        if (!double.TryParse(val,
+            System.Globalization.NumberStyles.Float,
+            System.Globalization.CultureInfo.InvariantCulture,
+            out parsed)
+            && !double.TryParse(val,
+            System.Globalization.NumberStyles.Float,
+            System.Globalization.CultureInfo.CurrentCulture,
+            out parsed))
+        {
+          Logger.Warning("Velum template: пропущен нечисловой параметр " + name + " = «" + val + "»");
+          continue;
+        }
+
         try
         {
-          CustomPropertyManager cpm = doc.Extension.CustomPropertyManager[string.Empty];
-          if (cpm == null)
-            continue;
-
-          string name = kv.Key.Trim();
-          string val = kv.Value ?? string.Empty;
-          string declaredType = ResolveDeclaredType(entry, name);
-
-          swCustomInfoType_e propType = swCustomInfoType_e.swCustomInfoText;
-          if (VelumTemplateCatalogRules.IsNumberParameter(declaredType))
-          {
-            // Числовое свойство SolidWorks принимает только машинный формат.
-            double parsed;
-            if (double.TryParse(val.Trim(),
-                System.Globalization.NumberStyles.Float,
-                System.Globalization.CultureInfo.InvariantCulture,
-                out parsed)
-                || double.TryParse(val.Trim(),
-                System.Globalization.NumberStyles.Float,
-                System.Globalization.CultureInfo.CurrentCulture,
-                out parsed))
-            {
-              propType = swCustomInfoType_e.swCustomInfoNumber;
-              val = parsed.ToString(System.Globalization.CultureInfo.InvariantCulture);
-            }
-          }
-
-          int setResult = cpm.Set2(name, val);
-          if (setResult != 0)
-          {
-            int addResult = cpm.Add3(name, (int)propType, val,
-                (int)swCustomPropertyAddOption_e.swCustomPropertyReplaceValue);
-            if (addResult != 0)
-            {
-              Logger.Warning("Velum template: не удалось задать свойство " + name +
-                  " setResult=" + setResult + " addResult=" + addResult);
-            }
-          }
+          // SetParameterValue(name, value, units) — обновляет размер эскиза.
+          int setResult = ext.SetParameterValue(name, parsed, lengthUnit);
+          if (setResult == 0)
+            applied++;
+          else
+            Logger.Warning("Velum template: SetParameterValue вернул " + setResult + " для " + name);
+        }
+        catch (AccessViolationException ex)
+        {
+          Logger.Warning("Velum template: AV при задании размера " + name + " — " + ex.Message);
+        }
+        catch (SEHException ex)
+        {
+          Logger.Warning("Velum template: SEH при задании размера " + name + " — " + ex.Message);
         }
         catch (Exception ex)
         {
-          Logger.Warning("Velum template: исключение при задании свойства " + kv.Key + " — " + ex.Message);
+          Logger.Warning("Velum template: исключение при задании размера " + name + " — " + ex.Message);
         }
       }
+
+      if (applied == 0)
+        return;
 
       try
       {
@@ -291,25 +307,6 @@ namespace Velum.UI.DocumentTemplates
       catch
       {
       }
-    }
-
-    /// <summary>
-    /// Объявленный тип параметра по имени; при отсутствии в каталоге — <c>text</c>.
-    /// </summary>
-    private static string ResolveDeclaredType(VelumDocumentTemplateEntry entry, string name)
-    {
-      if (entry?.Parameters == null)
-        return VelumTemplateCatalogRules.TextType;
-
-      foreach (VelumTemplateParameter parameter in entry.Parameters)
-      {
-        if (parameter == null)
-          continue;
-        if (string.Equals(parameter.NameTrimmed, name, StringComparison.OrdinalIgnoreCase))
-          return parameter.Type;
-      }
-
-      return VelumTemplateCatalogRules.TextType;
     }
 
     /// <summary>Путь временного файла детали (уникальный на вставку).</summary>

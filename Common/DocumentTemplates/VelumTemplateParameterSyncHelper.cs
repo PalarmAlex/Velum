@@ -21,8 +21,9 @@ namespace Velum.UI.DocumentTemplates
   /// <para>
   /// Карточка шаблона (<see cref="VelumDocumentTemplateEntry"/>) хранит список параметров
   /// в JSON-каталоге. Файл шаблона (<c>*.prtdot</c>, <c>*.asmdot</c>, <c>*.drwdot</c>)
-  /// содержит собственные параметры — Custom Properties и размеры эскизов (типа
-  /// <c>D1@Эскиз1</c>), которые SolidWorks автоматически связывает с геометрией детали.
+  /// содержит размеры эскизов (полное имя типа <c>D1@Эскиз1</c>), которые SolidWorks
+  /// автоматически связывает с геометрией детали. Пользовательские свойства (Custom Properties)
+  /// НЕ читаются и НЕ записываются — синхронизируются только параметры геометрии.
   /// </para>
   /// <para>
   /// Данный класс обеспечивает двустороннюю синхронизацию:
@@ -31,6 +32,11 @@ namespace Velum.UI.DocumentTemplates
   ///   <item><description>Чтение параметров из файла шаблона в карточку (при привязке файла).</description></item>
   ///   <item><description>Запись изменённых значений из карточки обратно в файл шаблона (при сохранении).</description></item>
   /// </list>
+  /// <para>
+  /// Геометрические значения хранятся в единицах длины документа (<c>GetUnits()[0]</c>,
+  /// <c>swLengthUnit_e</c>): базовые <c>SystemValue</c> — метры, а в карточку попадает
+  /// значение в единицах отображения (по умолчанию миллиметры).
+  /// </para>
   /// <para>
   /// Все COM-вызовы выполняются на UI-потоке SolidWorks (см. AGENTS.md, раздел «COM SolidWorks PIА / COM»).
   /// Файл шаблона открывается только для чтения при чтении параметров; для записи
@@ -41,15 +47,16 @@ namespace Velum.UI.DocumentTemplates
   /// (Xarial.XCad.SolidWorks 0.8.1, net461, PIA 32.x):
   /// <list type="bullet">
   ///   <item><description>Размеры перебираются через <c>Feature.GetFirstDisplayDimension()</c> и <c>Feature.GetNextDisplayDimension()</c>.</description></item>
-  ///   <item><description><c>Dimension.Name</c> — property (get/set), <c>Dimension.SystemValue</c> — property (get/set).</description></item>
-  ///   <item><description><c>CustomPropertyManager.Set2(name, value)</c> — 2 параметра; <c>Add3(name, propType, value, options)</c> — для создания нового свойства.</description></item>
+  ///   <item><description><c>Dimension.FullName</c> — полное имя (<c>D1@Эскиз1</c>), <c>Dimension.SystemValue</c> — метры.</description></item>
+  ///   <item><description><c>ModelDocExtension.GetParameterValue(name, units)</c> / <c>SetParameterValue(name, value, units)</c> — чтение/запись размера в единицах <c>swLengthUnit_e</c>.</description></item>
+  ///   <item><description><c>ModelDoc2.GetUnits()</c> — массив единиц; элемент [0] — длина (<c>swLengthUnit_e</c>).</description></item>
   /// </list>
   /// </para>
   /// </remarks>
   internal static class VelumTemplateParameterSyncHelper
   {
     /// <summary>
-    /// Читает параметры из файла шаблона SolidWorks (Custom Properties + размеры эскизов).
+    /// Читает параметры из файла шаблона SolidWorks (только размеры эскизов).
     /// </summary>
     /// <param name="sw">Экземпляр SolidWorks.</param>
     /// <param name="fullPath">Полный путь к файлу шаблона.</param>
@@ -58,12 +65,10 @@ namespace Velum.UI.DocumentTemplates
     /// <returns>true — параметры успешно прочитаны.</returns>
     /// <remarks>
     /// Файл шаблона открывается как документ (<c>OpenDoc6</c>), затем закрывается без сохранения.
-    /// Читаются:
-    /// <list type="number">
-    ///   <item><description>Custom Properties документа (<c>CustomPropertyManager.GetNames()</c>).</description></item>
-    ///   <item><description>Размеры эскизов через <c>Feature.GetFirstDisplayDimension()</c> / <c>GetNextDisplayDimension()</c> — свойство <c>Dimension.Name</c> (имя типа <c>D1@Эскиз1</c>), <c>Dimension.SystemValue</c> (число).</description></item>
-    /// </list>
-    /// Для каждого параметра определяется тип (число/текст) по сигнатуре значения SW.
+    /// Читаются размеры эскизов через <c>Feature.GetFirstDisplayDimension()</c> /
+    /// <c>GetNextDisplayDimension()</c>: полное имя (<c>Dimension.FullName</c>, типа
+    /// <c>D1@Эскиз1</c>) и значение в единицах длины документа (<c>GetParameterValue</c>
+    /// с единицами из <c>GetUnits()</c>). Пользовательские свойства не читаются.
     /// Существующие имена в <paramref name="parameters"/> не дублируются.
     /// </remarks>
     [HandleProcessCorruptedStateExceptions]
@@ -130,7 +135,6 @@ namespace Velum.UI.DocumentTemplates
           }
         }
 
-        ReadCustomProperties(tempDoc, parameters);
         ReadSketchDimensions(tempDoc, parameters);
         return true;
       }
@@ -182,14 +186,14 @@ namespace Velum.UI.DocumentTemplates
     /// <returns>Количество успешно записанных параметров.</returns>
     /// <remarks>
     /// <para>
-    /// Для каждого параметра из карточки проверяется наличие соответствующего имени
-    /// в файле шаблона:
+    /// Для каждого параметра из карточки:
     /// </para>
     /// <list type="bullet">
-    ///   <item><description>Если имя найдено среди Custom Properties — обновляется значение через <c>cpm.Set2()</c>.</description></item>
-    ///   <item><description>Если имя не найдено — создаётся новое Custom Property через <c>cpm.Add3()</c>.</description></item>
+    ///   <item><description>Числовой параметр с полным именем (<c>D1@Эскиз1</c>) записывается как размер через <c>SetParameterValue(name, value, units)</c>.</description></item>
+    ///   <item><description>Текстовые параметры не записываются (пишутся только размеры эскизов).</description></item>
     /// </list>
     /// <para>
+    /// Значение задаётся в единицах длины документа (<c>GetUnits()</c>).
     /// Файл шаблона открывается, изменяется и перестраивается (<c>doc.EditRebuild3()</c>).
     /// При ошибке сохранения возвращается сообщение в <paramref name="errors"/>.
     /// </para>
@@ -249,6 +253,9 @@ namespace Velum.UI.DocumentTemplates
           }
         }
 
+        // Единицы длины документа (для SetParameterValue).
+        int lengthUnit = ReadLengthUnit(templateDoc);
+
         // Применяем параметры к документу.
         foreach (VelumTemplateParameter param in parameters)
         {
@@ -261,7 +268,7 @@ namespace Velum.UI.DocumentTemplates
           string value = (param.DefaultValue ?? string.Empty).Trim();
           string type = VelumTemplateCatalogRules.NormalizeParameterType(param.Type);
 
-          if (TryApplyParameterToDocument(templateDoc, name, value, type, out string applyError))
+          if (TryApplyParameterToDocument(templateDoc, name, value, type, lengthUnit, out string applyError))
             written++;
           else if (!string.IsNullOrEmpty(applyError))
             errors.Add(applyError);
@@ -416,94 +423,17 @@ namespace Velum.UI.DocumentTemplates
     // ── Вспомогательные методы чтения ────────────────────────────────────────
 
     /// <summary>
-    /// Читает Custom Properties документа.
-    /// </summary>
-    /// <remarks>
-    /// PIA (Xarial.XCad.SolidWorks 0.8.1):
-    /// <c>CustomPropertyManager.GetNames()</c> возвращает <c>string[]</c>.
-    /// Значение читается через <see cref="VelumRecipeSolidWorksCustomProperties.TryGetRawAndResolved"/>:
-    /// прямой <c>Get2</c> на несохранённом документе (а шаблон открывается именно несохранённым)
-    /// резолвит SW-формулы <c>$PRP:</c> и на части установок даёт <see cref="AccessViolationException"/>,
-    /// которая в .NET 4+ является CSE и обычным <c>catch</c> не ловится — процесс SolidWorks рушится.
-    /// Поэтому метод помечен <see cref="HandleProcessCorruptedStateExceptionsAttribute"/> и читает
-    /// свойства только защищённым способом.
-    /// </remarks>
-    [HandleProcessCorruptedStateExceptions]
-    [SecurityCritical]
-    private static void ReadCustomProperties(ModelDoc2 doc, IList<VelumTemplateParameter> result)
-    {
-      if (doc == null)
-        return;
-
-      try
-      {
-        CustomPropertyManager cpm = VelumRecipeSolidWorksCustomProperties.TryGetManager(doc, "document");
-        if (cpm == null)
-          return;
-
-        string[] names = cpm.GetNames() as string[];
-        if (names == null)
-          return;
-
-        foreach (string propName in names)
-        {
-          string trimmed = (propName ?? string.Empty).Trim();
-          if (trimmed.Length == 0)
-            continue;
-
-          // Проверяем, нет ли уже такого имени.
-          bool exists = false;
-          foreach (VelumTemplateParameter p in result)
-          {
-            if (string.Equals(p.NameTrimmed, trimmed, StringComparison.OrdinalIgnoreCase))
-            {
-              exists = true;
-              break;
-            }
-          }
-          if (exists)
-            continue;
-
-          // Защищённое чтение: Get2 с фолбэком на Get и перехватом AV/SEH.
-          string raw;
-          string resolved;
-          bool read = VelumRecipeSolidWorksCustomProperties.TryGetRawAndResolved(
-              cpm, trimmed, out raw, out resolved);
-          if (!read)
-          {
-            Logger.Warning("Velum template parameter sync: свойство «" + trimmed +
-                "» не читается — в карточку добавлено с пустым значением.");
-          }
-
-          string display = !string.IsNullOrWhiteSpace(resolved) ? resolved : (raw ?? string.Empty);
-          string type = DetermineParameterType(display);
-          result.Add(new VelumTemplateParameter(trimmed, string.Empty, type, display));
-        }
-      }
-      catch (AccessViolationException ex)
-      {
-        Logger.Warning("Velum template parameter sync: AV при чтении Custom Properties — " + ex.Message);
-      }
-      catch (SEHException ex)
-      {
-        Logger.Warning("Velum template parameter sync: SEH при чтении Custom Properties — " + ex.Message);
-      }
-      catch
-      {
-        // Ошибки чтения Custom Properties игнорируем — это необязательная часть.
-      }
-    }
-
-    /// <summary>
     /// Читает размеры эскизов (D1@Эскиз1 и т.п.).
     /// </summary>
     /// <remarks>
-    /// В PIA (Xarial.XCad.SolidWorks 0.8.1) нет <c>ModelDoc2.FirstDisplayDimension()</c> —
+    /// PIA (Xarial.XCad.SolidWorks 0.8.1):
     /// размеры перебираются через <c>Feature.GetFirstDisplayDimension()</c> и
     /// <c>Feature.GetNextDisplayDimension()</c>. <c>DisplayDimension.GetNext()</c>
-    /// возвращает <c>object</c>. <c>Dimension.Name</c> — property (get/set),
-    /// <c>Dimension.SystemValue</c> — property (get/set).
-    /// Обход всей树的 и чтение <c>SystemValue</c> на несохранённом документе могут дать
+    /// возвращает <c>object</c>. <c>Dimension.FullName</c> — полное имя (типа <c>D1@Эскиз1</c>),
+    /// <c>Dimension.SystemValue</c> — в метрах.
+    /// Перед чтением считываются единицы длины документа (<c>GetUnits()</c>) для конвертации
+    /// значений из метров в единицы отображения (по умолчанию миллиметры).
+    /// Обход всей дерева и чтение <c>SystemValue</c> на несохранённом документе могут дать
     /// CSE (<see cref="AccessViolationException"/>) — метод защищён атрибутом, а каждый
     /// размер читается отдельно, чтобы сбой одного не уронил чтение остальных.
     /// </remarks>
@@ -513,6 +443,10 @@ namespace Velum.UI.DocumentTemplates
     {
       if (doc == null)
         return;
+
+      // Единицы длины документа (swLengthUnit_e) — чтобы вернуть значение в единицах
+      // отображения (по умолчанию миллиметры), а не в метрах (SystemValue).
+      int lengthUnit = ReadLengthUnit(doc);
 
       try
       {
@@ -529,8 +463,9 @@ namespace Velum.UI.DocumentTemplates
                 Dimension dim = dispDim.GetDimension() as Dimension;
                 if (dim != null)
                 {
-                  // PIA: Dimension.Name — property (string), не GetName2().
-                  string dimName = dim.Name;
+                  // Полное имя размера (типа D1@Эскиз1) — именно по нему можно изменить
+                  // значение через SetParameterValue. Короткое Name (D1) неоднозначно.
+                  string dimName = ReadDimensionFullName(dim);
                   if (!string.IsNullOrEmpty(dimName))
                   {
                     // Проверяем дубли.
@@ -545,8 +480,7 @@ namespace Velum.UI.DocumentTemplates
                     }
                     if (!exists)
                     {
-                      // PIA: Dimension.SystemValue — property (double).
-                      double? numVal = TryReadDimensionValue(dim, dimName);
+                      double? numVal = TryReadDimensionValue(doc, dim, dimName, lengthUnit);
 
                       string valStr = numVal.HasValue
                           ? numVal.Value.ToString(CultureInfo.InvariantCulture)
@@ -605,16 +539,78 @@ namespace Velum.UI.DocumentTemplates
     }
 
     /// <summary>
-    /// Безопасно читает <c>Dimension.SystemValue</c>: AV/SEH на отдельном размере не должны
-    /// ронять ни чтение остальных размеров, ни процесс SolidWorks.
+    /// Читает полное имя размера (<c>Dimension.FullName</c>, типа <c>D1@Эскиз1</c>);
+    /// при недоступности — короткое <c>Dimension.Name</c>.
     /// </summary>
     [HandleProcessCorruptedStateExceptions]
     [SecurityCritical]
-    private static double? TryReadDimensionValue(Dimension dim, string dimName)
+    private static string ReadDimensionFullName(Dimension dim)
     {
       try
       {
-        return dim.SystemValue;
+        string full = dim.FullName;
+        if (!string.IsNullOrWhiteSpace(full))
+          return full.Trim();
+      }
+      catch (AccessViolationException ex)
+      {
+        Logger.Warning("Velum template parameter sync: AV при чтении FullName размера — " + ex.Message);
+      }
+      catch (SEHException ex)
+      {
+        Logger.Warning("Velum template parameter sync: SEH при чтении FullName размера — " + ex.Message);
+      }
+      catch
+      {
+        // Падение FullName — откатываемся на короткое имя.
+      }
+
+      try
+      {
+        return (dim.Name ?? string.Empty).Trim();
+      }
+      catch
+      {
+        return string.Empty;
+      }
+    }
+
+    /// <summary>
+    /// Безопасно читает значение размера в единицах длины документа.
+    /// Сначала пробуем <c>ModelDocExtension.GetParameterValue(name, units)</c>,
+    /// при сбое — <c>Dimension.SystemValue</c> (метры) с конвертацией в единицы документа.
+    /// </summary>
+    [HandleProcessCorruptedStateExceptions]
+    [SecurityCritical]
+    private static double? TryReadDimensionValue(ModelDoc2 doc, Dimension dim, string dimName, int lengthUnit)
+    {
+      // Основной путь: значение сразу в единицах документа (мм, если настройка — мм).
+      try
+      {
+        ModelDocExtension ext = doc.Extension;
+        if (ext != null)
+          return ext.GetParameterValue(dimName, lengthUnit);
+      }
+      catch (AccessViolationException ex)
+      {
+        Logger.Warning("Velum template parameter sync: AV при GetParameterValue «" +
+            dimName + "» — " + ex.Message);
+      }
+      catch (SEHException ex)
+      {
+        Logger.Warning("Velum template parameter sync: SEH при GetParameterValue «" +
+            dimName + "» — " + ex.Message);
+      }
+      catch
+      {
+        // Размер может быть нелинейным (угол) или недоступным — переходим к фолбэку.
+      }
+
+      // Фолбэк: SystemValue всегда в метрах — конвертируем в единицы документа.
+      try
+      {
+        double meters = dim.SystemValue;
+        return meters * VelumTemplateUnitsRules.MeterToUnitFactor(lengthUnit);
       }
       catch (AccessViolationException ex)
       {
@@ -635,16 +631,47 @@ namespace Velum.UI.DocumentTemplates
       }
     }
 
+    /// <summary>
+    /// Читает единицы длины документа (<c>GetUnits()[0]</c>, <c>swLengthUnit_e</c>).
+    /// При недоступности возвращает <c>0</c> (swMM) — базовые единицы по умолчанию.
+    /// </summary>
+    [HandleProcessCorruptedStateExceptions]
+    [SecurityCritical]
+    internal static int ReadLengthUnit(ModelDoc2 doc)
+    {
+      try
+      {
+        object[] units = doc.GetUnits() as object[];
+        return VelumTemplateUnitsRules.ResolveLengthUnit(units, 0);
+      }
+      catch (AccessViolationException ex)
+      {
+        Logger.Warning("Velum template parameter sync: AV при GetUnits — " + ex.Message);
+      }
+      catch (SEHException ex)
+      {
+        Logger.Warning("Velum template parameter sync: SEH при GetUnits — " + ex.Message);
+      }
+      catch
+      {
+        // Не удалось прочитать единицы — по умолчанию миллиметры.
+      }
+      return 0;
+    }
+
     // ── Вспомогательные методы записи ────────────────────────────────────────
 
     /// <summary>
-    /// Пытается применить параметр к документу (обновить Custom Property или создать новый).
+    /// Пытается применить параметр к документу.
+    /// Числовой параметр с полным именем (типа <c>D1@Эскиз1</c>) записывается
+    /// через <c>ModelDocExtension.SetParameterValue</c> — это обновляет размер
+    /// эскиза в единицах длины документа.
+    /// Текстовые параметры не записываются (пишутся только размеры).
     /// </summary>
     /// <remarks>
     /// PIA (Xarial.XCad.SolidWorks 0.8.1):
     /// <list type="bullet">
-    ///   <item><description><c>CustomPropertyManager.Set2(name, value)</c> — 2 параметра. Если свойство существует — обновляет, иначе возвращает код ошибки.</description></item>
-    ///   <item><description><c>CustomPropertyManager.Add3(name, propType, value, options)</c> — создаёт новое свойство.</description></item>
+    ///   <item><description><c>ModelDocExtension.SetParameterValue(name, value, units)</c> — записывает значение размера в единицах <c>units</c> (<c>swLengthUnit_e</c>).</description></item>
     /// </list>
     /// </remarks>
     [HandleProcessCorruptedStateExceptions]
@@ -654,6 +681,7 @@ namespace Velum.UI.DocumentTemplates
         string name,
         string value,
         string type,
+        int lengthUnit,
         out string error)
     {
       error = null;
@@ -663,56 +691,56 @@ namespace Velum.UI.DocumentTemplates
         return false;
       }
 
-      // Пробуем через Custom Properties.
+      // Применяются только числовые параметры — размеры эскизов (D1@Эскиз1).
+      // Текстовые параметры не записываются (требование: не писать Custom Properties).
+      if (type != "number")
+      {
+        error = "Параметр «" + name + "»: применяется только числовое значение; текстовые параметры не записываются.";
+        return false;
+      }
+
+      double numberValue;
+      if (!double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out numberValue))
+      {
+        error = "Параметр «" + name + "»: не является числом («" + value + "»).";
+        return false;
+      }
+
       try
       {
-        CustomPropertyManager cpm = doc.Extension?.CustomPropertyManager[string.Empty];
-        if (cpm == null)
+        ModelDocExtension ext = doc.Extension;
+        if (ext == null)
         {
-          error = "CustomPropertyManager недоступен.";
+          error = "Extension недоступен.";
           return false;
         }
 
-        string textValue = value;
-        if (type == "number")
-        {
-          double numberValue = 0;
-          if (double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out numberValue))
-            textValue = numberValue.ToString(CultureInfo.InvariantCulture);
-          else
-            textValue = "0";
-        }
-
-        // PIA: Set2(name, value) — 2 параметра.
-        int setResult = cpm.Set2(name, textValue);
+        // SetParameterValue(name, value, units) — записывает размер в единицах документа.
+        int setResult = ext.SetParameterValue(name, numberValue, lengthUnit);
         if (setResult == 0)
           return true;
-
-        // Если Set2 вернул ошибку — свойство не существует, создаём через Add3.
-        // PIA: Add3(name, propType, value, options) — propType = int, options = 0 = replace.
-        int propType = type == "number"
-            ? (int)swCustomInfoType_e.swCustomInfoNumber
-            : (int)swCustomInfoType_e.swCustomInfoText;
-
-        int addResult = cpm.Add3(name, propType, textValue,
-            (int)swCustomPropertyAddOption_e.swCustomPropertyReplaceValue);
-        return addResult == 0;
+        error = "Не удалось установить размер «" + name + "» — SetParameterValue вернул " + setResult;
+        return false;
       }
       catch (AccessViolationException ex)
       {
-        Logger.Warning("Velum template parameter sync: AV при установке свойства «" + name + "» — " + ex.Message);
-        error = "SolidWorks вернул ошибку доступа при установке свойства «" + name + "».";
+        Logger.Warning("Velum template parameter sync: AV при SetParameterValue «" +
+            name + "» — " + ex.Message);
+        error = "SolidWorks вернул ошибку доступа при установке размера «" + name + "».";
         return false;
       }
       catch (SEHException ex)
       {
-        Logger.Warning("Velum template parameter sync: SEH при установке свойства «" + name + "» — " + ex.Message);
-        error = "SolidWorks вернул ошибку COM при установке свойства «" + name + "».";
+        Logger.Warning("Velum template parameter sync: SEH при SetParameterValue «" +
+            name + "» — " + ex.Message);
+        error = "SolidWorks вернул ошибку COM при установке размера «" + name + "».";
         return false;
       }
       catch (Exception ex)
       {
-        error = "Не удалось установить свойство «" + name + "»: " + ex.Message;
+        Logger.Warning("Velum template parameter sync: ошибка при SetParameterValue «" +
+            name + "» — " + ex.Message);
+        error = "Не удалось установить размер «" + name + "»: " + ex.Message;
         return false;
       }
     }
@@ -804,19 +832,6 @@ namespace Velum.UI.DocumentTemplates
     }
 
     // ── Утилиты ──────────────────────────────────────────────────────────────
-
-    /// <summary>Определяет тип параметра по строковому значению из SW.</summary>
-    private static string DetermineParameterType(string value)
-    {
-      if (string.IsNullOrWhiteSpace(value))
-        return "text";
-
-      double d;
-      if (double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out d))
-        return "number";
-
-      return "text";
-    }
 
     /// <summary>True — файл является шаблоном SolidWorks.</summary>
     private static bool IsTemplateDocument(string path)

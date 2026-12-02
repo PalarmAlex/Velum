@@ -74,7 +74,6 @@ namespace Velum.UI.DocumentTemplates
             this._previewPicture = new System.Windows.Forms.PictureBox();
             this._btnRow = new System.Windows.Forms.TableLayoutPanel();
             this._editButtonsPanel = new System.Windows.Forms.FlowLayoutPanel();
-            this._btnEdit = new System.Windows.Forms.Button();
             this._btnAdd = new System.Windows.Forms.Button();
             this._btnSave = new System.Windows.Forms.Button();
             this._btnDelete = new System.Windows.Forms.Button();
@@ -678,8 +677,8 @@ namespace Velum.UI.DocumentTemplates
             this.colParamName.HeaderText = "Имя параметра";
             this.colParamName.Name = "colParamName";
             this.colParamName.ReadOnly = true;
-            this.colParamName.ToolTipText = "Имя параметра шаблона";
-            this.colParamName.Width = 110;
+            this.colParamName.ToolTipText = "Имя геометрического параметра (полное, типа D1@Эскиз1). Не редактируется.";
+            this.colParamName.Width = 140;
             // 
             // colParamDescription
             // 
@@ -800,7 +799,6 @@ namespace Velum.UI.DocumentTemplates
             // 
             // _editButtonsPanel
             // 
-            this._editButtonsPanel.Controls.Add(this._btnEdit);
             this._editButtonsPanel.Controls.Add(this._btnAdd);
             this._editButtonsPanel.Controls.Add(this._btnSave);
             this._editButtonsPanel.Controls.Add(this._btnDelete);
@@ -811,16 +809,6 @@ namespace Velum.UI.DocumentTemplates
             this._editButtonsPanel.Size = new System.Drawing.Size(557, 26);
             this._editButtonsPanel.TabIndex = 0;
             this._editButtonsPanel.WrapContents = false;
-            // 
-            // _btnEdit
-            // 
-            this._btnEdit.Location = new System.Drawing.Point(3, 0);
-            this._btnEdit.Margin = new System.Windows.Forms.Padding(3, 0, 4, 0);
-            this._btnEdit.Name = "_btnEdit";
-            this._btnEdit.Size = new System.Drawing.Size(100, 26);
-            this._btnEdit.TabIndex = 0;
-            this._btnEdit.Text = "Редактировать";
-            this._btnEdit.UseVisualStyleBackColor = true;
             // 
             // _btnAdd
             // 
@@ -976,10 +964,6 @@ namespace Velum.UI.DocumentTemplates
     private System.Windows.Forms.TextBox _cardFolderBox;
     private System.Windows.Forms.Button _btnBrowseCardFolder;
     private System.Windows.Forms.DataGridView _paramsGrid;
-    private System.Windows.Forms.DataGridViewTextBoxColumn _colParamName;
-    private System.Windows.Forms.DataGridViewTextBoxColumn _colParamDescription;
-    private System.Windows.Forms.DataGridViewComboBoxColumn _colParamType;
-    private System.Windows.Forms.DataGridViewTextBoxColumn _colParamValue;
     private System.Windows.Forms.TableLayoutPanel _imagePanel;
     private System.Windows.Forms.TableLayoutPanel _imageRow;
     private System.Windows.Forms.Label _lblCardImage;
@@ -989,16 +973,15 @@ namespace Velum.UI.DocumentTemplates
     // Строка кнопок
     private System.Windows.Forms.TableLayoutPanel _btnRow;
     private System.Windows.Forms.FlowLayoutPanel _editButtonsPanel;
-    private System.Windows.Forms.Button _btnEdit;
     private System.Windows.Forms.Button _btnAdd;
     private System.Windows.Forms.Button _btnSave;
     private System.Windows.Forms.Button _btnDelete;
     private System.Windows.Forms.FlowLayoutPanel _actionButtonsPanel;
     private System.Windows.Forms.Button _btnCancel;
     private System.Windows.Forms.Button _btnOk;
-        private System.Windows.Forms.DataGridViewTextBoxColumn colParamName;
-        private System.Windows.Forms.DataGridViewTextBoxColumn colParamDescription;
-        private System.Windows.Forms.DataGridViewComboBoxColumn colParamType;
-        private System.Windows.Forms.DataGridViewTextBoxColumn colParamValue;
+    private System.Windows.Forms.DataGridViewTextBoxColumn colParamName;
+    private System.Windows.Forms.DataGridViewTextBoxColumn colParamDescription;
+    private System.Windows.Forms.DataGridViewComboBoxColumn colParamType;
+    private System.Windows.Forms.DataGridViewTextBoxColumn colParamValue;
     }
 }

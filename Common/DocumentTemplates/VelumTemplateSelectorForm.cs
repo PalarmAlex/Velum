@@ -49,8 +49,6 @@ namespace Velum.UI.DocumentTemplates
     private VelumDocumentTemplateEntry _editingEntry;
     /// <summary>true — редактор в режиме новой карточки (ещё не сохранена).</summary>
     private bool _isNewCard;
-    /// <summary>true — поля и таблица доступны для редактирования.</summary>
-    private bool _editorEditable;
     /// <summary>Идентификатор каталога, выбранный в редакторе.</summary>
     private int _editorFolderId;
 
@@ -105,6 +103,7 @@ namespace Velum.UI.DocumentTemplates
       SetupEditor();
       ApplyTreeItemHeight();
       ApplyAccessLevel();
+      ApplyEditorAccess();
       RebuildTree(null);
       BindList();
     }
@@ -234,13 +233,35 @@ namespace Velum.UI.DocumentTemplates
       }
 
       // Скрыть кнопки редактора карточки.
-      _btnEdit.Visible = false;
       _btnAdd.Visible = false;
       _btnSave.Visible = false;
       _btnDelete.Visible = false;
       _btnBrowseCardFile.Visible = false;
       _btnBrowseCardFolder.Visible = false;
       _btnBrowseCardImage.Visible = false;
+    }
+
+    /// <summary>Применяет права доступа к редактору карточки: для админа — всё редактируемо, для обычного пользователя — только просмотр.</summary>
+    private void ApplyEditorAccess()
+    {
+      _cardNameBox.ReadOnly = !_isAdmin;
+      _cardDescriptionBox.ReadOnly = !_isAdmin;
+      _cardTypeBox.Enabled = _isAdmin;
+      _cardFileBox.ReadOnly = !_isAdmin;
+      _btnBrowseCardFile.Enabled = _isAdmin;
+      _btnBrowseCardFolder.Enabled = _isAdmin;
+      _btnBrowseCardImage.Enabled = _isAdmin;
+      // Таблица параметров: все колонки редактируемы для админа,
+      // кроме «Имя параметра» (всегда readonly).
+      _paramsGrid.ReadOnly = !_isAdmin;
+      if (_paramsGrid.Columns.Contains("colParamType"))
+        _paramsGrid.Columns["colParamType"].ReadOnly = !_isAdmin;
+      if (_paramsGrid.Columns.Contains("colParamValue"))
+        _paramsGrid.Columns["colParamValue"].ReadOnly = !_isAdmin;
+      if (_paramsGrid.Columns.Contains("colParamDescription"))
+        _paramsGrid.Columns["colParamDescription"].ReadOnly = !_isAdmin;
+      if (_paramsGrid.Columns.Contains("colParamName"))
+        _paramsGrid.Columns["colParamName"].ReadOnly = true;
     }
 
     private void ApplyTreeItemHeight()
@@ -927,7 +948,6 @@ namespace Velum.UI.DocumentTemplates
 
       Image addIcon = TryLoadMenuBitmap("Add.png");
       Image deleteIcon = TryLoadMenuBitmap("Delete.png");
-      Image modifyIcon = TryLoadMenuBitmap("Modify.png");
       Image folderIcon = TryLoadMenuBitmap("Folder.png");
       Image openIcon = TryLoadMenuBitmap("Parts.png");
 
@@ -936,7 +956,6 @@ namespace Velum.UI.DocumentTemplates
       {
         _listMenu.Items.Add(new ToolStripMenuItem("Добавить", addIcon, (s, e) => OnAddClick(s, e)));
         _listMenu.Items.Add(new ToolStripMenuItem("Удалить", deleteIcon, (s, e) => OnDeleteClick(s, e)));
-        _listMenu.Items.Add(new ToolStripMenuItem("Редактировать", modifyIcon, (s, e) => OnEditClick(s, e)));
         _listMenu.Items.Add(new ToolStripMenuItem("Связать с узлом", folderIcon, (s, e) => LinkSelectedTemplateToFolder()));
         _listMenu.Items.Add(new ToolStripSeparator());
       }
@@ -971,25 +990,7 @@ namespace Velum.UI.DocumentTemplates
       _cardFolderBox.Text = _store.GetFolderPath(_editorFolderId);
       if (_cardFolderBox.Text.Length == 0)
         _cardFolderBox.Text = "(верхний уровень)";
-      SetEditorEditable(true);
       _cardNameBox.Focus();
-    }
-
-    /// <summary>Активирует редактор на правку выбранной записи (кнопка / контекстное меню).</summary>
-    private void EditSelectedTemplate()
-    {
-      if (!_isAdmin)
-        return;
-
-      VelumDocumentTemplateEntry entry = GetSelectedTemplate();
-      if (entry == null)
-        return;
-
-      _editingEntry = entry;
-      _isNewCard = false;
-      _editorFolderId = entry.FolderId;
-      LoadCardToEditor(entry);
-      SetEditorEditable(true);
     }
 
     /// <summary>Удаляет запись из каталога шаблонов; файл шаблона на диске остаётся.</summary>
@@ -1400,32 +1401,28 @@ namespace Velum.UI.DocumentTemplates
 
     /// <summary>
     /// Обновляет редактор при изменении выделения в списке.
-    /// При смене выбранного шаблона выходим из режима правки и загружаем карточку
-    /// заново — чтобы блок «Параметры шаблона» всегда отображал данные выбранной записи.
+    /// Блок «Параметры шаблона» всегда доступен на изменение (для админа), поэтому
+    /// при выборе записи просто привязываем редактор к ней и загружаем её данные.
     /// </summary>
     private void UpdateEditorFromSelection()
     {
       VelumDocumentTemplateEntry entry = GetSelectedTemplate();
 
-      // При смене выделения в списке — выходить из режима правки,
-      // чтобы карточка перезагрузилась данными новой записи.
-      if (_editingEntry != null && (_isNewCard || entry == null ||
-          (_editingEntry != null && entry != null &&
-           !string.Equals(_editingEntry.TemplateIdTrimmed, entry.TemplateIdTrimmed,
-                          StringComparison.OrdinalIgnoreCase))))
-      {
-        SetEditorEditable(false);
-        _editingEntry = null;
+      // Выбор реальной записи выходит из режима «новая несохранённая карточка».
+      if (_isNewCard && entry != null)
         _isNewCard = false;
-      }
 
-      if (_editingEntry == null && !_isNewCard)
+      // Не новая карточка — всегда перезагружаем редактор данными выбранной записи.
+      if (!_isNewCard)
       {
+        _editingEntry = entry;
         LoadCardToEditor(entry);
       }
+
       ShowPreviewImage(entry);
-      // Кнопка «Удалить» активна, когда есть выбранная карточка (админу), независимо от режима правки.
+      // Кнопки «Удалить»/«Сохранить» активны, когда есть выбранная карточка (админу).
       _btnDelete.Enabled = _isAdmin && entry != null;
+      _btnSave.Enabled = _isAdmin && entry != null;
     }
 
     /// <summary>
@@ -1539,8 +1536,6 @@ namespace Velum.UI.DocumentTemplates
       _cardFolderBox.Text = string.Empty;
       _cardImageBox.Text = string.Empty;
       _paramsGrid.Rows.Clear();
-      _editorEditable = false;
-      SetEditorEditable(false);
     }
 
     /// <summary>Заполняет таблицу параметров из карточки.</summary>
@@ -1558,27 +1553,6 @@ namespace Velum.UI.DocumentTemplates
           typeDisplay = "Число";
         _paramsGrid.Rows.Add(param.NameTrimmed, param.DescriptionTrimmed, typeDisplay, param.DefaultValue ?? string.Empty);
       }
-    }
-
-    /// <summary>Включает/выключает редактирование полей и таблицы.</summary>
-    private void SetEditorEditable(bool editable)
-    {
-      _editorEditable = editable;
-      _cardNameBox.ReadOnly = !editable;
-      _cardDescriptionBox.ReadOnly = !editable;
-      _cardTypeBox.Enabled = editable;
-      _cardFileBox.ReadOnly = !editable;
-      _btnBrowseCardFile.Enabled = editable;
-      _btnBrowseCardFolder.Enabled = editable;
-      _btnBrowseCardImage.Enabled = editable;
-      _paramsGrid.ReadOnly = !editable;
-      if (_paramsGrid.Columns.Contains("colParamType"))
-        _paramsGrid.Columns["colParamType"].ReadOnly = !editable;
-      if (_paramsGrid.Columns.Contains("colParamValue"))
-        _paramsGrid.Columns["colParamValue"].ReadOnly = !editable;
-      if (_paramsGrid.Columns.Contains("colParamDescription"))
-        _paramsGrid.Columns["colParamDescription"].ReadOnly = !editable;
-      _btnSave.Enabled = editable;
     }
 
     /// <summary>
@@ -1620,33 +1594,21 @@ namespace Velum.UI.DocumentTemplates
     {
       _paramsGrid.DataError += (s, e) => { e.ThrowException = false; };
 
-      // Контекстное меню таблицы параметров: Добавить / Удалить строку.
-      Image addIcon = TryLoadMenuBitmap("Add.png");
+      // Контекстное меню таблицы параметров: удалить строку (значения редактируются в ячейках).
       Image deleteIcon = TryLoadMenuBitmap("Delete.png");
       _gridMenu = new ContextMenuStrip();
-      _gridMenu.Items.Add(new ToolStripMenuItem("Добавить параметр", addIcon, (s, e) => AddGridRow()));
       _gridMenu.Items.Add(new ToolStripMenuItem("Удалить параметр", deleteIcon, (s, e) => DeleteGridRows()));
       _paramsGrid.ContextMenuStrip = _gridMenu;
 
-      // Кнопка Редактировать по умолчанию неактивна (нет выбранной карточки).
+      // Кнопки редактора по умолчанию неактивны (нет выбранной карточки).
       _btnSave.Enabled = false;
       _btnDelete.Enabled = false;
-    }
-
-    /// <summary>Добавляет пустую строку в таблицу параметров.</summary>
-    private void AddGridRow()
-    {
-      if (!_editorEditable)
-        return;
-      int idx = _paramsGrid.Rows.Add("Новый параметр", string.Empty, "Текст", string.Empty);
-      _paramsGrid.CurrentCell = _paramsGrid.Rows[idx].Cells["colParamName"];
-      _paramsGrid.BeginEdit(true);
     }
 
     /// <summary>Удаляет выделенные строки таблицы параметров.</summary>
     private void DeleteGridRows()
     {
-      if (!_editorEditable)
+      if (!_isAdmin)
         return;
       int count = _paramsGrid.SelectedRows.Count;
       if (count == 0)
@@ -1667,21 +1629,6 @@ namespace Velum.UI.DocumentTemplates
         _paramsGrid.Rows.Remove(row);
     }
 
-    /// <summary>Кнопка / контекстное меню «Редактировать»: включает правку выбранной карточки.</summary>
-    private void OnEditClick(object sender, EventArgs e)
-    {
-      if (!_isAdmin)
-        return;
-      VelumDocumentTemplateEntry entry = GetSelectedTemplate();
-      if (entry == null)
-      {
-        MessageBox.Show(this, "Выберите шаблон в списке.", "Шаблоны документов",
-            MessageBoxButtons.OK, MessageBoxIcon.Information);
-        return;
-      }
-      EditSelectedTemplate();
-    }
-
     /// <summary>Кнопка / контекстное меню «Добавить»: создаёт новую карточку в редакторе.</summary>
     private void OnAddClick(object sender, EventArgs e)
     {
@@ -1691,7 +1638,7 @@ namespace Velum.UI.DocumentTemplates
     /// <summary>Кнопка «Сохранить»: сохраняет карточку с подтверждением и валидацией.</summary>
     private void OnSaveClick(object sender, EventArgs e)
     {
-      if (!_isAdmin || !_editorEditable)
+      if (!_isAdmin)
         return;
 
       // Валидация обязательных полей.
@@ -1717,7 +1664,7 @@ namespace Velum.UI.DocumentTemplates
 
       // Проверка существования файла (предупреждение, не блокировка).
       string full = ResolveFull(file);
-      if (full.Length > 0 && !File.Exists(full))
+      if (full.Length > 0 && !VelumPathExists.FileExists(full))
       {
         MessageBox.Show(this,
             "Файл шаблона не найден:" + System.Environment.NewLine + full
@@ -1780,15 +1727,16 @@ namespace Velum.UI.DocumentTemplates
 
       SyncParametersToTemplateFile(entry);
 
-      SetEditorEditable(false);
-      // Редактор возвращается в режим просмотра: следующая загрузка идёт по выбору в списке.
-      _editingEntry = null;
+      // Блок параметров остаётся редактируемым: редактор привязан к сохранённой карточке.
+      _editingEntry = entry;
       _isNewCard = false;
+      _btnSave.Enabled = _isAdmin;
+      _btnDelete.Enabled = _isAdmin;
     }
 
     /// <summary>
     /// Записывает значения параметров карточки в файл шаблона SolidWorks
-    /// (Custom Properties: обновление существующих, создание отсутствующих).
+    /// (только размеры эскизов по полным именам типа <c>D1@Эскиз1</c>).
     /// </summary>
     /// <remarks>
     /// Ограждено <c>try/catch</c>: сбой COM-записи не должен отменять уже выполненное
@@ -1802,7 +1750,7 @@ namespace Velum.UI.DocumentTemplates
         return;
 
       string full = ResolveFull(entry.TemplateFile);
-      if (full.Length == 0 || !File.Exists(full))
+      if (full.Length == 0 || !VelumPathExists.FileExists(full))
         return;
 
       IList<string> errors;
@@ -1832,7 +1780,7 @@ namespace Velum.UI.DocumentTemplates
     /// <summary>Кнопка «Обзор…» файла шаблона.</summary>
     private void OnBrowseCardFile(object sender, EventArgs e)
     {
-      if (!_editorEditable)
+      if (!_isAdmin)
         return;
 
       using (var dialog = new OpenFileDialog())
@@ -1848,9 +1796,9 @@ namespace Velum.UI.DocumentTemplates
         string current = ResolveFull(_cardFileBox.Text);
         try
         {
-          if (root.Length > 0 && Directory.Exists(root))
+          if (root.Length > 0 && VelumPathExists.DirectoryExists(root))
             dialog.InitialDirectory = root;
-          if (current.Length > 0 && File.Exists(current))
+          if (current.Length > 0 && VelumPathExists.FileExists(current))
             dialog.FileName = current;
         }
         catch
@@ -1942,7 +1890,7 @@ namespace Velum.UI.DocumentTemplates
     /// <summary>Кнопка «Обзор…» выбора каталога шаблонов.</summary>
     private void OnBrowseCardFolder(object sender, EventArgs e)
     {
-      if (!_editorEditable)
+      if (!_isAdmin)
         return;
 
       using (var form = new VelumTemplateFolderPickerForm(_store, _editorFolderId))
@@ -1959,7 +1907,7 @@ namespace Velum.UI.DocumentTemplates
     /// <summary>Кнопка «Обзор…» выбора рисунка шаблона.</summary>
     private void OnBrowseCardImage(object sender, EventArgs e)
     {
-      if (!_editorEditable)
+      if (!_isAdmin)
         return;
 
       using (var dialog = new OpenFileDialog())
@@ -1973,9 +1921,9 @@ namespace Velum.UI.DocumentTemplates
         string current = ResolveFull(_cardImageBox.Text);
         try
         {
-          if (root.Length > 0 && Directory.Exists(root))
+          if (root.Length > 0 && VelumPathExists.DirectoryExists(root))
             dialog.InitialDirectory = root;
-          if (current.Length > 0 && File.Exists(current))
+          if (current.Length > 0 && VelumPathExists.FileExists(current))
             dialog.FileName = current;
         }
         catch
@@ -2114,7 +2062,6 @@ namespace Velum.UI.DocumentTemplates
       CancelButton = _btnCancel;
 
       // Кнопки редактора карточки.
-      _btnEdit.Click += OnEditClick;
       _btnAdd.Click += OnAddClick;
       _btnSave.Click += OnSaveClick;
       _btnDelete.Click += OnDeleteClick;
@@ -2127,7 +2074,6 @@ namespace Velum.UI.DocumentTemplates
       var tip = new ToolTip();
       tip.SetToolTip(_btnOk, "Создать документ из выбранного шаблона");
       tip.SetToolTip(_btnCancel, "Закрыть без создания документа");
-      tip.SetToolTip(_btnEdit, "Перевести блок «Параметры шаблона» в режим редактирования карточки");
       tip.SetToolTip(_btnAdd, "Добавить новую карточку шаблона (файл на диске не создаётся)");
       tip.SetToolTip(_btnSave, "Сохранить изменения карточки в каталог шаблонов с подтверждением");
       tip.SetToolTip(_btnDelete, "Удалить карточку из каталога шаблонов с подтверждением (файл на диске не удаляется)");

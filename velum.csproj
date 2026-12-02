@@ -568,6 +568,7 @@
     <Compile Include="Common\DocumentTemplates\VelumDocumentTemplateModels.cs" />
     <Compile Include="Common\DocumentTemplates\VelumTemplateCatalogModels.cs" />
     <Compile Include="Common\DocumentTemplates\VelumTemplateCatalogRules.cs" />
+    <Compile Include="Common\DocumentTemplates\VelumTemplateUnitsRules.cs" />
     <Compile Include="Common\DocumentTemplates\VelumTemplateParameterSyncHelper.cs" />
     <Compile Include="Common\DocumentTemplates\VelumDocumentTemplateStore.cs" />
     <Compile Include="Common\DocumentTemplates\VelumDocumentTemplateCatalogLoader.cs" />

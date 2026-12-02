@@ -67,6 +67,7 @@
     <Compile Include="..\Common\DocumentTemplates\VelumDocumentTemplateModels.cs" Link="src\VelumDocumentTemplateModels.cs" />
     <Compile Include="..\Common\DocumentTemplates\VelumTemplateCatalogModels.cs" Link="src\VelumTemplateCatalogModels.cs" />
     <Compile Include="..\Common\DocumentTemplates\VelumTemplateCatalogRules.cs" Link="src\VelumTemplateCatalogRules.cs" />
+    <Compile Include="..\Common\DocumentTemplates\VelumTemplateUnitsRules.cs" Link="src\VelumTemplateUnitsRules.cs" />
   </ItemGroup>
 
   <!-- Конвейер «сканер → кэш проблем → снимок gate → плашка»: оригиналы без COM/WinForms -->
@@ -134,6 +135,7 @@
     <Compile Include="VelumDocumentPropertyChoiceRulesTests.cs" />
     <Compile Include="VelumProductRegistryLinkFolderRulesTests.cs" />
     <Compile Include="VelumTemplateCatalogRulesTests.cs" />
+    <Compile Include="VelumTemplateUnitsRulesTests.cs" />
   </ItemGroup>
 
 </Project>
