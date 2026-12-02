@@ -5,6 +5,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Windows.Forms;
+using ISIDA.Common;
 using SolidWorks.Interop.sldworks;
 using SolidWorks.Interop.swconst;
 using Velum.Configuration;
@@ -1397,10 +1398,28 @@ namespace Velum.UI.DocumentTemplates
 
     // ── Предпросмотр параметров ────────────────────────────────────────────
 
+    /// <summary>
+    /// Обновляет редактор при изменении выделения в списке.
+    /// При смене выбранного шаблона выходим из режима правки и загружаем карточку
+    /// заново — чтобы блок «Параметры шаблона» всегда отображал данные выбранной записи.
+    /// </summary>
     private void UpdateEditorFromSelection()
     {
       VelumDocumentTemplateEntry entry = GetSelectedTemplate();
-      if (_editingEntry == null && _isNewCard == false)
+
+      // При смене выделения в списке — выходить из режима правки,
+      // чтобы карточка перезагрузилась данными новой записи.
+      if (_editingEntry != null && (_isNewCard || entry == null ||
+          (_editingEntry != null && entry != null &&
+           !string.Equals(_editingEntry.TemplateIdTrimmed, entry.TemplateIdTrimmed,
+                          StringComparison.OrdinalIgnoreCase))))
+      {
+        SetEditorEditable(false);
+        _editingEntry = null;
+        _isNewCard = false;
+      }
+
+      if (_editingEntry == null && !_isNewCard)
       {
         LoadCardToEditor(entry);
       }
@@ -1759,10 +1778,49 @@ namespace Velum.UI.DocumentTemplates
         return;
       }
 
+      SyncParametersToTemplateFile(entry);
+
       SetEditorEditable(false);
       // Редактор возвращается в режим просмотра: следующая загрузка идёт по выбору в списке.
       _editingEntry = null;
       _isNewCard = false;
+    }
+
+    /// <summary>
+    /// Записывает значения параметров карточки в файл шаблона SolidWorks
+    /// (Custom Properties: обновление существующих, создание отсутствующих).
+    /// </summary>
+    /// <remarks>
+    /// Ограждено <c>try/catch</c>: сбой COM-записи не должен отменять уже выполненное
+    /// сохранение карточки в каталог (см. случай 65 — AV на несохранённом документе).
+    /// </remarks>
+    private void SyncParametersToTemplateFile(VelumDocumentTemplateEntry entry)
+    {
+      if (entry == null || entry.Parameters == null || entry.Parameters.Count == 0)
+        return;
+      if (_sw == null)
+        return;
+
+      string full = ResolveFull(entry.TemplateFile);
+      if (full.Length == 0 || !File.Exists(full))
+        return;
+
+      IList<string> errors;
+      try
+      {
+        VelumTemplateParameterSyncHelper.TryWriteTemplateParameters(_sw, full, entry.Parameters, out errors);
+      }
+      catch (Exception ex)
+      {
+        Logger.Warning("Velum template selector: write params sync failed — " + ex.Message);
+        MessageBox.Show(this,
+            "Карточка сохранена в каталог, но параметры не записаны в файл шаблона:"
+            + System.Environment.NewLine + ex.Message,
+            "Параметры шаблона", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        return;
+      }
+
+      ShowParameterSyncMessages(errors, MessageBoxIcon.Warning);
     }
 
     /// <summary>Кнопка / контекстное меню «Удалить»: удаляет карточку с подтверждением.</summary>
@@ -1809,7 +1867,76 @@ namespace Velum.UI.DocumentTemplates
           _cardTypeBox.SelectedIndex = TypeToIndex(VelumTemplateCatalogRules.DetectDocumentTypeByExtension(dialog.FileName));
         if ((_cardNameBox.Text ?? string.Empty).Trim().Length == 0)
           _cardNameBox.Text = VelumTemplateCatalogRules.SuggestDisplayName(dialog.FileName);
+
+        SyncTemplateFileParameters(dialog.FileName);
       }
+    }
+
+    /// <summary>
+    /// Привязывает выбранный файл шаблона и синхронизирует его параметры с таблицей карточки.
+    /// Параметры файла, отсутствующие в карточке, добавляются с типом и значением из SolidWorks.
+    /// </summary>
+    /// <remarks>
+    /// Вызов COM-синхронизации обёрнут в <c>try/catch</c>: падение синхронизации не должно
+    /// прерывать выбор файла (см. случай 65 — AV на несохранённом документе из шаблона).
+    /// </remarks>
+    private void SyncTemplateFileParameters(string fullPath)
+    {
+      // Проверяем привязку через временную запись: helper сам ставит относительный путь,
+      // читает параметры файла и дописывает в список те, которых в карточке нет.
+      var probe = new VelumDocumentTemplateEntry();
+      probe.Parameters = CollectGridParameters();
+
+      IList<string> warnings;
+      try
+      {
+        VelumTemplateParameterSyncHelper.TryBindTemplateFile(_sw, probe, fullPath, out warnings);
+      }
+      catch (Exception ex)
+      {
+        Logger.Warning("Velum template selector: bind file sync failed — " + ex.Message);
+        MessageBox.Show(this,
+            "Не удалось прочитать параметры из файла шаблона:" + System.Environment.NewLine + ex.Message
+            + System.Environment.NewLine + System.Environment.NewLine
+            + "Путь в карточке не изменён; параметры можно заполнить вручную.",
+            "Параметры шаблона", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        return;
+      }
+
+      _cardFileBox.Text = probe.TemplateFile ?? string.Empty;
+      PopulateGridFromEntry(probe);
+      ShowParameterSyncMessages(warnings, MessageBoxIcon.Information);
+    }
+
+    /// <summary>Собирает параметры из таблицы карточки в список (без валидации значений).</summary>
+    private List<VelumTemplateParameter> CollectGridParameters()
+    {
+      var list = new List<VelumTemplateParameter>();
+      foreach (DataGridViewRow row in _paramsGrid.Rows)
+      {
+        if (row.IsNewRow)
+          continue;
+        string pname = Convert.ToString(row.Cells["colParamName"].Value ?? string.Empty).Trim();
+        if (pname.Length == 0)
+          continue;
+        string pdesc = Convert.ToString(row.Cells["colParamDescription"].Value ?? string.Empty).Trim();
+        string typeDisplay = Convert.ToString(row.Cells["colParamType"].Value ?? "Текст").Trim();
+        string ptype = string.Equals(typeDisplay, "Число", StringComparison.OrdinalIgnoreCase) ? "number" : "text";
+        string pval = Convert.ToString(row.Cells["colParamValue"].Value ?? string.Empty);
+        list.Add(new VelumTemplateParameter(pname, pdesc, ptype, pval));
+      }
+      return list;
+    }
+
+    /// <summary>Показывает сообщения синхронизации параметров (если они есть).</summary>
+    private void ShowParameterSyncMessages(IList<string> messages, MessageBoxIcon icon)
+    {
+      if (messages == null || messages.Count == 0)
+        return;
+      MessageBox.Show(this,
+          string.Join(System.Environment.NewLine, messages),
+          "Параметры шаблона",
+          MessageBoxButtons.OK, icon);
     }
 
     /// <summary>Кнопка «Обзор…» выбора каталога шаблонов.</summary>
@@ -2075,5 +2202,10 @@ namespace Velum.UI.DocumentTemplates
       /// <summary>Перетаскиваемая запись каталога.</summary>
       internal VelumDocumentTemplateEntry Entry { get; }
     }
-  }
+
+        private void _rootLayout_Paint(object sender, PaintEventArgs e)
+        {
+
+        }
+    }
 }

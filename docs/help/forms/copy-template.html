@@ -12,7 +12,7 @@
     <div class="content">
       <h1>Шаблоны документов</h1>
       <p class="lead">Создание деталей, сборок и чертежей из каталога шаблонов SolidWorks без копирования файлов на диск.</p>
-      <p class="meta">Раздел: <code>templates</code> · Файлы: <code>VelumTemplateSelectorForm.cs</code>, <code>VelumTemplateFolderPickerForm.cs</code>, <code>VelumDocumentTemplateStore.cs</code>, <code>VelumTemplateCatalogRules.cs</code>, <code>VelumTemplateDocumentFactory.cs</code>, <code>RecipeExecutorHandlersCopyTemplate.cs</code>, <code>RecipeExecutorHandlersTemplateSelector.cs</code></p>
+      <p class="meta">Раздел: <code>templates</code> · Файлы: <code>VelumTemplateSelectorForm.cs</code>, <code>VelumTemplateFolderPickerForm.cs</code>, <code>VelumDocumentTemplateStore.cs</code>, <code>VelumTemplateCatalogRules.cs</code>, <code>VelumTemplateDocumentFactory.cs</code>, <code>VelumTemplateParameterSyncHelper.cs</code>, <code>RecipeExecutorHandlersCopyTemplate.cs</code>, <code>RecipeExecutorHandlersTemplateSelector.cs</code></p>
 
       <h2>Назначение</h2>
       <p>
@@ -136,6 +136,30 @@
       <div class="note">
         Параметры с типом <code>number</code> при создании документа записываются как числовые свойства
         SolidWorks; при невалидном значении создание документа блокируется до исправления.
+      </div>
+
+      <h3>Синхронизация с файлом шаблона SolidWorks</h3>
+      <p>
+        Таблица параметров карточки связана с параметрами самого файла шаблона — пользовательскими
+        свойствами (Custom Properties) и размерами эскизов (<code>D1@Эскиз1</code> и т. п.).
+        Синхронизация двусторонняя и выполняется автоматически в двух точках:
+      </p>
+      <ul>
+        <li><strong>Привязка файла</strong> (кнопка «Обзор…» у поля «Файл шаблона»): SolidWorks открывает
+          шаблон, читает его параметры и <em>добавляет в таблицу</em> те имена, которых в карточке ещё нет
+          (с типом и значением из файла). Существующие строки не перезаписываются. Если SolidWorks недоступен
+          или файл не читается — выводится предупреждение, путь в карточку при этом устанавливается.</li>
+        <li><strong>Сохранение карточки</strong> (кнопка «Сохранить»): после записи в каталог значения из
+          таблицы записываются <em>обратно в файл шаблона</em> как Custom Properties — существующее свойство
+          обновляется, отсутствующее создаётся (числовые — как число). Ошибки создания отдельных свойств
+          выводятся сообщением с причиной.</li>
+      </ul>
+      <div class="note">
+        Файл шаблона никогда не редактируется напрямую: SolidWorks создаёт из него временный документ,
+        применяет свойства и сохраняет результат в тот же файл. Если этот файл уже открыт оператором —
+        изменения применяются к открытому документу, но <strong>не сохраняются</strong>: несохранённые правки
+        оператора защищены от перезаписи. Размеры эскизов подтягиваются из файла для контроля, но их
+        обратная запись в геометрию не выполняется.
       </div>
 
       <h2>Handler <code>copy_template</code></h2>

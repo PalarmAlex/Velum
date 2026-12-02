@@ -563,11 +563,12 @@
       <SubType>Form</SubType>
     </Compile>
     <Compile Include="Common\VelumSensorPrimariesBufferForm.Designer.cs">
-      <DependentUpon>VelumSensorPrimariesBufferForm.cs</DependentUpon>   
+      <DependentUpon>VelumSensorPrimariesBufferForm.cs</DependentUpon>
     </Compile>
     <Compile Include="Common\DocumentTemplates\VelumDocumentTemplateModels.cs" />
     <Compile Include="Common\DocumentTemplates\VelumTemplateCatalogModels.cs" />
     <Compile Include="Common\DocumentTemplates\VelumTemplateCatalogRules.cs" />
+    <Compile Include="Common\DocumentTemplates\VelumTemplateParameterSyncHelper.cs" />
     <Compile Include="Common\DocumentTemplates\VelumDocumentTemplateStore.cs" />
     <Compile Include="Common\DocumentTemplates\VelumDocumentTemplateCatalogLoader.cs" />
     <Compile Include="Common\DocumentTemplates\VelumTemplateDocumentFactory.cs" />
@@ -611,6 +612,9 @@
     </EmbeddedResource>
     <EmbeddedResource Include="Common\AssemblyRegistry\VelumBomTrackedPropertiesEditForm.resx">
       <DependentUpon>VelumBomTrackedPropertiesEditForm.cs</DependentUpon>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Common\DocumentTemplates\VelumTemplateSelectorForm.resx">
+      <DependentUpon>VelumTemplateSelectorForm.cs</DependentUpon>
     </EmbeddedResource>
     <EmbeddedResource Include="Common\TechRequirements\VelumTechRequirementsInputForm.resx">
       <DependentUpon>VelumTechRequirementsInputForm.cs</DependentUpon>
