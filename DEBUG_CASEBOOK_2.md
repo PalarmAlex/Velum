@@ -1319,3 +1319,31 @@
 ## Эвристики (случай 66)
 
 - **E111. Размеры эскизов SolidWorks (полное имя + единицы) — единственный источник параметров карточки шаблона.** При чтении: `Dimension.FullName` (типа `D1@Эскиз1`) + `ModelDocExtension.GetParameterValue(name, units)` / `SystemValue * MeterToUnitFactor(units)`; при записи: `ModelDocExtension.SetParameterValue(name, value, units)`; Custom Properties **не читаются** и **не записываются** (только размеры эскизов); при сбое `SetParameterValue` — ошибка, без фолбэка в Custom Properties. Единицы считываются один раз через `GetUnits()[0]` (`swLengthUnit_e`) и передаются во все чтения/записи; по умолчанию — миллиметры (0). При создании документа из шаблона параметры применяются к размерам эскизов, а не клонируют дефолтные значения. Регресс-тест: `VelumTemplateUnitsRulesTests`. См. случаи 65, 66.
+
+## Случай 67. Деталь создаётся по дефолтным размерам шаблона, а не по параметрам карточки — `SetParameterValue` молча возвращал 0 на несохранённом документе, мусорные полные имена **[B]**
+
+- **Дата / сборка:** 2026-12-02, `bin\Debug\velum.dll`. Уровень подтверждения: **[B]** (код формы, helper'а и фабрики прочитан целиком; COM-сценарий — ручная проверка на живом SolidWorks, пользователь подтвердил «теперь работает»).
+- **Симптом:** пользователь задавал параметры карточки шаблона в форме, нажимал «Создать» — деталь создавалась, но все размеры эскизов были дефолтными (из `.prtdot`), а не указанными в карточке. Логирование `применено параметров: 0` не выводилось (ранняя версия).
+- **Область:** `Common\DocumentTemplates\VelumTemplateDocumentFactory.cs` (`ApplyParameters`, `TryCreateDocument`, `TryInsertPartIntoAssembly`), `Common\DocumentTemplates\VelumTemplateCatalogRules.cs` (`NormalizeDimensionName`), `Common\DocumentTemplates\VelumTemplateParameterSyncHelper.cs` (`TryApplyParameterToDocument`, `TryReadDimensionValue`).
+- **Гипотезы и проверки:**
+  1. *`SetParameterValue` не работает на несохранённом документе* — **подтверждено**: `SetParameterValue` возвращал `0` («успех»), но на документе, только что созданном из `.prtdot` и ещё не сохранённом, реально не двигал размер. Метод корректен для открытых/сохранённых файлов, но на «чистом» шаблоне — нет.
+  2. *Полные имена размеров содержали мусор (`.Part`, `@Деталь1`)* — **подтверждено**: `ReadDimensionFullNameSafe` конструировал полное имя, добавляя расширение и имя документа, хотя `SetParameterValue`/`GetParameterValue` ожидают только `D1@Эскиз1`.
+  3. *`SetParameterValue` не вызывается из-за неправильного имени* — **частично подтверждено**: даже если имя было верным, проблема №1 (несохранённый документ) всё равно ломала бы запись.
+- **Корень:**
+  - `ApplyParameters` использовал `SetParameterValue` для записи размеров на несохранённом документе → метод возвращал 0 без реального изменения;
+  - полные имена размеров содержали мусор (`.Part`, `@Деталь1`) → `SetParameterValue` не находил размер даже при сохранённом документе;
+  - `TryReadDimensionValue` не проваливался к `SystemValue` при ошибочном результате `GetParameterValue` (≤ -0.5).
+- **Исправление:**
+  1. `VelumTemplateDocumentFactory.ApplyParameters`: **полностью переписан** — отказ от `SetParameterValue`; перебор реальных COM-размеров живого документа через `FirstFeature` → `GetFirstDisplayDimension` → `GetNext` → `Dimension`; совпадение по `ReadDimensionFullNameSafe` (нормализованное полное имя); прямая запись `dim.SystemValue = метры` (всегда метры, без конвертации); метод возвращает `int` (количество применённых); лог `применено параметров: N` и `warning` при N=0.
+  2. `VelumTemplateDocumentFactory.TryCreateDocument` / `TryInsertPartIntoAssembly`: активация `ActivateDoc3` перенесена **ДО** `ApplyParameters` (документ должен быть активным для записи `SystemValue`).
+  3. `VelumTemplateCatalogRules.NormalizeDimensionName`: новая чистая функция — оставляет только `D<номер>@<фича>` (Split по '@', 2 первых сегмента, из 2-го режет хвост после первой '.'). Удалена ранняя версия с отсечением `.Part` и массив `SolidWorksDocumentExtensions`.
+  4. `VelumTemplateParameterSyncHelper.TryReadDimensionValue`: если `GetParameterValue` вернул ≤ -0.5 (маркер ошибки), проваливается к фолбэку `SystemValue`.
+  5. `VelumTemplateParameterSyncHelper.TryApplyParameterToDocument`: вызывает `NormalizeDimensionName` для нормализации имени перед записью.
+- **Доказательство:** `VelumTemplateDocumentFactory.cs:340` — `dim.SystemValue = meters` вместо `SetParameterValue`; `VelumTemplateDocumentFactory.cs:89/165` — `ActivateDoc3` ДО `ApplyParameters`; `VelumTemplateCatalogRules.cs:545` — `NormalizeDimensionName` (только `D@Feature`); `VelumTemplateParameterSyncHelper.cs:585` — `TryReadDimensionValue` фолбэк на `SystemValue`.
+- **Проверка:** `tools\Build-Velum.ps1 Debug` → EXIT 0; ручная: (1) открыть форму «Шаблоны» → выбрать карточку с изменёнными размерами → Создать → в созданной детали размеры соответствуют указанным; (2) лог содержит `применено параметров: N` (N > 0).
+- **Эвристики:** → E112, E113
+
+## Эвристики (случай 67)
+
+- **E112. `SetParameterValue` ненадёжен на несохранённом документе — пиши `SystemValue` напрямую.** `ModelDocExtension.SetParameterValue` возвращает «успех» на только что созданном из шаблона (несохранённом) документе, но не меняет размер. Надёжный путь: перебор размеров через `FirstFeature` → `GetFirstDisplayDimension` → `Dimension` и прямая запись `dim.SystemValue = метры` (всегда метры, конвертация через `MeterToUnitFactor`). При этом документ должен быть активирован (`ActivateDoc3`) перед записью. См. случай 67.
+- **E113. Полное имя размера для `SetParameterValue`/`GetParameterValue` = `D<номер>@<фича>` без расширений и имён документа.** Добавление `.Part`, `@Деталь1` или иных хвостов ломает совпадение. Нормализация: Split по '@', 2 сегмента, из 2-го отсечь хвост после первой '.'. См. случай 67.
