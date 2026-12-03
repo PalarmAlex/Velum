@@ -399,4 +399,44 @@ public sealed class VelumTemplateCatalogRulesTests
     Assert.Equal("Пластина-2", first);
     Assert.Equal("Пластина-3", second);
   }
+
+  /// <summary>
+  /// Случай 72: базовый идентификатор шаблона строится из имени файла, а не из имени записи;
+  /// двойное расширение шаблона (.prtdot) и папки отбрасываются.
+  /// </summary>
+  [Theory]
+  [InlineData("Вал.prtdot", "вал")]
+  [InlineData("C:\\Templates\\Каталоги\\Ось.asmdot", "ось")]
+  [InlineData("/templates/лист.drwdot", "лист")]
+  [InlineData("Шаблон вала.sldprt", "шаблон_вала")]
+  [InlineData("Мой Файл.PRTDOT", "мой_файл")]
+  public void ИдентификаторИзФайла_БерётИмяБезРасширений(string file, string expected)
+  {
+    Assert.Equal(expected, VelumTemplateCatalogRules.SuggestTemplateId(file));
+  }
+
+  /// <summary>
+  /// Случай 72: пустой путь или имя, состоящее только из расширения, — пустая подсказка id
+  /// (тогда вызывающий откатывается на имя записи).
+  /// </summary>
+  [Theory]
+  [InlineData("")]
+  [InlineData("   ")]
+  [InlineData(".prtdot")]
+  public void ИдентификаторИзФайла_ПустойВходДаётПустуюПодсказку(string file)
+  {
+    Assert.Equal(string.Empty, VelumTemplateCatalogRules.SuggestTemplateId(file));
+  }
+
+  /// <summary>
+  /// Случай 72: версия в имени файла не режется до цифр — срезаются только остаточные
+  /// расширения документов (.prt/.asm/.drw после первого среза).
+  /// </summary>
+  [Theory]
+  [InlineData("Вал_v1.2.prtdot", "вал_v1.2")]
+  [InlineData("Кронейн.2.prt", "кронейн.2")]
+  public void ИдентификаторИзФайла_НеРежетТочкиВерсий(string file, string expected)
+  {
+    Assert.Equal(expected, VelumTemplateCatalogRules.SuggestTemplateId(file));
+  }
 }

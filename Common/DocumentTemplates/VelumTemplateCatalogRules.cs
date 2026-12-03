@@ -346,6 +346,36 @@ namespace Velum.UI.DocumentTemplates
     }
 
     /// <summary>
+    /// Строит базовый идентификатор шаблона по имени файла шаблона (без папок, без расширения:
+    /// <c>Вал.prtdot</c> → <c>Вал</c>, нормализуется). Пустой результат — <c>string.Empty</c>
+    /// (идентификатор желателен из файла, а не из имени записи).
+    /// </summary>
+    internal static string SuggestTemplateId(string templateFile)
+    {
+      string value = (templateFile ?? string.Empty).Trim();
+      if (value.Length == 0)
+        return string.Empty;
+
+      string fileName;
+      try
+      {
+        fileName = Path.GetFileNameWithoutExtension(value);
+        // У шаблонов два расширения (Вал.prtdot → после первого среза остаётся «Вал.prt»).
+        string lower = fileName.ToLowerInvariant();
+        if (lower.EndsWith(".prt", StringComparison.Ordinal)
+            || lower.EndsWith(".asm", StringComparison.Ordinal)
+            || lower.EndsWith(".drw", StringComparison.Ordinal))
+          fileName = Path.GetFileNameWithoutExtension(fileName);
+      }
+      catch
+      {
+        return string.Empty;
+      }
+
+      return NormalizeTemplateId(fileName);
+    }
+
+    /// <summary>
     /// Делает путь к файлу шаблона относительным корня каталога шаблонов (в реестре хранятся
     /// только относительные пути). Путь вне каталога или некорректный возвращается без изменений.
     /// </summary>
@@ -415,8 +445,7 @@ namespace Velum.UI.DocumentTemplates
         return Path.GetFileNameWithoutExtension(value);
       }
       catch
-      {
-        return string.Empty;
+      {        return string.Empty;
       }
     }
 

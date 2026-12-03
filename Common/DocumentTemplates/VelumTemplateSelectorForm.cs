@@ -1070,17 +1070,18 @@ namespace Velum.UI.DocumentTemplates
       }
     }
 
-    /// <summary>Открывает файл шаблона оболочкой Windows (запись каталога не меняется).</summary>
     /// <summary>
-    /// Открывает файл шаблона. Если доступен экземпляр SolidWorks — открывает его
-    /// средствами SolidWorks (шаблон <c>*.dot</c> — через <c>NewDocument</c>, обычный
-    /// документ — через <c>OpenDoc6</c>), иначе откатывается на оболочку Windows.
+    /// Открывает файл шаблона. Если доступен экземпляр SolidWorks — открывает сам файл
+    /// через <c>OpenDoc6</c> (в том числе <c>*.prtdot/.asmdot/.drwdot</c> — они открываются
+    /// на редактирование как шаблоны), иначе откатывается на оболочку Windows.
     /// Запись каталога при этом не меняется.
     /// </summary>
     /// <remarks>
     /// Раньше файл открывался через <c>Process.Start</c> с <c>UseShellExecute</c>:
     /// для <c>*.prtdot</c> и т. п. ассоциация в реестре Windows часто отсутствует,
     /// и система показывала «Выберите приложение». SolidWorks открывает такие файлы сам.
+    /// templates-ветка через <c>NewDocument</c> убрана: она создавала НОВУЮ деталь из
+    /// шаблона вместо открытия самого шаблона на правку (случай 71).
     /// </remarks>
     private void OpenSelectedTemplate()
     {
@@ -1104,21 +1105,9 @@ namespace Velum.UI.DocumentTemplates
 
       try
       {
-        if (IsTemplateDocument(path))
-        {
-          // Шаблон (*.prtdot/*.asmdot/*.drwdot): NewDocument создаёт новый документ из него.
-          object docObj = _sw.NewDocument(path, (int)ResolveTemplateDocType(path), 0d, 0d);
-          if (docObj == null)
-          {
-            MessageBox.Show(this,
-                "SolidWorks не смог создать документ из шаблона:" + System.Environment.NewLine + path,
-                "Шаблоны документов", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            return;
-          }
-          return;
-        }
-
-        // Обычный документ SolidWorks: открыть сам файл.
+        // Открываем сам файл (в том числе *.prtdot/*.asmdot/*.drwdot): OpenDoc6 открывает
+        // шаблон на редактирование. NewDocument для шаблонов не используем — он создаёт
+        // НОВЫЙ документ из шаблона, а не открывает сам шаблон (случай 71).
         int openErrors = 0;
         int openWarnings = 0;
         ModelDoc2 model = _sw.OpenDoc6(
@@ -1161,13 +1150,6 @@ namespace Velum.UI.DocumentTemplates
             path + System.Environment.NewLine + System.Environment.NewLine + ex.Message,
             "Шаблоны документов", MessageBoxButtons.OK, MessageBoxIcon.Warning);
       }
-    }
-
-    /// <summary>true — файл является шаблоном SolidWorks (<c>*.prtdot/.asmdot/.drwdot</c>).</summary>
-    private static bool IsTemplateDocument(string path)
-    {
-      string ext = Path.GetExtension((path ?? string.Empty).Trim()).ToLowerInvariant();
-      return ext == ".prtdot" || ext == ".asmdot" || ext == ".drwdot";
     }
 
     /// <summary>Тип документа SolidWorks для API по файлу шаблона (по его расширению).</summary>

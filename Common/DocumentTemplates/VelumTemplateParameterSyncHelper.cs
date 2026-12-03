@@ -504,8 +504,11 @@ namespace Velum.UI.DocumentTemplates
                 // Игнорируем ошибки чтения отдельных размеров.
               }
 
-              // PIA: DisplayDimension.GetNext() возвращает object.
-              dispDim = dispDim.GetNext() as DisplayDimension;
+              // PIA: следующий размер ТОЙ ЖЕ фичи — Feature.GetNextDisplayDimension(current).
+              // DisplayDimension.GetNext() даёт следующее отображение того же размера (обычно
+              // null), из-за чего цикл умирал после первого размера (случай 70).
+              object current = dispDim;
+              dispDim = feature.GetNextDisplayDimension(current) as DisplayDimension;
             }
           }
           catch (AccessViolationException ex)

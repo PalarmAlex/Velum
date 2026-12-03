@@ -401,7 +401,8 @@ namespace Velum.UI.DocumentTemplates
     /// <summary>
     /// Добавляет запись шаблона в каталог (файл на диске не создаётся и не копируется —
     /// реестр хранит только ссылку). <paramref name="entry.TemplateId"/> должен быть пуст
-    /// или свободен; при пустом идентификаторе он строится из имени.
+    /// или свободен; при пустом идентификаторе он строится из имени файла шаблона
+    /// (<c>Вал.prtdot</c> → <c>вал</c>), при пустом файле — из имени записи.
     /// </summary>
     /// <param name="entry">Заполненная карточка шаблона.</param>
     /// <param name="persist">Сохранить файл каталога сразу.</param>
@@ -419,8 +420,12 @@ namespace Velum.UI.DocumentTemplates
         throw new InvalidOperationException("Каталог шаблонов не найден.");
 
       string requested = VelumTemplateCatalogRules.NormalizeTemplateId(entry.TemplateId);
+      // Авто-id — по имени файла шаблона (Вал.prtdot → вал), при пустом файле — по имени записи.
+      string baseId = VelumTemplateCatalogRules.SuggestTemplateId(entry.TemplateFile);
+      if (baseId.Length == 0)
+        baseId = name;
       string id = requested.Length == 0
-          ? VelumTemplateCatalogRules.BuildUniqueTemplateId(name, TemplateIds())
+          ? VelumTemplateCatalogRules.BuildUniqueTemplateId(baseId, TemplateIds())
           : requested;
 
       if (FindById(id) != null)

@@ -349,7 +349,7 @@ namespace Velum.UI.DocumentTemplates
               }
             }
 
-            try { dispDim = dispDim.GetNext() as DisplayDimension; }
+            try { dispDim = feature.GetNextDisplayDimension(dispDim) as DisplayDimension; }
             catch { dispDim = null; }
           }
 
