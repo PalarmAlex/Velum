@@ -562,5 +562,69 @@ namespace Velum.UI.DocumentTemplates
         return dimension;
       return dimension + "@" + feature;
     }
+
+    /// <summary>Максимальная длина читаемого имени виртуального компонента в дереве сборки.</summary>
+    internal const int MaxVirtualComponentNameLength = 64;
+
+    /// <summary>
+    /// Приводит имя шаблона к допустимому имени компонента в дереве сборки
+    /// (<c>IComponent2.Name2</c>): обрезает пробелы, заменяет недопустимые символы
+    /// на <c>_</c> и ограничивает длину (<see cref="MaxVirtualComponentNameLength"/>).
+    /// Пустой вход → пустая строка (вызывающий подставляет запасное имя).
+    /// </summary>
+    /// <param name="raw">Исходное имя (отображаемое имя или идентификатор шаблона).</param>
+    /// <returns>Санфицированное имя или пустая строка.</returns>
+    internal static string SanitizeVirtualComponentName(string raw)
+    {
+      string value = (raw ?? string.Empty).Trim();
+      if (value.Length == 0)
+        return string.Empty;
+
+      foreach (char invalid in Path.GetInvalidFileNameChars())
+        value = value.Replace(invalid, '_');
+
+      if (value.Length > MaxVirtualComponentNameLength)
+        value = value.Substring(0, MaxVirtualComponentNameLength).TrimEnd('_').TrimEnd();
+
+      return value;
+    }
+
+    /// <summary>
+    /// Строит уникальное имя компонента для дерева сборки: базовое имя, а если оно
+    /// занято — суффиксы <c>-2</c>, <c>-3</c> … (сравнение без учёта регистра).
+    /// SolidWorks при коллизии <c>Name2</c> может переименовать компонент сам
+    /// непредсказуемо, поэтому уникальность обеспечиваем до записи.
+    /// </summary>
+    /// <param name="baseName">Желаемое базовое имя (уже санфицированное).</param>
+    /// <param name="takenNames">Имена компонентов, уже присутствующих в сборке.</param>
+    /// <returns>Свободное имя.</returns>
+    internal static string BuildUniqueVirtualComponentName(string baseName, IEnumerable<string> takenNames)
+    {
+      string baseValue = (baseName ?? string.Empty).Trim();
+      if (baseValue.Length == 0)
+        baseValue = "Компонент";
+
+      var taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+      if (takenNames != null)
+      {
+        foreach (string name in takenNames)
+        {
+          if (!string.IsNullOrWhiteSpace(name))
+            taken.Add(name.Trim());
+        }
+      }
+
+      if (!taken.Contains(baseValue))
+        return baseValue;
+
+      for (int i = 2; i < 1000; i++)
+      {
+        string candidate = baseValue + "-" + i.ToString(CultureInfo.InvariantCulture);
+        if (!taken.Contains(candidate))
+          return candidate;
+      }
+
+      return baseValue + "-" + Guid.NewGuid().ToString("N").Substring(0, 8);
+    }
   }
 }

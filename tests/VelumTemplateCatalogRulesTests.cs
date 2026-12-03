@@ -332,9 +332,71 @@ public sealed class VelumTemplateCatalogRulesTests
   public void ИмяРазмера_ПослеНормализацииРезолвитсяЧерезSetParameterValue()
   {
     // Нормализация идемпотентна: повторный проход не меняет короткое имя фичи.
-    string normalized = VelumTemplateCatalogRules.NormalizeDimensionName("D1@Бобышка-Вытянуть1@Деталь1.Part");
-    Assert.Equal("D1@Бобышка-Вытянуть1", normalized);
+    string normalized = VelumTemplateCatalogRules.NormalizeDimensionName("D1@Обычка-Вытянут1@Деталь1.Part");
+    Assert.Equal("D1@Обычка-Вытянут1", normalized);
     Assert.Equal(normalized, VelumTemplateCatalogRules.NormalizeDimensionName(normalized));
     Assert.DoesNotContain(".", normalized);
+  }
+
+  /// <summary>
+  /// Случай 69: имя виртуального компонента строится из читаемого имени шаблона.
+  /// <c>SanitizeVirtualComponentName</c> обязан убирать пробелы, заменять недопустимые
+  /// символы и обрезать длинные имена — иначе <c>Component2.Name2</c> принимает мусор
+  /// или SolidWorks сам переименовывает компонент.
+  /// </summary>
+  [Theory]
+  [InlineData("Пластина", "Пластина")]
+  [InlineData("  Пластина толстая  ", "Пластина толстая")]
+  [InlineData("Пластина/Корпус", "Пластина_Корпус")]
+  [InlineData("Вал:Ø20", "Вал_Ø20")]
+  [InlineData("", "")]
+  [InlineData(null, "")]
+  [InlineData("   ", "")]
+  public void ИмяКомпонента_Санфицируется(string raw, string expected)
+  {
+    Assert.Equal(expected, VelumTemplateCatalogRules.SanitizeVirtualComponentName(raw));
+  }
+
+  /// <summary>Случай 69: слишком длинное имя обрезается до лимита дерева сборки.</summary>
+  [Fact]
+  public void ИмяКомпонента_ОбрезаетсяДоЛимита()
+  {
+    string longName = new string('А', 200);
+    string sanitized = VelumTemplateCatalogRules.SanitizeVirtualComponentName(longName);
+    Assert.Equal(VelumTemplateCatalogRules.MaxVirtualComponentNameLength, sanitized.Length);
+  }
+
+  /// <summary>
+  /// Случай 69: при коллизии имён в сборке компонент получает суффикс «-2», «-3» …
+  /// (регистронезависимое сравнение), свободное имя остаётся как есть.
+  /// </summary>
+  [Fact]
+  public void ИмяКомпонента_УникализируетсяПриКоллизии()
+  {
+    var taken = new List<string> { "Пластина", "Вал-2" };
+
+    Assert.Equal("Кольцо", VelumTemplateCatalogRules.BuildUniqueVirtualComponentName("Кольцо", taken));
+    Assert.Equal("Пластина-2", VelumTemplateCatalogRules.BuildUniqueVirtualComponentName("Пластина", taken));
+    // Коллизия без учёта регистра.
+    Assert.Equal("пластина-2", VelumTemplateCatalogRules.BuildUniqueVirtualComponentName("пластина", taken));
+    // «Вал-2» занят → следующий свободный кандидату «Вал-2-2» (базовое имя не «Вал»).
+    Assert.Equal("Вал-2-2", VelumTemplateCatalogRules.BuildUniqueVirtualComponentName("Вал-2", taken));
+    // Пустое базовое имя → запасное.
+    Assert.Equal("Компонент", VelumTemplateCatalogRules.BuildUniqueVirtualComponentName("", null));
+  }
+
+  /// <summary>
+  /// Случай 69: повторное уникализирование того же базового имени против уже занятого
+  /// результата даёт следующую итерацию суффикса (деталь не получает дубль в дереве).
+  /// </summary>
+  [Fact]
+  public void ИмяКомпонента_ПовторнаяВставкаДаётСледующийСуффикс()
+  {
+    var taken = new List<string> { "Пластина" };
+    string first = VelumTemplateCatalogRules.BuildUniqueVirtualComponentName("Пластина", taken);
+    taken.Add(first);
+    string second = VelumTemplateCatalogRules.BuildUniqueVirtualComponentName("Пластина", taken);
+    Assert.Equal("Пластина-2", first);
+    Assert.Equal("Пластина-3", second);
   }
 }

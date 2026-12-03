@@ -227,6 +227,12 @@ namespace Velum.UI.DocumentTemplates
         if (!madeVirtual)
           Logger.Warning("Velum template: компонент добавлен, но не преобразован в виртуальный");
 
+        // 5. SolidWorks при MakeVirtual2 сам переименовывает компонент в
+        //    «Копия <имя временного файла>», а во временном имени сидит Guid
+        //    (см. BuildTempPartPath) — дерево сборки засоряется. Возвращаем
+        //    читаемое имя шаблона через IComponent2.Name2 (случай 69).
+        RenameVirtualComponent(asmDoc, component, entry);
+
         Logger.Info("Velum template: деталь " + entry?.TemplateIdTrimmed + " вставлена в сборку " + assemblyTitle);
         return true;
       }
@@ -411,6 +417,55 @@ namespace Velum.UI.DocumentTemplates
 
       string dir = Path.Combine(Path.GetTempPath(), "VelumTemplates");
       return Path.Combine(dir, name + "_" + Guid.NewGuid().ToString("N") + ".sldprt");
+    }
+
+    /// <summary>
+    /// Переименовывает виртуальный компонент в читаемое имя шаблона.
+    /// SolidWorks при <c>MakeVirtual2</c> ставит имя «Копия
+    /// &lt;имя временного файла&gt;», а во временном имени сидит Guid
+    /// (см. <see cref="BuildTempPartPath">BuildTempPartPath</see>) — дерево
+    /// сборки засоряется. Имя берётся из отображаемого имени записи каталога,
+    /// при коллизии получает суффикс «-2», «-3» … Ошибка переименования
+    /// не отменяет вставку.
+    /// </summary>
+    private static void RenameVirtualComponent(
+        IAssemblyDoc asmDoc, Component2 component, VelumDocumentTemplateEntry entry)
+    {
+      try
+      {
+        string baseName = VelumTemplateCatalogRules.SanitizeVirtualComponentName(entry?.DisplayNameTrimmed);
+        if (baseName.Length == 0)
+          baseName = VelumTemplateCatalogRules.SanitizeVirtualComponentName(entry?.TemplateIdTrimmed);
+        if (baseName.Length == 0)
+          baseName = "Компонент";
+
+        var taken = new List<string>();
+        try
+        {
+          object[] components = asmDoc.GetComponents(false) as object[];
+          if (components != null)
+          {
+            foreach (object obj in components)
+            {
+              var comp = obj as Component2;
+              if (comp == null) continue;
+              try { if (!ReferenceEquals(comp, component)) taken.Add(comp.Name2); }
+              catch { }
+            }
+          }
+        }
+        catch (Exception ex)
+        {
+          Logger.Warning("Velum template: GetComponents для уникального имени — " + ex.Message);
+        }
+
+        string desired = VelumTemplateCatalogRules.BuildUniqueVirtualComponentName(baseName, taken);
+        component.Name2 = desired;
+      }
+      catch (Exception ex)
+      {
+        Logger.Warning("Velum template: не удалось переименовать виртуальный компонент — " + ex.Message);
+      }
     }
 
     /// <summary>
