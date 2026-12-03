@@ -539,9 +539,16 @@ namespace Velum.UI.DocumentTemplates
     }
 
     /// <summary>
-    /// Читает полное имя размера (<c>Dimension.FullName</c>, типа <c>D1@Эскиз1</c>);
+    /// Читает полное имя размера (<c>Dimension.FullName</c>, типа <c>D1@Эскиз1</c>) и
+    /// нормализует его (<see cref="VelumTemplateCatalogRules.NormalizeDimensionName"/>);
     /// при недоступности — короткое <c>Dimension.Name</c>.
     /// </summary>
+    /// <remarks>
+    /// У документа, созданного из шаблона, SolidWorks может вернуть <c>FullName</c> с хвостом
+    /// имени тела/документа: <c>D1@Бобышка-Вытянуть1@Деталь1.Part</c>. Без нормализации такое
+    /// имя попадало в таблицу карточки и в JSON каталога, а через
+    /// <c>GetParameterValue</c>/<c>SetParameterValue</c> не резолвилось (см. случай 68).
+    /// </remarks>
     [HandleProcessCorruptedStateExceptions]
     [SecurityCritical]
     private static string ReadDimensionFullName(Dimension dim)
@@ -550,7 +557,7 @@ namespace Velum.UI.DocumentTemplates
       {
         string full = dim.FullName;
         if (!string.IsNullOrWhiteSpace(full))
-          return full.Trim();
+          return VelumTemplateCatalogRules.NormalizeDimensionName(full.Trim());
       }
       catch (AccessViolationException ex)
       {

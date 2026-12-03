@@ -588,8 +588,11 @@ namespace Velum.UI.DocumentTemplates
         {
           if (p == null || string.IsNullOrWhiteSpace(p.name))
             continue;
+          // Ранние версии сервиса сохраняли имя размера с хвостом тела/документа
+          // («D1@Эскиз1@Деталь1.Part»); при загрузке нормализуем, чтобы карточка
+          // показывала «D1@Эскиз1» (см. случай 68). Имена без «@» не меняются.
           entry.Parameters.Add(new VelumTemplateParameter(
-              p.name.Trim(),
+              VelumTemplateCatalogRules.NormalizeDimensionName(p.name.Trim()),
               (p.description ?? string.Empty).Trim(),
               VelumTemplateCatalogRules.NormalizeParameterType(p.type),
               p.defaultValue ?? string.Empty));

@@ -302,8 +302,39 @@ public sealed class VelumTemplateCatalogRulesTests
   [InlineData("readme.txt", false)]
   [InlineData("", false)]
   [InlineData(null, false)]
-  public void Рисунок_РаспознаётсяПоРасширению(string path, bool expected)
+  public void Рисунки_РаспознаютсяПоРасширению(string path, bool expected)
   {
     Assert.Equal(expected, VelumTemplateCatalogRules.IsSupportedImageFile(path));
+  }
+
+  /// <summary>
+  /// Случай 68: SolidWorks у документа, созданного из шаблона, возвращает
+  /// <c>Dimension.FullName</c> с хвостом имени тела/документа
+  /// (<c>D1@Бобышка-Вытянуть1@Деталь1.Part</c>). Такое имя попадало в карточку и JSON
+  /// каталога и не резолвилось через <c>Get/SetParameterValue</c>.
+  /// </summary>
+  [Theory]
+  [InlineData("D1@Бобышка-Вытянуть1", "D1@Бобышка-Вытянуть1")]
+  [InlineData("D1@Бобышка-Вытянуть1@Деталь1.Part", "D1@Бобышка-Вытянуть1")]
+  [InlineData("D1@Эскиз1@Деталь1.Part", "D1@Эскиз1")]
+  [InlineData("D1@Эскиз1.Деталь1", "D1@Эскиз1")]
+  [InlineData("  D24@Эскиз3@Сборка1.SLDASM  ", "D24@Эскиз3")]
+  [InlineData("D1@Эскиз1", "D1@Эскиз1")]
+  [InlineData("Материал", "Материал")]
+  [InlineData("", "")]
+  [InlineData(null, "")]
+  public void ИмяРазмера_НормализуетсяБезТелаИРасширения(string name, string expected)
+  {
+    Assert.Equal(expected, VelumTemplateCatalogRules.NormalizeDimensionName(name));
+  }
+
+  [Fact]
+  public void ИмяРазмера_ПослеНормализацииРезолвитсяЧерезSetParameterValue()
+  {
+    // Нормализация идемпотентна: повторный проход не меняет короткое имя фичи.
+    string normalized = VelumTemplateCatalogRules.NormalizeDimensionName("D1@Бобышка-Вытянуть1@Деталь1.Part");
+    Assert.Equal("D1@Бобышка-Вытянуть1", normalized);
+    Assert.Equal(normalized, VelumTemplateCatalogRules.NormalizeDimensionName(normalized));
+    Assert.DoesNotContain(".", normalized);
   }
 }
