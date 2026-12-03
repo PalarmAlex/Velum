@@ -36,7 +36,6 @@ namespace Velum.UI.DocumentTemplates
     private Image _currentPreviewImage;
     private ContextMenuStrip _treeMenu;
     private ContextMenuStrip _listMenu;
-    private ContextMenuStrip _gridMenu;
     private bool _suppressTreeEvents;
     private SldWorks _sw;
     private string _activeFilterName = string.Empty;
@@ -251,11 +250,11 @@ namespace Velum.UI.DocumentTemplates
       _btnBrowseCardFile.Enabled = _isAdmin;
       _btnBrowseCardFolder.Enabled = _isAdmin;
       _btnBrowseCardImage.Enabled = _isAdmin;
-      // Таблица параметров: все колонки редактируемы для админа,
-      // кроме «Имя параметра» (всегда readonly).
+      // Таблица параметров: редактируются только «Описание» и «Значение».
+      // «Имя параметра» и «Тип» — только чтение (значения читаются из файла шаблона).
       _paramsGrid.ReadOnly = !_isAdmin;
       if (_paramsGrid.Columns.Contains("colParamType"))
-        _paramsGrid.Columns["colParamType"].ReadOnly = !_isAdmin;
+        _paramsGrid.Columns["colParamType"].ReadOnly = true;
       if (_paramsGrid.Columns.Contains("colParamValue"))
         _paramsGrid.Columns["colParamValue"].ReadOnly = !_isAdmin;
       if (_paramsGrid.Columns.Contains("colParamDescription"))
@@ -990,6 +989,8 @@ namespace Velum.UI.DocumentTemplates
       _cardFolderBox.Text = _store.GetFolderPath(_editorFolderId);
       if (_cardFolderBox.Text.Length == 0)
         _cardFolderBox.Text = "(верхний уровень)";
+      // Новая карточка: «Сохранить» доступен сразу (валидация полей — при сохранении).
+      _btnSave.Enabled = _isAdmin;
       _cardNameBox.Focus();
     }
 
@@ -1203,6 +1204,8 @@ namespace Velum.UI.DocumentTemplates
         row.Selected = true;
         row.Focused = true;
         row.EnsureVisible();
+        // Переводим фокус на список — сразу можно создать документ по выделенному шаблону.
+        _listView.Focus();
         return;
       }
     }
@@ -1517,6 +1520,10 @@ namespace Velum.UI.DocumentTemplates
       _cardTypeBox.SelectedIndex = typeIndex >= 0 ? typeIndex : 0;
 
       _cardFileBox.Text = entry.TemplateFile ?? string.Empty;
+      // Привязываем редактор к каталогу выбранной карточки, иначе сохранение
+      // использует stale _editorFolderId (часто 0 — корень), и запись «пропадает»
+      // из дерева (дерево показывает только каталоги с id > 0).
+      _editorFolderId = entry.FolderId;
       _cardFolderBox.Text = _store.GetFolderPath(entry.FolderId);
       if (_cardFolderBox.Text.Length == 0)
         _cardFolderBox.Text = "(верхний уровень)";
@@ -1531,7 +1538,7 @@ namespace Velum.UI.DocumentTemplates
       _cardIdBox.Text = string.Empty;
       _cardNameBox.Text = string.Empty;
       _cardDescriptionBox.Text = string.Empty;
-      _cardTypeBox.SelectedIndex = 0;
+      _cardTypeBox.SelectedIndex = -1;
       _cardFileBox.Text = string.Empty;
       _cardFolderBox.Text = string.Empty;
       _cardImageBox.Text = string.Empty;
@@ -1562,6 +1569,8 @@ namespace Velum.UI.DocumentTemplates
     private bool TryCollectParameterValues(out string error)
     {
       error = null;
+      // Фиксируем незавершённое редактирование ячейки, иначе «Создать» прочитает старое значение.
+      _paramsGrid.EndEdit();
       ParameterValues.Clear();
       foreach (DataGridViewRow row in _paramsGrid.Rows)
       {
@@ -1589,44 +1598,14 @@ namespace Velum.UI.DocumentTemplates
 
     // ── Редактор карточки ──────────────────────────────────────────────────
 
-    /// <summary>Инициализирует блок редактора: контекстное меню таблицы, обработчик ошибок.</summary>
+    /// <summary>Инициализирует блок редактора: таблица параметров доступна только на чтение значений и описания.</summary>
     private void SetupEditor()
     {
       _paramsGrid.DataError += (s, e) => { e.ThrowException = false; };
 
-      // Контекстное меню таблицы параметров: удалить строку (значения редактируются в ячейках).
-      Image deleteIcon = TryLoadMenuBitmap("Delete.png");
-      _gridMenu = new ContextMenuStrip();
-      _gridMenu.Items.Add(new ToolStripMenuItem("Удалить параметр", deleteIcon, (s, e) => DeleteGridRows()));
-      _paramsGrid.ContextMenuStrip = _gridMenu;
-
       // Кнопки редактора по умолчанию неактивны (нет выбранной карточки).
       _btnSave.Enabled = false;
       _btnDelete.Enabled = false;
-    }
-
-    /// <summary>Удаляет выделенные строки таблицы параметров.</summary>
-    private void DeleteGridRows()
-    {
-      if (!_isAdmin)
-        return;
-      int count = _paramsGrid.SelectedRows.Count;
-      if (count == 0)
-        return;
-      DialogResult confirm = MessageBox.Show(
-          this,
-          "Удалить " + count + " параметр(ов)?",
-          "Шаблоны документов",
-          MessageBoxButtons.YesNo,
-          MessageBoxIcon.Question,
-          MessageBoxDefaultButton.Button2);
-      if (confirm != DialogResult.Yes)
-        return;
-      var rows = new List<DataGridViewRow>();
-      foreach (DataGridViewRow row in _paramsGrid.SelectedRows)
-        rows.Add(row);
-      foreach (DataGridViewRow row in rows)
-        _paramsGrid.Rows.Remove(row);
     }
 
     /// <summary>Кнопка / контекстное меню «Добавить»: создаёт новую карточку в редакторе.</summary>
@@ -1641,6 +1620,9 @@ namespace Velum.UI.DocumentTemplates
       if (!_isAdmin)
         return;
 
+      // Фиксируем незавершённое редактирование ячейки таблицы параметров до чтения значений.
+      _paramsGrid.EndEdit();
+
       // Валидация обязательных полей.
       string name = (_cardNameBox.Text ?? string.Empty).Trim();
       if (name.Length == 0)
@@ -1648,6 +1630,24 @@ namespace Velum.UI.DocumentTemplates
         MessageBox.Show(this, "Укажите имя шаблона — оно показывается в списке.",
             "Шаблоны документов", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         _cardNameBox.Focus();
+        return;
+      }
+
+      // Тип обязателен: шаблон бывает только деталь / сборка / чертёж.
+      if (_cardTypeBox.SelectedIndex < 0)
+      {
+        MessageBox.Show(this, "Выберите тип документа шаблона (Деталь, Сборка или Чертёж).",
+            "Шаблоны документов", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        _cardTypeBox.Focus();
+        return;
+      }
+
+      // Каталог обязателен: запись без каталога (id 0) не отображается в дереве.
+      if (_editorFolderId <= 0)
+      {
+        MessageBox.Show(this, "Выберите каталог шаблонов (кнопка «Обзор…» рядом с полем «Каталог»).",
+            "Шаблоны документов", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        _btnBrowseCardFolder.Focus();
         return;
       }
 
@@ -1811,7 +1811,7 @@ namespace Velum.UI.DocumentTemplates
         _cardFileBox.Text = VelumTemplateCatalogRules.MakeTemplateFileRelative(root, dialog.FileName);
 
         // Подсказка: если тип и имя ещё не заполнены — подсказываем по выбранному файлу.
-        if (_cardTypeBox.SelectedIndex == 0)
+        if (_cardTypeBox.SelectedIndex < 0)
           _cardTypeBox.SelectedIndex = TypeToIndex(VelumTemplateCatalogRules.DetectDocumentTypeByExtension(dialog.FileName));
         if ((_cardNameBox.Text ?? string.Empty).Trim().Length == 0)
           _cardNameBox.Text = VelumTemplateCatalogRules.SuggestDisplayName(dialog.FileName);
@@ -1968,12 +1968,10 @@ namespace Velum.UI.DocumentTemplates
     {
       switch (type)
       {
-        case VelumTemplateDocumentType.Part:
-          return 1;
         case VelumTemplateDocumentType.Assembly:
-          return 2;
+          return 1;
         case VelumTemplateDocumentType.Drawing:
-          return 3;
+          return 2;
         default:
           return 0;
       }
@@ -1985,13 +1983,11 @@ namespace Velum.UI.DocumentTemplates
       switch (index)
       {
         case 1:
-          return VelumTemplateDocumentType.Part;
-        case 2:
           return VelumTemplateDocumentType.Assembly;
-        case 3:
+        case 2:
           return VelumTemplateDocumentType.Drawing;
         default:
-          return VelumTemplateDocumentType.Unknown;
+          return VelumTemplateDocumentType.Part;
       }
     }
 

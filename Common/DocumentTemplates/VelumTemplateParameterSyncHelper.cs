@@ -585,11 +585,18 @@ namespace Velum.UI.DocumentTemplates
     private static double? TryReadDimensionValue(ModelDoc2 doc, Dimension dim, string dimName, int lengthUnit)
     {
       // Основной путь: значение сразу в единицах документа (мм, если настройка — мм).
+      // SolidWorks возвращает -1 как маркер ошибки (например, когда полное имя размера
+      // не резолвится через GetParameterValue) — в этом случае не принимаем -1 за значение,
+      // а проваливаемся к фолбэку через Dimension.SystemValue.
       try
       {
         ModelDocExtension ext = doc.Extension;
         if (ext != null)
-          return ext.GetParameterValue(dimName, lengthUnit);
+        {
+          double value = ext.GetParameterValue(dimName, lengthUnit);
+          if (value > -0.5)
+            return value;
+        }
       }
       catch (AccessViolationException ex)
       {
@@ -690,6 +697,10 @@ namespace Velum.UI.DocumentTemplates
         error = "Документ недоступен.";
         return false;
       }
+
+      // Имя размера могло быть сохранено прежним сервисом с расширением документа
+      // (…@Деталь1.Part); через SetParameterValue оно не резолвится — отрезаем расширение.
+      name = VelumTemplateCatalogRules.NormalizeDimensionName(name);
 
       // Применяются только числовые параметры — размеры эскизов (D1@Эскиз1).
       // Текстовые параметры не записываются (требование: не писать Custom Properties).

@@ -66,8 +66,9 @@ namespace Velum.UI.DocumentTemplates
         return false;
       }
 
-      ApplyParameters(newDoc, entry, paramValues);
-
+      // ВАЖНО: активируем документ ДО применения параметров. SetParameterValue на
+      // только что созданном из шаблона неактивном документе молча не применяется
+      // (SolidWorks игнорирует запись размера, пока документ не стал активным).
       string docName = string.Empty;
       try { docName = newDoc.GetTitle() ?? string.Empty; }
       catch { }
@@ -85,7 +86,10 @@ namespace Velum.UI.DocumentTemplates
         }
       }
 
-      Logger.Info("Velum template: документ создан из шаблона " + entry?.TemplateIdTrimmed + " (" + docName + ")");
+      int applied = ApplyParameters(newDoc, entry, paramValues);
+
+      Logger.Info("Velum template: документ создан из шаблона " + entry?.TemplateIdTrimmed + " ("
+          + docName + "), применено параметров: " + applied);
       return true;
     }
 
@@ -138,6 +142,24 @@ namespace Velum.UI.DocumentTemplates
         {
           error = "SolidWorks не смог создать деталь из шаблона:" + System.Environment.NewLine + templatePath;
           return false;
+        }
+
+        // Активируем деталь перед применением параметров.
+        string partTitle = string.Empty;
+        try { partTitle = partDoc.GetTitle() ?? string.Empty; }
+        catch { }
+
+        if (partTitle.Length > 0)
+        {
+          int partActivateErrors = 0;
+          try
+          {
+            sw.ActivateDoc3(partTitle, true, (int)swRebuildOnActivation_e.swDontRebuildActiveDoc, ref partActivateErrors);
+          }
+          catch (Exception ex)
+          {
+            Logger.Warning("Velum template: ActivateDoc3 failed for part " + partTitle + " — " + ex.Message);
+          }
         }
 
         ApplyParameters(partDoc, entry, paramValues);
@@ -225,6 +247,7 @@ namespace Velum.UI.DocumentTemplates
     /// (<c>ModelDocExtension.SetParameterValue</c> в единицах длины документа)
     /// и перестраивает модель. Пользовательские свойства не записываются.
     /// </summary>
+    /// <returns>Количество успешно применённых параметров.</returns>
     /// <param name="doc">Документ SolidWorks.</param>
     /// <param name="entry">Запись каталога (источник объявленных типов параметров).</param>
     /// <param name="paramValues">Значения параметров (полное имя размера → значение).</param>
@@ -238,28 +261,32 @@ namespace Velum.UI.DocumentTemplates
     /// </remarks>
     [HandleProcessCorruptedStateExceptions]
     [SecurityCritical]
-    internal static void ApplyParameters(
+    internal static int ApplyParameters(
         ModelDoc2 doc,
         VelumDocumentTemplateEntry entry,
         IDictionary<string, string> paramValues)
     {
-      if (doc?.Extension == null || paramValues == null || paramValues.Count == 0)
-        return;
+      if (doc == null || paramValues == null || paramValues.Count == 0)
+        return 0;
 
-      // Единицы длины документа (swLengthUnit_e): базовый SystemValue — метры,
-      // а в карточке значение хранится в единицах отображения (по умолчанию мм).
+      // Единицы длины документа — чтобы перевести значение карточки (мм/ед.) в SystemValue (метры).
       int lengthUnit = VelumTemplateParameterSyncHelper.ReadLengthUnit(doc);
-      ModelDocExtension ext = doc.Extension;
-      int applied = 0;
+      double unitFactor = VelumTemplateUnitsRules.MeterToUnitFactor(lengthUnit);
+      if (unitFactor <= 0d)
+        unitFactor = 1000.0;
 
+      // Собираем целевые значения: нормализованное полное имя размера → метры.
+      var targets = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
       foreach (KeyValuePair<string, string> kv in paramValues)
       {
         if (string.IsNullOrWhiteSpace(kv.Key))
           continue;
 
-        string name = kv.Key.Trim();
-        string val = (kv.Value ?? string.Empty).Trim();
+        string name = VelumTemplateCatalogRules.NormalizeDimensionName(kv.Key.Trim());
+        if (name.Length == 0)
+          continue;
 
+        string val = (kv.Value ?? string.Empty).Trim();
         double parsed;
         if (!double.TryParse(val,
             System.Globalization.NumberStyles.Float,
@@ -274,31 +301,66 @@ namespace Velum.UI.DocumentTemplates
           continue;
         }
 
-        try
+        targets[name] = parsed / unitFactor;
+      }
+
+      if (targets.Count == 0)
+        return 0;
+
+      int applied = 0;
+      try
+      {
+        Feature feature = doc.FirstFeature() as Feature;
+        while (feature != null)
         {
-          // SetParameterValue(name, value, units) — обновляет размер эскиза.
-          int setResult = ext.SetParameterValue(name, parsed, lengthUnit);
-          if (setResult == 0)
-            applied++;
-          else
-            Logger.Warning("Velum template: SetParameterValue вернул " + setResult + " для " + name);
+          DisplayDimension dispDim = null;
+          try { dispDim = feature.GetFirstDisplayDimension() as DisplayDimension; }
+          catch { }
+
+          while (dispDim != null)
+          {
+            Dimension dim = null;
+            try { dim = dispDim.GetDimension() as Dimension; }
+            catch { }
+
+            if (dim != null)
+            {
+              string fullName = ReadDimensionFullNameSafe(dim);
+              double meters;
+              if (fullName.Length > 0 && targets.TryGetValue(fullName, out meters))
+              {
+                try
+                {
+                  // Прямая запись значения размера в метрах (SystemValue) работает и на
+                  // несохранённом документе, созданном из шаблона, в отличие от SetParameterValue.
+                  dim.SystemValue = meters;
+                  applied++;
+                }
+                catch (Exception ex)
+                {
+                  Logger.Warning("Velum template: AV/SEH/COM при задании SystemValue " + fullName + " — " + ex.Message);
+                }
+              }
+            }
+
+            try { dispDim = dispDim.GetNext() as DisplayDimension; }
+            catch { dispDim = null; }
+          }
+
+          try { feature = feature.GetNextFeature() as Feature; }
+          catch { break; }
         }
-        catch (AccessViolationException ex)
-        {
-          Logger.Warning("Velum template: AV при задании размера " + name + " — " + ex.Message);
-        }
-        catch (SEHException ex)
-        {
-          Logger.Warning("Velum template: SEH при задании размера " + name + " — " + ex.Message);
-        }
-        catch (Exception ex)
-        {
-          Logger.Warning("Velum template: исключение при задании размера " + name + " — " + ex.Message);
-        }
+      }
+      catch (Exception ex)
+      {
+        Logger.Warning("Velum template: ошибка перебора размеров при применении параметров — " + ex.Message);
       }
 
       if (applied == 0)
-        return;
+      {
+        Logger.Warning("Velum template: 0 параметров применено — деталь создана с дефолтными размерами.");
+        return 0;
+      }
 
       try
       {
@@ -306,6 +368,35 @@ namespace Velum.UI.DocumentTemplates
       }
       catch
       {
+      }
+
+      return applied;
+    }
+
+    /// <summary>Безопасно читает полное имя размера (<c>D1@Эскиз1</c>) у живого документа.</summary>
+    [HandleProcessCorruptedStateExceptions]
+    [SecurityCritical]
+    private static string ReadDimensionFullNameSafe(Dimension dim)
+    {
+      try
+      {
+        string full = dim.FullName;
+        if (!string.IsNullOrWhiteSpace(full))
+          return VelumTemplateCatalogRules.NormalizeDimensionName(full.Trim());
+      }
+      catch (Exception ex)
+      {
+        Logger.Warning("Velum template: AV/SEH при чтении FullName размера — " + ex.Message);
+      }
+
+      try
+      {
+        string n = dim.Name ?? string.Empty;
+        return n.Trim();
+      }
+      catch
+      {
+        return string.Empty;
       }
     }
 

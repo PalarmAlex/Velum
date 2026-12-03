@@ -64,7 +64,7 @@ namespace Velum.UI.DocumentTemplates
             this._paramsGrid = new System.Windows.Forms.DataGridView();
             this.colParamName = new System.Windows.Forms.DataGridViewTextBoxColumn();
             this.colParamDescription = new System.Windows.Forms.DataGridViewTextBoxColumn();
-            this.colParamType = new System.Windows.Forms.DataGridViewComboBoxColumn();
+            this.colParamType = new System.Windows.Forms.DataGridViewTextBoxColumn();
             this.colParamValue = new System.Windows.Forms.DataGridViewTextBoxColumn();
             this._imagePanel = new System.Windows.Forms.TableLayoutPanel();
             this._imageRow = new System.Windows.Forms.TableLayoutPanel();
@@ -585,7 +585,6 @@ namespace Velum.UI.DocumentTemplates
             this._cardTypeBox.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
             this._cardTypeBox.FormattingEnabled = true;
             this._cardTypeBox.Items.AddRange(new object[] {
-            "(любой тип)",
             "Деталь",
             "Сборка",
             "Чертёж"});
@@ -691,14 +690,11 @@ namespace Velum.UI.DocumentTemplates
             // colParamType
             // 
             this.colParamType.HeaderText = "Тип";
-            this.colParamType.Items.AddRange(new object[] {
-            "Текст",
-            "Число"});
             this.colParamType.Name = "colParamType";
             this.colParamType.ReadOnly = true;
             this.colParamType.Resizable = System.Windows.Forms.DataGridViewTriState.True;
             this.colParamType.SortMode = System.Windows.Forms.DataGridViewColumnSortMode.Automatic;
-            this.colParamType.ToolTipText = "Тип значения параметра";
+            this.colParamType.ToolTipText = "Тип значения параметра (только чтение)";
             this.colParamType.Width = 70;
             // 
             // colParamValue
@@ -981,7 +977,7 @@ namespace Velum.UI.DocumentTemplates
     private System.Windows.Forms.Button _btnOk;
     private System.Windows.Forms.DataGridViewTextBoxColumn colParamName;
     private System.Windows.Forms.DataGridViewTextBoxColumn colParamDescription;
-    private System.Windows.Forms.DataGridViewComboBoxColumn colParamType;
+    private System.Windows.Forms.DataGridViewTextBoxColumn colParamType;
     private System.Windows.Forms.DataGridViewTextBoxColumn colParamValue;
     }
 }

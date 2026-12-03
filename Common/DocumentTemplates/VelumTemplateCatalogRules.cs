@@ -531,5 +531,36 @@ namespace Velum.UI.DocumentTemplates
       return !string.IsNullOrEmpty(haystack)
           && haystack.IndexOf(needle, StringComparison.CurrentCultureIgnoreCase) >= 0;
     }
+
+    /// <summary>
+    /// Нормализует полное имя геометрического размера для <c>Get/SetParameterValue</c>.
+    /// SolidWorks ожидает имя строго вида <c>D&lt;номер&gt;@&lt;фича&gt;</c> (например
+    /// <c>D1@Эскиз1</c>). Прежний сервис шаблонов (и чтение из сборок) могло сохранить имя
+    /// с приписанным телом/документом: <c>D1@Эскиз1@Деталь1.Part</c> или
+    /// <c>D1@Эскиз1.Деталь1</c>. Такое имя через <c>SetParameterValue</c> не резолвится,
+    /// и деталь создавалась с дефолтными размерами. Отсекаем всё после имени фичи:
+    /// оставляем первые два сегмента по <c>@</c>, из второго убираем хвост после первой
+    /// <c>.</c> (имя тела/расширение). Имена без <c>@</c> (например свойства) — как есть.
+    /// </summary>
+    internal static string NormalizeDimensionName(string name)
+    {
+      string value = (name ?? string.Empty).Trim();
+      if (value.Length == 0 || value.IndexOf('@') < 0)
+        return value;
+
+      string[] parts = value.Split('@');
+      string dimension = parts[0].Trim();
+      string feature = parts.Length > 1 ? parts[1].Trim() : string.Empty;
+
+      int dot = feature.IndexOf('.');
+      if (dot >= 0)
+        feature = feature.Substring(0, dot).Trim();
+
+      if (dimension.Length == 0)
+        return value;
+      if (feature.Length == 0)
+        return dimension;
+      return dimension + "@" + feature;
+    }
   }
 }
