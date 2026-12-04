@@ -34,6 +34,8 @@ namespace Velum.UI.DocumentTemplates
     private int _folderSearchIndex = -1;
     private TreeNode _searchHighlightNode;
     private Image _currentPreviewImage;
+    /// <summary>Полный путь показанного рисунка предпросмотра (для открытия по ДБ-клику).</summary>
+    private string _currentPreviewPath = string.Empty;
     private ContextMenuStrip _treeMenu;
     private ContextMenuStrip _listMenu;
     private bool _suppressTreeEvents;
@@ -233,6 +235,7 @@ namespace Velum.UI.DocumentTemplates
 
       // Скрыть кнопки редактора карточки.
       _btnAdd.Visible = false;
+      _btnRefresh.Visible = false;
       _btnSave.Visible = false;
       _btnDelete.Visible = false;
       _btnBrowseCardFile.Visible = false;
@@ -251,10 +254,9 @@ namespace Velum.UI.DocumentTemplates
       _btnBrowseCardFolder.Enabled = _isAdmin;
       _btnBrowseCardImage.Enabled = _isAdmin;
       // Таблица параметров: редактируются только «Описание» и «Значение».
-      // «Имя параметра» и «Тип» — только чтение (значения читаются из файла шаблона).
+      // «Имя параметра» — только чтение (значения читаются из файла шаблона).
+      // Столбца «Тип» нет: в шаблоне хранятся только геометрические параметры, они числовые.
       _paramsGrid.ReadOnly = !_isAdmin;
-      if (_paramsGrid.Columns.Contains("colParamType"))
-        _paramsGrid.Columns["colParamType"].ReadOnly = true;
       if (_paramsGrid.Columns.Contains("colParamValue"))
         _paramsGrid.Columns["colParamValue"].ReadOnly = !_isAdmin;
       if (_paramsGrid.Columns.Contains("colParamDescription"))
@@ -991,6 +993,8 @@ namespace Velum.UI.DocumentTemplates
         _cardFolderBox.Text = "(верхний уровень)";
       // Новая карточка: «Сохранить» доступен сразу (валидация полей — при сохранении).
       _btnSave.Enabled = _isAdmin;
+      // «Обновить» недоступно: ещё нет сохранённой карточки и файла-источника для сверки.
+      _btnRefresh.Enabled = false;
       _cardNameBox.Focus();
     }
 
@@ -1408,6 +1412,8 @@ namespace Velum.UI.DocumentTemplates
       // Кнопки «Удалить»/«Сохранить» активны, когда есть выбранная карточка (админу).
       _btnDelete.Enabled = _isAdmin && entry != null;
       _btnSave.Enabled = _isAdmin && entry != null;
+      // «Обновить» — сверка параметров карточки с файлом-источником; нужна выбранная карточка.
+      _btnRefresh.Enabled = _isAdmin && entry != null;
     }
 
     /// <summary>
@@ -1419,6 +1425,7 @@ namespace Velum.UI.DocumentTemplates
     private void ShowPreviewImage(VelumDocumentTemplateEntry entry)
     {
       DisposePreviewImage();
+      _currentPreviewPath = string.Empty;
 
       if (entry == null)
       {
@@ -1463,6 +1470,34 @@ namespace Velum.UI.DocumentTemplates
       _previewPicture.SizeMode = _currentPreviewImage == null
           ? PictureBoxSizeMode.CenterImage
           : PictureBoxSizeMode.Zoom;
+
+      // Запоминаем путь показанного рисунка: по ДБ-клику он откроется в системном просмотрщике.
+      if (_currentPreviewImage != null)
+        _currentPreviewPath = full;
+    }
+
+    /// <summary>
+    /// ДБ-клик по предпросмотру рисунка — открывает файл в системном просмотрщике по умолчанию.
+    /// </summary>
+    private void OnPreviewPictureDoubleClick(object sender, EventArgs e)
+    {
+      if (_currentPreviewPath.Length == 0)
+        return;
+
+      try
+      {
+        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+        {
+          FileName = _currentPreviewPath,
+          UseShellExecute = true
+        });
+      }
+      catch (Exception ex)
+      {
+        MessageBox.Show(this, "Не удалось открыть файл рисунка:" + System.Environment.NewLine +
+            _currentPreviewPath + System.Environment.NewLine + System.Environment.NewLine + ex.Message,
+            "Шаблоны документов", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+      }
     }
 
     /// <summary>Освобождает предыдущий рисунок предпросмотра (GDI+-ресурс).</summary>
@@ -1528,6 +1563,10 @@ namespace Velum.UI.DocumentTemplates
     }
 
     /// <summary>Заполняет таблицу параметров из карточки.</summary>
+    /// <remarks>
+    /// Столбец «Тип» из таблицы убран: в шаблоне хранятся только геометрические параметры,
+    /// а они всегда числовые, поэтому отдельная колонка для типа избыточна.
+    /// </remarks>
     private void PopulateGridFromEntry(VelumDocumentTemplateEntry entry)
     {
       _paramsGrid.Rows.Clear();
@@ -1537,10 +1576,7 @@ namespace Velum.UI.DocumentTemplates
       {
         if (param == null || param.NameTrimmed.Length == 0)
           continue;
-        string typeDisplay = "Текст";
-        if (string.Equals(param.Type, "number", StringComparison.OrdinalIgnoreCase))
-          typeDisplay = "Число";
-        _paramsGrid.Rows.Add(param.NameTrimmed, param.DescriptionTrimmed, typeDisplay, param.DefaultValue ?? string.Empty);
+        _paramsGrid.Rows.Add(param.NameTrimmed, param.DescriptionTrimmed, param.DefaultValue ?? string.Empty);
       }
     }
 
@@ -1561,8 +1597,8 @@ namespace Velum.UI.DocumentTemplates
         string name = Convert.ToString(row.Cells["colParamName"].Value ?? string.Empty).Trim();
         if (name.Length == 0)
           continue;
-        string typeDisplay = Convert.ToString(row.Cells["colParamType"].Value ?? "Текст").Trim();
-        string type = string.Equals(typeDisplay, "Число", StringComparison.OrdinalIgnoreCase) ? "number" : "text";
+        // Тип всегда числовой: в шаблоне хранятся только геометрические параметры (столбец «Тип» убран).
+        string type = VelumTemplateCatalogRules.NumberType;
         string value = Convert.ToString(row.Cells["colParamValue"].Value ?? string.Empty).Trim();
 
         string validationError;
@@ -1588,6 +1624,7 @@ namespace Velum.UI.DocumentTemplates
       // Кнопки редактора по умолчанию неактивны (нет выбранной карточки).
       _btnSave.Enabled = false;
       _btnDelete.Enabled = false;
+      _btnRefresh.Enabled = false;
     }
 
     /// <summary>Кнопка / контекстное меню «Добавить»: создаёт новую карточку в редакторе.</summary>
@@ -1714,6 +1751,7 @@ namespace Velum.UI.DocumentTemplates
       _isNewCard = false;
       _btnSave.Enabled = _isAdmin;
       _btnDelete.Enabled = _isAdmin;
+      _btnRefresh.Enabled = _isAdmin;
     }
 
     /// <summary>
@@ -1757,6 +1795,172 @@ namespace Velum.UI.DocumentTemplates
     private void OnDeleteClick(object sender, EventArgs e)
     {
       DeleteSelectedTemplate();
+    }
+
+    /// <summary>
+    /// Кнопка «Обновить»: сверяет параметры сохранённой карточки с параметрами файла-источника.
+    /// </summary>
+    /// <remarks>
+    /// Набор параметров приводится к набору файла-источника: отсутствующие в файле имена
+    /// удаляются из карточки, недостающие — добавляются с типом/значением из SolidWorks.
+    /// Описания и значения уже существующих параметров сохраняются. Результат сразу
+    /// записывается в каталог (persist), чтобы карточка не осталась рассинхронизированной.
+    /// </remarks>
+    private void OnRefreshClick(object sender, EventArgs e)
+    {
+      if (!_isAdmin)
+        return;
+
+      _paramsGrid.EndEdit();
+
+      VelumDocumentTemplateEntry entry = GetSelectedTemplate();
+      if (entry == null)
+      {
+        MessageBox.Show(this, "Выберите карточку шаблона в списке.", "Шаблоны документов",
+            MessageBoxButtons.OK, MessageBoxIcon.Information);
+        return;
+      }
+
+      string full = ResolveFull(entry.TemplateFile);
+      if (full.Length == 0)
+      {
+        MessageBox.Show(this, "В карточке не задан файл-источник шаблона — сверять не с чем.",
+            "Параметры шаблона", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        return;
+      }
+
+      if (_sw == null)
+      {
+        MessageBox.Show(this, "SolidWorks недоступен — параметры из файла-источника не прочитать.",
+            "Параметры шаблона", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        return;
+      }
+
+      IList<VelumTemplateParameter> fileParams;
+      string readError;
+      try
+      {
+        if (!VelumTemplateParameterSyncHelper.TryReadTemplateParameters(_sw, full, out fileParams, out readError))
+        {
+          MessageBox.Show(this,
+              "Не удалось прочитать параметры из файла-источника:" + System.Environment.NewLine + readError,
+              "Параметры шаблона", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+          return;
+        }
+      }
+      catch (Exception ex)
+      {
+        Logger.Warning("Velum template selector: refresh params failed — " + ex.Message);
+        MessageBox.Show(this,
+            "Ошибка сверки параметров с файлом-источником:" + System.Environment.NewLine + ex.Message,
+            "Параметры шаблона", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        return;
+      }
+
+      // Текущий набор параметров карточки (из таблицы) — источник значений/описаний.
+      List<VelumTemplateParameter> cardParams = CollectGridParameters();
+      int removed, added;
+      List<VelumTemplateParameter> merged =
+          MergeParametersWithFile(cardParams, fileParams, out removed, out added);
+
+      // Показываем результат в таблице и сохраняем в каталог.
+      PopulateGridMerged(merged);
+
+      VelumDocumentTemplateEntry updated = BuildEntryFromEditor();
+      updated.Parameters = merged;
+      try
+      {
+        _store.UpdateTemplate(updated.TemplateIdTrimmed, updated);
+      }
+      catch (InvalidOperationException ex)
+      {
+        MessageBox.Show(this, ex.Message, "Шаблоны документов",
+            MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        return;
+      }
+
+      _editingEntry = _store.FindById(updated.TemplateIdTrimmed) ?? updated;
+
+      string summary = "Сверка с файлом-источником завершена." + System.Environment.NewLine +
+          System.Environment.NewLine +
+          "Удалено параметров (нет в файле): " + removed + System.Environment.NewLine +
+          "Добавлено параметров (не было в карточке): " + added;
+      MessageBox.Show(this, summary, "Параметры шаблона",
+          MessageBoxButtons.OK, MessageBoxIcon.Information);
+    }
+
+    /// <summary>
+    /// Приводит набор параметров карточки к набору файла-источника: оставляет только те
+    /// имена, что есть в файле (сохраняя введённые значения/описания), и дописывает
+    /// отсутствующие в карточке параметры файла.
+    /// </summary>
+    private static List<VelumTemplateParameter> MergeParametersWithFile(
+        List<VelumTemplateParameter> cardParams,
+        IList<VelumTemplateParameter> fileParams,
+        out int removed,
+        out int added)
+    {
+      removed = 0;
+      added = 0;
+
+      // Полные имена из файла (нормализованные) — «эталон» набора.
+      var fileNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+      foreach (VelumTemplateParameter fp in fileParams)
+      {
+        if (fp == null || fp.NameTrimmed.Length == 0)
+          continue;
+        fileNames.Add(VelumTemplateCatalogRules.NormalizeDimensionName(fp.NameTrimmed));
+      }
+
+      var merged = new List<VelumTemplateParameter>();
+      var keptNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+      // Параметры карточки, сохранившиеся в файле, — с прежним значением и описанием.
+      foreach (VelumTemplateParameter cp in cardParams)
+      {
+        if (cp == null || cp.NameTrimmed.Length == 0)
+          continue;
+        string key = VelumTemplateCatalogRules.NormalizeDimensionName(cp.NameTrimmed);
+        if (!fileNames.Contains(key))
+        {
+          removed++;
+          continue;
+        }
+        if (keptNames.Contains(key))
+          continue;
+        merged.Add(cp);
+        keptNames.Add(key);
+      }
+
+      // Недостающие в карточке параметры файла — добавляем как есть (значение из SolidWorks).
+      foreach (VelumTemplateParameter fp in fileParams)
+      {
+        if (fp == null || fp.NameTrimmed.Length == 0)
+          continue;
+        string key = VelumTemplateCatalogRules.NormalizeDimensionName(fp.NameTrimmed);
+        if (keptNames.Contains(key))
+          continue;
+        merged.Add(new VelumTemplateParameter(
+            key, fp.DescriptionTrimmed, VelumTemplateCatalogRules.NumberType, fp.DefaultValue ?? string.Empty));
+        keptNames.Add(key);
+        added++;
+      }
+
+      return merged;
+    }
+
+    /// <summary>Заполняет таблицу параметров готовым списком (после сверки с файлом).</summary>
+    private void PopulateGridMerged(List<VelumTemplateParameter> parameters)
+    {
+      _paramsGrid.Rows.Clear();
+      if (parameters == null)
+        return;
+      foreach (VelumTemplateParameter param in parameters)
+      {
+        if (param == null || param.NameTrimmed.Length == 0)
+          continue;
+        _paramsGrid.Rows.Add(param.NameTrimmed, param.DescriptionTrimmed, param.DefaultValue ?? string.Empty);
+      }
     }
 
     /// <summary>Кнопка «Обзор…» файла шаблона.</summary>
@@ -1850,8 +2054,8 @@ namespace Velum.UI.DocumentTemplates
         if (pname.Length == 0)
           continue;
         string pdesc = Convert.ToString(row.Cells["colParamDescription"].Value ?? string.Empty).Trim();
-        string typeDisplay = Convert.ToString(row.Cells["colParamType"].Value ?? "Текст").Trim();
-        string ptype = string.Equals(typeDisplay, "Число", StringComparison.OrdinalIgnoreCase) ? "number" : "text";
+        // Тип всегда числовой (геометрические параметры); столбец «Тип» из таблицы убран.
+        string ptype = VelumTemplateCatalogRules.NumberType;
         string pval = Convert.ToString(row.Cells["colParamValue"].Value ?? string.Empty);
         list.Add(new VelumTemplateParameter(pname, pdesc, ptype, pval));
       }
@@ -1995,8 +2199,8 @@ namespace Velum.UI.DocumentTemplates
         if (pname.Length == 0)
           continue;
         string pdesc = Convert.ToString(row.Cells["colParamDescription"].Value ?? string.Empty).Trim();
-        string typeDisplay = Convert.ToString(row.Cells["colParamType"].Value ?? "Текст").Trim();
-        string ptype = string.Equals(typeDisplay, "Число", StringComparison.OrdinalIgnoreCase) ? "number" : "text";
+        // Тип всегда числовой (геометрические параметры); столбец «Тип» из таблицы убран.
+        string ptype = VelumTemplateCatalogRules.NumberType;
         string pval = Convert.ToString(row.Cells["colParamValue"].Value ?? string.Empty);
         entry.Parameters.Add(new VelumTemplateParameter(pname, pdesc, ptype, pval));
       }
@@ -2015,8 +2219,8 @@ namespace Velum.UI.DocumentTemplates
         string name = Convert.ToString(row.Cells["colParamName"].Value ?? string.Empty).Trim();
         if (name.Length == 0)
           continue;
-        string typeDisplay = Convert.ToString(row.Cells["colParamType"].Value ?? "Текст").Trim();
-        string type = string.Equals(typeDisplay, "Число", StringComparison.OrdinalIgnoreCase) ? "number" : "text";
+        // Тип всегда числовой (геометрические параметры); столбец «Тип» из таблицы убран.
+        string type = VelumTemplateCatalogRules.NumberType;
         string value = Convert.ToString(row.Cells["colParamValue"].Value ?? string.Empty).Trim();
 
         string validationError;
@@ -2041,6 +2245,7 @@ namespace Velum.UI.DocumentTemplates
 
       // Кнопки редактора карточки.
       _btnAdd.Click += OnAddClick;
+      _btnRefresh.Click += OnRefreshClick;
       _btnSave.Click += OnSaveClick;
       _btnDelete.Click += OnDeleteClick;
 
@@ -2049,12 +2254,17 @@ namespace Velum.UI.DocumentTemplates
       _btnBrowseCardFolder.Click += OnBrowseCardFolder;
       _btnBrowseCardImage.Click += OnBrowseCardImage;
 
+      // ДБ-клик по предпросмотру рисунка — открыть файл в системном просмотрщике.
+      _previewPicture.DoubleClick += OnPreviewPictureDoubleClick;
+
       var tip = new ToolTip();
       tip.SetToolTip(_btnOk, "Создать документ из выбранного шаблона");
       tip.SetToolTip(_btnCancel, "Закрыть без создания документа");
       tip.SetToolTip(_btnAdd, "Добавить новую карточку шаблона (файл на диске не создаётся)");
+      tip.SetToolTip(_btnRefresh, "Сверить параметры карточки с файлом-источником: лишние удаляются, недостающие добавляются");
       tip.SetToolTip(_btnSave, "Сохранить изменения карточки в каталог шаблонов с подтверждением");
       tip.SetToolTip(_btnDelete, "Удалить карточку из каталога шаблонов с подтверждением (файл на диске не удаляется)");
+      tip.SetToolTip(_previewPicture, "ДБ-клик открывает окно просмотра");
       tip.SetToolTip(_btnBrowseCardFile, "Выбрать файл шаблона на диске");
       tip.SetToolTip(_btnBrowseCardFolder, "Выбрать каталог шаблонов для привязки записи");
       tip.SetToolTip(_btnBrowseCardImage, "Выбрать рисунок (png, jpg, bmp и т. п.), показываемый при выборе шаблона");

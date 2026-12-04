@@ -64,7 +64,6 @@ namespace Velum.UI.DocumentTemplates
             this._paramsGrid = new System.Windows.Forms.DataGridView();
             this.colParamName = new System.Windows.Forms.DataGridViewTextBoxColumn();
             this.colParamDescription = new System.Windows.Forms.DataGridViewTextBoxColumn();
-            this.colParamType = new System.Windows.Forms.DataGridViewTextBoxColumn();
             this.colParamValue = new System.Windows.Forms.DataGridViewTextBoxColumn();
             this._imagePanel = new System.Windows.Forms.TableLayoutPanel();
             this._imageRow = new System.Windows.Forms.TableLayoutPanel();
@@ -75,6 +74,7 @@ namespace Velum.UI.DocumentTemplates
             this._btnRow = new System.Windows.Forms.TableLayoutPanel();
             this._editButtonsPanel = new System.Windows.Forms.FlowLayoutPanel();
             this._btnAdd = new System.Windows.Forms.Button();
+            this._btnRefresh = new System.Windows.Forms.Button();
             this._btnSave = new System.Windows.Forms.Button();
             this._btnDelete = new System.Windows.Forms.Button();
             this._actionButtonsPanel = new System.Windows.Forms.FlowLayoutPanel();
@@ -659,7 +659,6 @@ namespace Velum.UI.DocumentTemplates
             this._paramsGrid.Columns.AddRange(new System.Windows.Forms.DataGridViewColumn[] {
             this.colParamName,
             this.colParamDescription,
-            this.colParamType,
             this.colParamValue});
             this._paramsGrid.Dock = System.Windows.Forms.DockStyle.Fill;
             this._paramsGrid.Location = new System.Drawing.Point(395, 3);
@@ -686,16 +685,6 @@ namespace Velum.UI.DocumentTemplates
             this.colParamDescription.ReadOnly = true;
             this.colParamDescription.ToolTipText = "Краткое описание параметра";
             this.colParamDescription.Width = 120;
-            // 
-            // colParamType
-            // 
-            this.colParamType.HeaderText = "Тип";
-            this.colParamType.Name = "colParamType";
-            this.colParamType.ReadOnly = true;
-            this.colParamType.Resizable = System.Windows.Forms.DataGridViewTriState.True;
-            this.colParamType.SortMode = System.Windows.Forms.DataGridViewColumnSortMode.Automatic;
-            this.colParamType.ToolTipText = "Тип значения параметра (только чтение)";
-            this.colParamType.Width = 70;
             // 
             // colParamValue
             // 
@@ -796,6 +785,7 @@ namespace Velum.UI.DocumentTemplates
             // _editButtonsPanel
             // 
             this._editButtonsPanel.Controls.Add(this._btnAdd);
+            this._editButtonsPanel.Controls.Add(this._btnRefresh);
             this._editButtonsPanel.Controls.Add(this._btnSave);
             this._editButtonsPanel.Controls.Add(this._btnDelete);
             this._editButtonsPanel.Dock = System.Windows.Forms.DockStyle.Fill;
@@ -816,23 +806,33 @@ namespace Velum.UI.DocumentTemplates
             this._btnAdd.Text = "Добавить";
             this._btnAdd.UseVisualStyleBackColor = true;
             // 
+            // _btnRefresh
+            // 
+            this._btnRefresh.Location = new System.Drawing.Point(209, 0);
+            this._btnRefresh.Margin = new System.Windows.Forms.Padding(4, 0, 4, 0);
+            this._btnRefresh.Name = "_btnRefresh";
+            this._btnRefresh.Size = new System.Drawing.Size(90, 26);
+            this._btnRefresh.TabIndex = 2;
+            this._btnRefresh.Text = "Обновить";
+            this._btnRefresh.UseVisualStyleBackColor = true;
+            // 
             // _btnSave
             // 
-            this._btnSave.Location = new System.Drawing.Point(209, 0);
+            this._btnSave.Location = new System.Drawing.Point(307, 0);
             this._btnSave.Margin = new System.Windows.Forms.Padding(4, 0, 4, 0);
             this._btnSave.Name = "_btnSave";
             this._btnSave.Size = new System.Drawing.Size(90, 26);
-            this._btnSave.TabIndex = 2;
+            this._btnSave.TabIndex = 3;
             this._btnSave.Text = "Сохранить";
             this._btnSave.UseVisualStyleBackColor = true;
             // 
             // _btnDelete
             // 
-            this._btnDelete.Location = new System.Drawing.Point(307, 0);
+            this._btnDelete.Location = new System.Drawing.Point(405, 0);
             this._btnDelete.Margin = new System.Windows.Forms.Padding(4, 0, 4, 0);
             this._btnDelete.Name = "_btnDelete";
             this._btnDelete.Size = new System.Drawing.Size(90, 26);
-            this._btnDelete.TabIndex = 3;
+            this._btnDelete.TabIndex = 4;
             this._btnDelete.Text = "Удалить";
             this._btnDelete.UseVisualStyleBackColor = true;
             // 
@@ -970,6 +970,7 @@ namespace Velum.UI.DocumentTemplates
     private System.Windows.Forms.TableLayoutPanel _btnRow;
     private System.Windows.Forms.FlowLayoutPanel _editButtonsPanel;
     private System.Windows.Forms.Button _btnAdd;
+    private System.Windows.Forms.Button _btnRefresh;
     private System.Windows.Forms.Button _btnSave;
     private System.Windows.Forms.Button _btnDelete;
     private System.Windows.Forms.FlowLayoutPanel _actionButtonsPanel;
@@ -977,7 +978,6 @@ namespace Velum.UI.DocumentTemplates
     private System.Windows.Forms.Button _btnOk;
     private System.Windows.Forms.DataGridViewTextBoxColumn colParamName;
     private System.Windows.Forms.DataGridViewTextBoxColumn colParamDescription;
-    private System.Windows.Forms.DataGridViewTextBoxColumn colParamType;
     private System.Windows.Forms.DataGridViewTextBoxColumn colParamValue;
     }
 }
