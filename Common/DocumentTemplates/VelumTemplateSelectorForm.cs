@@ -951,12 +951,14 @@ namespace Velum.UI.DocumentTemplates
       Image deleteIcon = TryLoadMenuBitmap("Delete.png");
       Image folderIcon = TryLoadMenuBitmap("Folder.png");
       Image openIcon = TryLoadMenuBitmap("Parts.png");
+      Image copyIcon = TryLoadMenuBitmap("Copy.png");
 
       _listMenu = new ContextMenuStrip();
       if (_isAdmin)
       {
         _listMenu.Items.Add(new ToolStripMenuItem("Добавить", addIcon, (s, e) => OnAddClick(s, e)));
         _listMenu.Items.Add(new ToolStripMenuItem("Удалить", deleteIcon, (s, e) => OnDeleteClick(s, e)));
+        _listMenu.Items.Add(new ToolStripMenuItem("Копировать", copyIcon, (s, e) => CopySelectedTemplate()));
         _listMenu.Items.Add(new ToolStripMenuItem("Связать с узлом", folderIcon, (s, e) => LinkSelectedTemplateToFolder()));
         _listMenu.Items.Add(new ToolStripSeparator());
       }
@@ -987,7 +989,8 @@ namespace Velum.UI.DocumentTemplates
       _isNewCard = true;
       _editorFolderId = folderId.Value;
       ClearEditor();
-      _cardIdBox.Text = "(авто)";
+      // Превью следующего числового id (шаг 1) — итоговое значение проставит хранилище при сохранении.
+      _cardIdBox.Text = VelumTemplateCatalogRules.ComputeNextTemplateId(_store.TemplateIds());
       _cardFolderBox.Text = _store.GetFolderPath(_editorFolderId);
       if (_cardFolderBox.Text.Length == 0)
         _cardFolderBox.Text = "(верхний уровень)";
@@ -1024,6 +1027,86 @@ namespace Velum.UI.DocumentTemplates
       _editingEntry = null;
       _isNewCard = false;
       BindList();
+    }
+
+    /// <summary>
+    /// Копирует выбранную запись: создаёт в каталоге новую карточку-ссылку с тем же файлом
+    /// и параметрами, новым числовым <c>template_id</c> (следующий по порядку) и суффиксом
+    /// <c>_copy</c> в имени. Файл шаблона на диске не копируется — реестр хранит только ссылку.
+    /// </summary>
+    private void CopySelectedTemplate()
+    {
+      if (!_isAdmin)
+        return;
+
+      VelumDocumentTemplateEntry entry = GetSelectedTemplate();
+      if (entry == null)
+      {
+        MessageBox.Show(this, "Выберите шаблон в списке.", "Шаблоны документов",
+            MessageBoxButtons.OK, MessageBoxIcon.Information);
+        return;
+      }
+
+      string copyName = entry.DisplayNameTrimmed + "_copy";
+      DialogResult confirm = MessageBox.Show(
+          this,
+          "Скопировать запись шаблона «" + entry.DisplayNameTrimmed + "» (" + entry.TemplateIdTrimmed
+          + ") с новым идентификатором и именем «" + copyName + "»?"
+          + System.Environment.NewLine + System.Environment.NewLine +
+          "Файл шаблона на диске не копируется — новая запись указывает на тот же файл.",
+          "Шаблоны документов",
+          MessageBoxButtons.YesNo,
+          MessageBoxIcon.Question,
+          MessageBoxDefaultButton.Button2);
+      if (confirm != DialogResult.Yes)
+        return;
+
+      VelumDocumentTemplateEntry copy = CloneEntry(entry);
+      // Идентификатор оставляем пустым — хранилище проставит следующий числовой id (шаг 1).
+      copy.TemplateId = string.Empty;
+      copy.DisplayName = copyName;
+
+      try
+      {
+        VelumDocumentTemplateEntry created = _store.AddTemplate(copy);
+        BindList();
+        SelectTemplateInList(created.TemplateIdTrimmed);
+      }
+      catch (InvalidOperationException ex)
+      {
+        MessageBox.Show(this, ex.Message, "Шаблоны документов",
+            MessageBoxButtons.OK, MessageBoxIcon.Warning);
+      }
+    }
+
+    /// <summary>
+    /// Создаёт независимую копию карточки (с отдельным списком параметров) для операции «Копировать».
+    /// </summary>
+    private static VelumDocumentTemplateEntry CloneEntry(VelumDocumentTemplateEntry source)
+    {
+      var copy = new VelumDocumentTemplateEntry
+      {
+        TemplateId = source.TemplateIdTrimmed,
+        FolderId = source.FolderId,
+        DisplayName = source.DisplayNameTrimmed,
+        Description = source.DescriptionTrimmed,
+        DocumentType = source.DocumentType,
+        TemplateFile = source.TemplateFile ?? string.Empty,
+        ImageFile = source.ImageFile ?? string.Empty
+      };
+
+      if (source.Parameters != null)
+      {
+        foreach (VelumTemplateParameter param in source.Parameters)
+        {
+          if (param == null || param.NameTrimmed.Length == 0)
+            continue;
+          copy.Parameters.Add(new VelumTemplateParameter(
+              param.NameTrimmed, param.DescriptionTrimmed, param.Type, param.DefaultValue ?? string.Empty));
+        }
+      }
+
+      return copy;
     }
 
     /// <summary>Перепривязывает выбранную запись к другому узлу дерева шаблонов.</summary>

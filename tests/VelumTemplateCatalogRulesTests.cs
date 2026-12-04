@@ -249,6 +249,32 @@ public sealed class VelumTemplateCatalogRulesTests
     Assert.Equal("template", VelumTemplateCatalogRules.BuildUniqueTemplateId("   ", taken));
   }
 
+  [Fact]
+  public void ЧисловойИдентификатор_ЭтоСледующийПоПорядку()
+  {
+    // Пустой каталог — первый id равен 1.
+    Assert.Equal("1", VelumTemplateCatalogRules.ComputeNextTemplateId(new string[0]));
+    Assert.Equal("1", VelumTemplateCatalogRules.ComputeNextTemplateId(null));
+
+    // Шаг счётчика — 1 от максимального занятого числового id, порядок перечисления не важен.
+    Assert.Equal("4", VelumTemplateCatalogRules.ComputeNextTemplateId(new[] { "1", "3", "2" }));
+    Assert.Equal("11", VelumTemplateCatalogRules.ComputeNextTemplateId(new[] { "10", "2" }));
+
+    // Пробелы допустимы, пустые элементы игнорируются.
+    Assert.Equal("6", VelumTemplateCatalogRules.ComputeNextTemplateId(new[] { " 5 ", "", "  " }));
+  }
+
+  [Fact]
+  public void ЧисловойИдентификатор_ИгнорируетЛегасиСтроковыеId()
+  {
+    // Легаси-ключи вида «вал_1» не участвуют в числовом счётчике и не конфликтуют с ним:
+    // следующий id — 1, даже если строковый ключ содержит цифры.
+    Assert.Equal("1", VelumTemplateCatalogRules.ComputeNextTemplateId(new[] { "вал", "вал_1", "plate_3" }));
+
+    // Максимум считается только по чисто числовым ключам («вал_7» — не число).
+    Assert.Equal("5", VelumTemplateCatalogRules.ComputeNextTemplateId(new[] { "4", "вал_7", "шаблон_99" }));
+  }
+
   [Theory]
   [InlineData(@"C:\Templates\Parts\base.prtdot", @"C:\Templates", @"Parts\base.prtdot")]
   [InlineData(@"C:\Templates\", @"C:\Templates", "")]

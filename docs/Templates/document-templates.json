@@ -1,76 +1,171 @@
 {
-  "schemaVersion": "templates-catalog/1",
+  "schemaVersion": "templates-catalog/2",
+  "nextFolderId": 7,
+  "folders": [
+    {
+      "id": 1,
+      "parentId": 0,
+      "name": "Детали",
+      "description": "",
+      "sortOrder": 0
+    },
+    {
+      "id": 2,
+      "parentId": 0,
+      "name": "Сборки",
+      "description": "",
+      "sortOrder": 1
+    },
+    {
+      "id": 3,
+      "parentId": 0,
+      "name": "Чертежи",
+      "description": "",
+      "sortOrder": 2
+    },
+    {
+      "id": 5,
+      "parentId": 1,
+      "name": "Пластины",
+      "description": "",
+      "sortOrder": 0
+    },
+    {
+      "id": 6,
+      "parentId": 1,
+      "name": "Уголки",
+      "description": "",
+      "sortOrder": 1
+    }
+  ],
   "templates": [
     {
-      "templateId": "base_plate",
-      "displayName": "Плита базовая",
-      "description": "Прямоугольная плита с четырьмя крепёжными отверстиями. Параметры — габариты и диаметр отверстий.",
+      "templateId": "1",
+      "folderId": 5,
+      "displayName": "Пластина симметричная с 4 отверстиями",
+      "description": "Пластина симметричная от центра с 4 отверстиями",
       "documentType": "part",
-      "templateFile": "Parts/base_plate.prtdot",
+      "templateFile": "Parts\\Пластина 1.prtdot",
+      "imageFile": "images\\Пластина_1.png",
       "parameters": [
-        { "name": "Длина", "type": "number", "defaultValue": "120" },
-        { "name": "Ширина", "type": "number", "defaultValue": "80" },
-        { "name": "Толщина", "type": "number", "defaultValue": "5" },
-        { "name": "Диаметр_отверстий", "type": "number", "defaultValue": "6.5" }
+        {
+          "name": "D1@Эскиз1",
+          "description": "Ш: Ширина",
+          "type": "text",
+          "defaultValue": "100"
+        },
+        {
+          "name": "D2@Эскиз1",
+          "description": "В: Высота",
+          "type": "text",
+          "defaultValue": "100"
+        },
+        {
+          "name": "D1@Бобышка-Вытянуть1",
+          "description": "Т: Толщина",
+          "type": "text",
+          "defaultValue": "10"
+        },
+        {
+          "name": "D1@Скругление1",
+          "description": "R: Радиус скругления",
+          "type": "text",
+          "defaultValue": "5"
+        },
+        {
+          "name": "D1@Эскиз2",
+          "description": "Д: Диаметр отверстий",
+          "type": "text",
+          "defaultValue": "13"
+        },
+        {
+          "name": "D2@Эскиз2",
+          "description": "Х: От края по Х",
+          "type": "number",
+          "defaultValue": "15"
+        },
+        {
+          "name": "D3@Эскиз2",
+          "description": "Y: От края по Y",
+          "type": "text",
+          "defaultValue": "15"
+        },
+        {
+          "name": "D1@Вырез-Вытянуть1",
+          "description": "H: Глубина выреза",
+          "type": "text",
+          "defaultValue": "10"
+        }
       ]
     },
     {
-      "templateId": "flange_round",
-      "displayName": "Фланец круглый",
-      "description": "Круглый фланец с bolt-циклом отверстий по окружности.",
+      "templateId": "2",
+      "folderId": 5,
+      "displayName": "Пластина симметричная скругленная",
+      "description": "Пластина симметричная от центра, скругленная, без отверстий",
       "documentType": "part",
-      "templateFile": "Parts/flange_round.prtdot",
+      "templateFile": "Parts\\Пластина 2.prtdot",
+      "imageFile": "images\\Пластина_2.png",
       "parameters": [
-        { "name": "Диаметр_внешний", "type": "number", "defaultValue": "160" },
-        { "name": "Толщина", "type": "number", "defaultValue": "10" },
-        { "name": "Диаметр_отверстий", "type": "number", "defaultValue": "9" },
-        { "name": "Количество_отверстий", "type": "number", "defaultValue": "6" }
+        {
+          "name": "D1@Эскиз1",
+          "description": "Ш: Ширина",
+          "type": "text",
+          "defaultValue": "100"
+        },
+        {
+          "name": "D2@Эскиз1",
+          "description": "В: Высота",
+          "type": "text",
+          "defaultValue": "100"
+        },
+        {
+          "name": "D1@Бобышка-Вытянуть1",
+          "description": "Т: Толщина",
+          "type": "text",
+          "defaultValue": "10"
+        },
+        {
+          "name": "D1@Скругление1",
+          "description": "R: Радиус скругления",
+          "type": "text",
+          "defaultValue": "5"
+        }
       ]
     },
     {
-      "templateId": "bracket_std",
-      "displayName": "Кронштейн стандартный",
-      "description": "Г-образный кронштейн из листовой стали с рёбрами жёсткости.",
+      "templateId": "3",
+      "folderId": 6,
+      "displayName": "Уголок гнутый без отверстий",
+      "description": "Уголок гнутый без отверстий",
       "documentType": "part",
-      "templateFile": "Parts/bracket_std.prtdot",
+      "templateFile": "Parts\\Уголок_1.prtdot",
+      "imageFile": "",
       "parameters": [
-        { "name": "Высота", "type": "number", "defaultValue": "100" },
-        { "name": "База", "type": "number", "defaultValue": "70" },
-        { "name": "Толщина", "type": "number", "defaultValue": "4" }
-      ]
-    },
-    {
-      "templateId": "housing_standard",
-      "displayName": "Корпус стандартный",
-      "description": "Сборка корпуса: основание, крышка, крепёж.",
-      "documentType": "assembly",
-      "templateFile": "Assemblies/housing_standard.asmdot",
-      "parameters": [
-        { "name": "Габарит_Д", "type": "number", "defaultValue": "200" },
-        { "name": "Габарит_Ш", "type": "number", "defaultValue": "150" },
-        { "name": "Габарит_В", "type": "number", "defaultValue": "90" }
-      ]
-    },
-    {
-      "templateId": "drive_unit",
-      "displayName": "Привод в сборе",
-      "description": "Мотор-редуктор с муфтой на опорной плите.",
-      "documentType": "assembly",
-      "templateFile": "Assemblies/drive_unit.asmdot",
-      "parameters": [
-        { "name": "Момент", "type": "number", "defaultValue": "12" },
-        { "name": "Обороты", "type": "number", "defaultValue": "1500" }
-      ]
-    },
-    {
-      "templateId": "drawing_a3",
-      "displayName": "Чертёг А3 основная надпись",
-      "description": "Лист А3 со штампом по ЕСКД, рамка и основная надпись заполнены из свойств.",
-      "documentType": "drawing",
-      "templateFile": "Drawings/drawing_a3.drwdot",
-      "parameters": [
-        { "name": "Масштаб", "type": "text", "defaultValue": "1:1" },
-        { "name": "Обозначение", "type": "text", "defaultValue": "" }
+        {
+          "name": "D1@Эскиз1",
+          "description": "П1: Полка 1",
+          "type": "number",
+          "defaultValue": "50"
+        },
+        {
+          "name": "D2@Эскиз1",
+          "description": "П2: Полка 2",
+          "type": "number",
+          "defaultValue": "50"
+        },
+        {
+          "name": "D2@Базовая кромка1",
+          "description": "Д: Длина",
+          "type": "number",
+          "defaultValue": "100"
+        },
+        {
+          "name": "D1@Скругление1",
+          "description": "R: Радиус гиба",
+          "type": "number",
+          "defaultValue": "5"
+        }
       ]
     }
   ]

@@ -311,6 +311,34 @@ namespace Velum.UI.DocumentTemplates
     }
 
     /// <summary>
+    /// Вычисляет следующий числовой идентификатор шаблона: максимум из занятых id,
+    /// которые читаются как целое число, плюс единица. Нечисловые (легаси) id — вида
+    /// <c>вал_1</c> — в счётчике не участвуют, но и не конфликтуют (числовой ключ никогда
+    /// не совпадёт со строковым). Пустой набор занятых id → <c>"1"</c>.
+    /// </summary>
+    /// <param name="takenIds">Уже занятые идентификаторы шаблонов.</param>
+    /// <returns>Строковое представление следующего числа (шаг 1).</returns>
+    internal static string ComputeNextTemplateId(IEnumerable<string> takenIds)
+    {
+      long max = 0;
+      if (takenIds != null)
+      {
+        foreach (string id in takenIds)
+        {
+          string trimmed = (id ?? string.Empty).Trim();
+          if (trimmed.Length == 0)
+            continue;
+          long value;
+          if (long.TryParse(trimmed, NumberStyles.Integer, CultureInfo.InvariantCulture, out value)
+              && value > max)
+            max = value;
+        }
+      }
+
+      return (max + 1).ToString(CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>
     /// Строит свободный идентификатор шаблона: к базовому имени добавляет счётчик
     /// (<c>base_2</c>, <c>base_3</c>, …), пока ключ не станет уникальным.
     /// </summary>
