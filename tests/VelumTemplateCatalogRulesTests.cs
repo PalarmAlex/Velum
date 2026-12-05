@@ -465,4 +465,67 @@ public sealed class VelumTemplateCatalogRulesTests
   {
     Assert.Equal(expected, VelumTemplateCatalogRules.SuggestTemplateId(file));
   }
+
+  /// <summary>
+  /// Случай 73: параметры листового металла («Толщина@Листовой металл», «Коэф. смещения@…»)
+  /// не являются DisplayDimension и читаются через менеджер уравнений. Левая часть уравнения
+  /// (<c>"Толщина@Листовой металл"=2</c>) разбирается в имя параметра; имена фич с точкой
+  /// внутри не обрезаются (точка есть только в имени размера, до <c>@</c>).
+  /// </summary>
+  [Theory]
+  [InlineData("\"Толщина@Листовой металл\"=2", "Толщина@Листовой металл")]
+  [InlineData("\"D12@Листовой металл\"= 3.5", "D12@Листовой металл")]
+  [InlineData("D1@Эскиз1=10", "D1@Эскиз1")]
+  [InlineData("\"Коэф. смещения@Листовой металл\"=0.45", "Коэф. смещения@Листовой металл")]
+  [InlineData("$G_GLOBAL=5", "$G_GLOBAL")]
+  [InlineData("\"Толщина@Листовой металл@Деталь1.Part\"=2", "Толщина@Листовой металл")]
+  [InlineData("", "")]
+  [InlineData(null, "")]
+  [InlineData("   ", "")]
+  public void Уравнение_ЛеваяЧастьРазбираетсяВИмяПараметра(string equation, string expected)
+  {
+    Assert.Equal(expected, VelumTemplateCatalogRules.ParseEquationParameterName(equation));
+  }
+
+  /// <summary>
+  /// Случай 73: имена листового металла с точкой в имени размера («Коэф. смещения@…»)
+  /// нормализация не портит — точка в первом сегменте (до <c>@</c>) остаётся.
+  /// </summary>
+  [Theory]
+  [InlineData("Толщина@Листовой металл", "Толщина@Листовой металл")]
+  [InlineData("D1@Листовой металл", "D1@Листовой металл")]
+  public void ИмяРазмера_ЛистовойМеталл_СохраняетсяБезПотерь(string name, string expected)
+  {
+    Assert.Equal(expected, VelumTemplateCatalogRules.NormalizeDimensionName(name));
+  }
+
+  /// <summary>
+  /// Случай 73: TryParseSheetMetalParameter распознаёт именные параметры листового металла
+  /// и возвращает имя свойства ISheetMetalFeatureData + имя фичи.
+  /// </summary>
+  [Theory]
+  [InlineData("Толщина@Листовой металл1", "Thickness", "Листовой металл1")]
+  [InlineData("Радиус гиба@Листовой металл1", "BendRadius", "Листовой металл1")]
+  [InlineData("K-фактор@Листовой металл1", "KFactor", "Листовой металл1")]
+  [InlineData("Гибка@Листовой металл1", "BendAllowance", "Листовой металл1")]
+  [InlineData("D1@Листовой металл1", null, null)]   // D-номер — не именованный параметр
+  [InlineData("Толщина", null, null)]               // нет @ — не параметр листа
+  [InlineData("D1@Эскиз1", null, null)]             // размер эскиза — не листовой
+  public void TryParseSheetMetalParameter_РазбираетИмяПараметраЛиста(
+      string name, string expectedProperty, string expectedFeature)
+  {
+    bool ok = VelumTemplateCatalogRules.TryParseSheetMetalParameter(name, out string prop, out string feat);
+    if (expectedProperty == null)
+    {
+      Assert.False(ok);
+      Assert.Equal(string.Empty, prop);
+      Assert.Equal(string.Empty, feat);
+    }
+    else
+    {
+      Assert.True(ok);
+      Assert.Equal(expectedProperty, prop);
+      Assert.Equal(expectedFeature, feat);
+    }
+  }
 }

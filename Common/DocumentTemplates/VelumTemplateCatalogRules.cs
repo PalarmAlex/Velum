@@ -598,6 +598,8 @@ namespace Velum.UI.DocumentTemplates
     /// и деталь создавалась с дефолтными размерами. Отсекаем всё после имени фичи:
     /// оставляем первые два сегмента по <c>@</c>, из второго убираем хвост после первой
     /// <c>.</c> (имя тела/расширение). Имена без <c>@</c> (например свойства) — как есть.
+    /// Точка внутри ИМЕНИ размера («Коэф. смещения@Листовой металл») не затрагивается —
+    /// она в первом сегменте; имена фич листового металла («Листовой металл») точек не содержат.
     /// </summary>
     internal static string NormalizeDimensionName(string name)
     {
@@ -618,6 +620,87 @@ namespace Velum.UI.DocumentTemplates
       if (feature.Length == 0)
         return dimension;
       return dimension + "@" + feature;
+    }
+
+    /// <summary>
+    /// Разбирает левую часть строки уравнения менеджера уравнений SolidWorks
+    /// (<c>IEquationMgr.Equation[i]</c>) в имя параметра:
+    /// <c>"Толщина@Листовой металл"=2</c> → <c>Толщина@Листовой металл</c> (имя в кавычках);
+    /// без кавычек — текст до <c>=</c>. Результат нормализуется
+    /// (<see cref="NormalizeDimensionName"/>). Пустая строка/только «=» → пустая строка.
+    /// </summary>
+    /// <param name="equation">Полная строка уравнения.</param>
+    /// <returns>Имя параметра левой части или пустая строка.</returns>
+    internal static string ParseEquationParameterName(string equation)
+    {
+      string text = (equation ?? string.Empty).Trim();
+      if (text.Length == 0)
+        return string.Empty;
+
+      int eq = text.IndexOf('=');
+      string left = eq >= 0 ? text.Substring(0, eq) : text;
+      left = left.Trim();
+
+      if (left.Length >= 2 && left[0] == '"')
+      {
+        int close = left.IndexOf('"', 1);
+        if (close > 1)
+          left = left.Substring(1, close - 1);
+      }
+
+      return NormalizeDimensionName(left.Trim());
+    }
+
+    /// <summary>
+    /// Имена свойств листового металла → имена свойств определения фичи
+    /// (<c>ISheetMetalFeatureData</c>). Ключ — имя параметра до <c>@</c> (русское из UI
+    /// SolidWorks или английское), регистр не учитывается.
+    /// </summary>
+    private static readonly Dictionary<string, string> SheetMetalPropertyByLocalizedName =
+        new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+          { "Толщина", "Thickness" },
+          { "Радиус гиба", "BendRadius" },
+          { "K-фактор", "KFactor" },
+          { "Гибка", "BendAllowance" },
+          { "Коэф. смещения", "OffsetRatio" },
+          { "Thickness", "Thickness" },
+          { "Bend Radius", "BendRadius" },
+          { "K-Factor", "KFactor" },
+          { "Bend Allowance", "BendAllowance" },
+          { "Offset Ratio", "OffsetRatio" }
+        };
+
+    /// <summary>
+    /// Разбирает имя именованного параметра листового металла вида
+    /// <c>Толщина@Листовой металл1</c> на имя свойства определения фичи и имя фичи.
+    /// Такие параметры не являются размерами (у них нет <c>Dimension</c>), поэтому их
+    /// нельзя читать/писать общими путями — нужен доступ через <c>GetDefinition</c>
+    /// (см. случай 73).
+    /// </summary>
+    /// <param name="name">Имя параметра из карточки шаблона.</param>
+    /// <param name="propertyName">Свойство <c>ISheetMetalFeatureData</c> или пустая строка.</param>
+    /// <param name="featureName">Имя фичи листового металла или пустая строка.</param>
+    /// <returns>true — имя относится к параметру листового металла.</returns>
+    internal static bool TryParseSheetMetalParameter(
+        string name, out string propertyName, out string featureName)
+    {
+      propertyName = string.Empty;
+      featureName = string.Empty;
+
+      string value = (name ?? string.Empty).Trim();
+      int at = value.IndexOf('@');
+      if (at <= 0 || at >= value.Length - 1)
+        return false;
+
+      string prefix = value.Substring(0, at).Trim();
+      string mapped;
+      if (!SheetMetalPropertyByLocalizedName.TryGetValue(prefix, out mapped))
+        return false;
+
+      propertyName = mapped;
+      featureName = value.Substring(at + 1).Trim();
+      return featureName.Length > 0;
     }
 
     /// <summary>Максимальная длина читаемого имени виртуального компонента в дереве сборки.</summary>

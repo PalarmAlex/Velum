@@ -314,6 +314,9 @@ namespace Velum.UI.DocumentTemplates
         return 0;
 
       int applied = 0;
+      // Имена, применённые через DisplayDimension-перебор.
+      var appliedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
       try
       {
         Feature feature = doc.FirstFeature() as Feature;
@@ -341,6 +344,7 @@ namespace Velum.UI.DocumentTemplates
                   // несохранённом документе, созданном из шаблона, в отличие от SetParameterValue.
                   dim.SystemValue = meters;
                   applied++;
+                  appliedNames.Add(fullName);
                 }
                 catch (Exception ex)
                 {
@@ -362,6 +366,19 @@ namespace Velum.UI.DocumentTemplates
         Logger.Warning("Velum template: ошибка перебора размеров при применении параметров — " + ex.Message);
       }
 
+      // Параметры листового металла (Толщина@Листовой металл, D1@Листовой металл …) не являются
+      // DisplayDimension и не находятся выше — добираем их напрямую по имени (случай 72).
+      foreach (KeyValuePair<string, double> target in targets)
+      {
+        if (appliedNames.Contains(target.Key))
+          continue;
+
+        if (TryApplyNonDisplayedParameter(doc, target.Key, target.Value, lengthUnit))
+          applied++;
+        else
+          Logger.Warning("Velum template: параметр «" + target.Key + "» не применён (не DisplayDimension).");
+      }
+
       if (applied == 0)
       {
         Logger.Warning("Velum template: 0 параметров применено — деталь создана с дефолтными размерами.");
@@ -377,6 +394,83 @@ namespace Velum.UI.DocumentTemplates
       }
 
       return applied;
+    }
+
+    /// <summary>
+    /// Применяет параметр, недоступный как DisplayDimension (размеры листового металла,
+    /// именованные параметры уравнений): сначала прямая запись <c>SystemValue</c> через
+    /// <c>ModelDoc2.Parameter</c>, при неудаче — <c>SetParameterValue</c> в единицах документа.
+    /// </summary>
+    /// <param name="doc">Документ SolidWorks.</param>
+    /// <param name="name">Нормализованное полное имя размера (<c>Толщина@Листовой металл</c>).</param>
+    /// <param name="meters">Значение в метрах (<c>SystemValue</c>).</param>
+    /// <param name="lengthUnit">Единицы длины документа (<c>swLengthUnit_e</c>).</param>
+    /// <returns>true — значение записано.</returns>
+    [HandleProcessCorruptedStateExceptions]
+    [SecurityCritical]
+    private static bool TryApplyNonDisplayedParameter(ModelDoc2 doc, string name, double meters, int lengthUnit)
+    {
+      // Именованные параметры листа (Толщина@…, Радиус гиба@…, K-фактор@…) не являются
+      // размерами: Parameter/SetParameterValue их не принимают — пишем через определение
+      // фичи листового металла (GetDefinition → ModifyDefinition), случай 73.
+      string sheetMetalError;
+      if (VelumTemplateParameterSyncHelper.TryApplySheetMetalFeatureFromMeters(
+          doc, name, meters, lengthUnit, out sheetMetalError))
+        return true;
+      if (!string.IsNullOrEmpty(sheetMetalError))
+        Logger.Warning("Velum template: " + sheetMetalError);
+
+      // Путь 1: прямая запись SystemValue (надёжна на несохранённом документе — E112).
+      try
+      {
+        Dimension dim = null;
+        try { dim = doc.Parameter(name) as Dimension; }
+        catch (Exception probeEx)
+        {
+          Logger.Warning("Velum template: Parameter «" + name + "» — " + probeEx.Message);
+        }
+
+        if (dim != null)
+        {
+          try
+          {
+            dim.SystemValue = meters;
+            return true;
+          }
+          catch (Exception sysEx)
+          {
+            Logger.Warning("Velum template: AV/SEH/COM при SystemValue " + name + " — " + sysEx.Message);
+            // Откат к SetParameterValue.
+          }
+        }
+      }
+      catch (Exception ex)
+      {
+        Logger.Warning("Velum template: ошибка пути Parameter/SystemValue " + name + " — " + ex.Message);
+      }
+
+      // Путь 2: SetParameterValue принимает значения в единицах документа.
+      try
+      {
+        ModelDocExtension ext = doc.Extension;
+        if (ext == null)
+          return false;
+
+        double unitFactor = VelumTemplateUnitsRules.MeterToUnitFactor(lengthUnit);
+        if (unitFactor <= 0d)
+          unitFactor = 1000.0;
+
+        int setResult = ext.SetParameterValue(name, meters * unitFactor, lengthUnit);
+        if (setResult == 0)
+          return true;
+        Logger.Warning("Velum template: SetParameterValue «" + name + "» вернул " + setResult);
+        return false;
+      }
+      catch (Exception ex)
+      {
+        Logger.Warning("Velum template: AV/SEH/COM при SetParameterValue " + name + " — " + ex.Message);
+        return false;
+      }
     }
 
     /// <summary>Безопасно читает полное имя размера (<c>D1@Эскиз1</c>) у живого документа.</summary>
