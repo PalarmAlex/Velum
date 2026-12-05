@@ -38,6 +38,7 @@ namespace Velum.ReactiveCore
       Register(RecipeExecutorHandlersBomExport.BomExchangeDialogHandlerId, ExecuteBomExchangeShowDialog);
       Register(RecipeExecutorHandlersCopyTemplate.CopyTemplateHandlerId, ExecuteCopyTemplate);
       Register(RecipeExecutorHandlersTemplateSelector.ShowTemplateDialogHandlerId, ExecuteShowTemplateDialog);
+      Register(RecipeExecutorHandlersPrintList.BuildPrintListHandlerId, ExecuteBuildPrintList);
     }
 
     private static void Register(string handlerId, HandlerDelegate handler)
@@ -340,6 +341,17 @@ namespace Velum.ReactiveCore
     {
       return RecipeExecutorHandlersTemplateSelector.TryExecuteShowTemplateDialog(
           context.StepIndex,
+          out result);
+    }
+
+    private static bool ExecuteBuildPrintList(
+        RecipeStepExecutionContext context,
+        IReadOnlyDictionary<string, string> args,
+        out RecipeStepExecutionResult result)
+    {
+      return RecipeExecutorHandlersPrintList.TryExecuteBuildPrintList(
+          context.StepIndex,
+          context.ModelDoc,
           out result);
     }
 

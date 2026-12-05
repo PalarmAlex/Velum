@@ -61,6 +61,7 @@
     <Compile Include="..\Common\Logs\VelumEventLogCsvRules.cs" Link="src\VelumEventLogCsvRules.cs" />
     <Compile Include="..\ReactiveCore\VelumPdfOutdatedRules.cs" Link="src\VelumPdfOutdatedRules.cs" />
     <Compile Include="..\ReactiveCore\Export\VelumDxfGeometryStampRules.cs" Link="src\VelumDxfGeometryStampRules.cs" />
+    <Compile Include="..\ReactiveCore\Export\VelumPrintListFlistRules.cs" Link="src\VelumPrintListFlistRules.cs" />
     <Compile Include="..\ReactiveCore\VelumDocumentPropertyTypeDisplayRules.cs" Link="src\VelumDocumentPropertyTypeDisplayRules.cs" />
     <Compile Include="..\Common\DocumentProperties\VelumDocumentPropertyChoiceRules.cs" Link="src\VelumDocumentPropertyChoiceRules.cs" />
     <Compile Include="..\Common\ProductRegistry\VelumProductRegistryLinkFolderRules.cs" Link="src\VelumProductRegistryLinkFolderRules.cs" />
@@ -136,6 +137,7 @@
     <Compile Include="VelumProductRegistryLinkFolderRulesTests.cs" />
     <Compile Include="VelumTemplateCatalogRulesTests.cs" />
     <Compile Include="VelumTemplateUnitsRulesTests.cs" />
+    <Compile Include="VelumPrintListFlistRulesTests.cs" />
   </ItemGroup>
 
 </Project>

@@ -107,6 +107,7 @@
     <Compile Include="ReactiveCore\RecipeExecutor\RecipeExecutorHandlersBomExport.cs" />
     <Compile Include="ReactiveCore\RecipeExecutor\RecipeExecutorHandlersCopyTemplate.cs" />
     <Compile Include="ReactiveCore\RecipeExecutor\RecipeExecutorHandlersTemplateSelector.cs" />
+    <Compile Include="ReactiveCore\RecipeExecutor\RecipeExecutorHandlersPrintList.cs" />
     <Compile Include="ReactiveCore\Export\VelumDxfProjectionView.cs" />
     <Compile Include="ReactiveCore\Export\VelumSolidSheetMetalHelper.cs" />
     <Compile Include="ReactiveCore\Export\VelumDxfPartGeometryHelper.cs" />
@@ -148,6 +149,8 @@
     <Compile Include="ReactiveCore\Export\VelumPdfBatchDocumentHelper.cs" />
     <Compile Include="ReactiveCore\Export\VelumPdfExportService.cs" />
     <Compile Include="ReactiveCore\Export\VelumPdfExportDialogHost.cs" />
+    <Compile Include="ReactiveCore\Export\VelumPrintListFlistRules.cs" />
+    <Compile Include="ReactiveCore\Export\VelumPrintListAssemblyScanner.cs" />
     <Compile Include="ReactiveCore\Export\VelumExportDocumentationProperties.cs" />
     <Compile Include="ReactiveCore\Export\VelumDxfGeometryStampRules.cs" />
     <Compile Include="ReactiveCore\VelumNeedDrawingPropertyWriter.cs" />

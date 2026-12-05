@@ -104,10 +104,22 @@ recipes:
   - id: make_base_plate
     display_name: Создать плиту базовую из шаблона
     description: Создаёт новую деталь из шаблона base_plate каталога шаблонов (NewDocument)
-    adaptive_action_id: 51
+    adaptive_action_id: 53
     reactive_eligible: true
     steps:
       - type: invoke
         handler: copy_template
         template_id: base_plate
+
+  - id: build_print_list
+    display_name: Собрать файл пакетной печати
+    description: >
+      По активной сохранённой сборке: решает упрощённые компоненты, собирает PDF
+      компонентов и сборки с флагом «Нужен чертеж = Yes», создаёт или синхронизирует
+      файл *.flist (FinePrint) в каталоге сборки. adaptive_action_id согласовать с рефлексом.
+    adaptive_action_id: 51
+    reactive_eligible: true
+    steps:
+      - type: invoke
+        handler: build_print_list
 
