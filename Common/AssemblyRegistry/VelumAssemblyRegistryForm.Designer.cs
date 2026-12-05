@@ -377,18 +377,18 @@ namespace Velum.UI
             // 
             // _filterButtonsHost
             // 
-            this._filterButtonsHost.ColumnCount = 5;
+            this._filterButtonsHost.ColumnCount = 6;
             this._filterButtonsHost.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Absolute, 86F));
             this._filterButtonsHost.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Absolute, 88F));
             this._filterButtonsHost.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Absolute, 34F));
-            this._filterButtonsHost.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Absolute, 412F));
+            this._filterButtonsHost.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Percent, 100F));
+            this._filterButtonsHost.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle());
             this._filterButtonsHost.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Absolute, 104F));
-            this._filterButtonsHost.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Absolute, 20F));
             this._filterButtonsHost.Controls.Add(this._btnFilterHelp, 2, 0);
             this._filterButtonsHost.Controls.Add(this._btnFilterReset, 1, 0);
             this._filterButtonsHost.Controls.Add(this._btnFilterApply, 0, 0);
-            this._filterButtonsHost.Controls.Add(this._btnAssemblyComposition, 4, 0);
-            this._filterButtonsHost.Controls.Add(this.check_all_doc, 3, 0);
+            this._filterButtonsHost.Controls.Add(this._btnAssemblyComposition, 5, 0);
+            this._filterButtonsHost.Controls.Add(this.check_all_doc, 4, 0);
             this._filterButtonsHost.Dock = System.Windows.Forms.DockStyle.Fill;
             this._filterButtonsHost.Location = new System.Drawing.Point(3, 148);
             this._filterButtonsHost.Name = "_filterButtonsHost";
