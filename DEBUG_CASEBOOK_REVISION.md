@@ -442,3 +442,14 @@
 5. Статус: случай 76 — **[A]** (PIA-рефлексия + чистые функции покрыты 8 новыми тестами `VelumTemplateUnitsRulesTests` → 738/738 зелёные; COM-маршрут на живом SolidWorks — ручная проверка ожидается). E130 — **[A]**.
 
 **Сборка/тесты:** velum.csproj Debug EXIT=0; **738/738** (+30 тестов относительно 708; новые — по случаю 76 в `VelumTemplateUnitsRulesTests`: тип размера, радианы↔градусы, круговой обход, регресс «30° ≠ 523.5987755983»).
+
+### 2026-12-06 — Случай 77, эвристика E131 (целочисленный размер массива читается как `4000` вместо `4`; угловой `30°` → `30.0000000000001`). Заведена часть `DEBUG_CASEBOOK_3.md`
+
+1. Номера свободны: «Случай 77» и «E131» до правки не встречались (grep по всем `DEBUG_CASEBOOK_*.md`; последний случай — 76, последняя эвристика — E130). Коллизий CB1/CB2/CB3 нет.
+2. Новая эвристика **E131** (`swDimensionParamTypeInteger` (2) — безразмерный счётный размер: кол-во позиций массива. `SystemValue` — само число, `GetParameterValue(name, lengthUnit)` его не резолвит (−1), фолбэк `SystemValue × MeterToUnitFactor` даёт `×1000`. Читать/писать `SystemValue` напрямую; угловые после `RadiansToDegrees` округлять до 2 знаков). Симптом-маркер: счётный размер ровно в `MeterToUnitFactor` (×1000) больше; угловой — артефакт `…0000001` в хвосте.
+3. **E130 УТОЧНЕНО случаем 77** — принцип «природу размера брать из `Dimension.GetType()`, а `GetParameterValue`/`SetParameterValue` линейны» распространяется и на целочисленные (`= 2`): они тоже безразмерны, читаются/пишутся через `SystemValue` без конвертации единиц. Пометка добавлена в текст E130 (CB2).
+4. **Заведена часть `DEBUG_CASEBOOK_3.md`** по указанию заказчика (CB2 вырос слишком большим). Случай 77 и эвристика E131 записаны в CB3 (файл очищен от перенесённых из CB1 случаев — содержит только шаблон, указатель и новый случай). В CB2 случай 77/E131 НЕ дублируются. Ссылки на случай 77/E131 — часть CB3.
+5. Якоря кода (HEAD): `Common\DocumentTemplates\VelumTemplateUnitsRules.cs` (`IsIntegerDimensionType`, `RoundToDisplayPrecision`), `VelumTemplateParameterSyncHelper.cs` (`IsIntegerDimension`, `TryReadDimensionValue`, `TryApplyDimensionValue`), `VelumTemplateDocumentFactory.cs` (`ApplyParameters`, `TryApplyNonDisplayedParameter`).
+6. Статус: случай 77 — **[A]** (PIA-рефлексия + чистые функции покрыты 12 новыми тестами `VelumTemplateUnitsRulesTests` → 750/750 зелёные; COM-маршрут на живом SolidWorks — ручная проверка ожидается). E131 — **[A]**.
+
+**Сборка/тесты:** velum.csproj Debug EXIT=0; **750/750** (+12 тестов относительно 738; новые — по случаю 77 в `VelumTemplateUnitsRulesTests`: `IsIntegerDimensionType`, `RoundToDisplayPrecision`, регресс «4 ≠ 4000», «30° не артефакт»).

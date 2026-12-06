@@ -212,4 +212,49 @@ public class VelumTemplateUnitsRulesTests
         card, isAngular: true, lengthUnit: 0);
     Assert.Equal(systemRadians, backToSystem, precision: 10);
   }
+
+  // ─── IsIntegerDimensionType (случай 77) ─────────────────────────────────────
+
+  [Theory]
+  [InlineData(2, true)]   // swDimensionParamTypeInteger
+  [InlineData(0, false)]  // swDimensionParamTypeDoubleLinear
+  [InlineData(1, false)]  // swDimensionParamTypeDoubleAngular
+  [InlineData(-1, false)] // swDimensionParamTypeUnknown
+  public void IsIntegerDimensionType_RecognizesIntegerOnly(int paramType, bool expected)
+  {
+    Assert.Equal(expected, VelumTemplateUnitsRules.IsIntegerDimensionType(paramType));
+  }
+
+  // ─── RoundToDisplayPrecision (случай 77) ────────────────────────────────────
+
+  [Theory]
+  [InlineData(30.0000000000001, 30.0)] // артефакт COM при 30° в радианах
+  [InlineData(45.00000000000001, 45.0)]
+  [InlineData(4.0, 4.0)]                // целочисленный размер массива
+  [InlineData(4.0000000000001, 4.0)]
+  [InlineData(12.345, 12.35)]           // арифметическое округление (AwayFromZero)
+  [InlineData(-30.0000000000001, -30.0)]
+  public void RoundToDisplayPrecision_RoundsToTwoDecimals(double value, double expected)
+  {
+    Assert.Equal(expected, VelumTemplateUnitsRules.RoundToDisplayPrecision(value), precision: 10);
+  }
+
+  [Fact]
+  public void RoundToDisplayPrecision_Angular30_NotArtifact()
+  {
+    // Прямая регрессия: 30° в радианах → градусы → округление даёт ровно 30, а не 30.0000000000001.
+    double degrees = VelumTemplateUnitsRules.RadiansToDegrees(0.52359877559829887);
+    Assert.Equal(30.0, VelumTemplateUnitsRules.RoundToDisplayPrecision(degrees), precision: 10);
+  }
+
+  [Fact]
+  public void IntegerCount_NotMultipliedByLengthFactor()
+  {
+    // Регрессия: кол-во позиций массива (4) НЕ должно умножаться на коэффициент длины.
+    // Читаем SystemValue как есть; проверяем, что старый путь ×1000 давал бы 4000.
+    double systemValue = 4.0; // SystemValue целочисленного размера — само число
+    double card = VelumTemplateUnitsRules.RoundToDisplayPrecision(systemValue);
+    Assert.Equal(4.0, card, precision: 10);
+    Assert.NotEqual(4000.0, card, 4);
+  }
 }

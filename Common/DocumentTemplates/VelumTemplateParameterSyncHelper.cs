@@ -1140,9 +1140,14 @@ namespace Velum.UI.DocumentTemplates
     private static bool IsAngularDimension(Dimension dim)
       => VelumTemplateUnitsRules.IsAngularDimensionType(ReadDimensionParamType(dim));
 
+    /// <summary>True — размер целочисленный (счётный, <c>swDimensionParamTypeInteger</c>).</summary>
+    private static bool IsIntegerDimension(Dimension dim)
+      => VelumTemplateUnitsRules.IsIntegerDimensionType(ReadDimensionParamType(dim));
+
     /// <summary>
     /// Безопасно читает значение размера в единицах карточки: для угловых — в градусах
-    /// (из <c>SystemValue</c> в радианах), для линейных — в единицах длины документа
+    /// (из <c>SystemValue</c> в радианах), для целочисленных (кол-во позиций) — как есть,
+    /// для линейных — в единицах длины документа
     /// (<c>ModelDocExtension.GetParameterValue(name, units)</c>, фолбэк
     /// <c>Dimension.SystemValue</c> × <c>MeterToUnitFactor</c>).
     /// </summary>
@@ -1156,13 +1161,15 @@ namespace Velum.UI.DocumentTemplates
     [SecurityCritical]
     private static double? TryReadDimensionValue(ModelDoc2 doc, Dimension dim, string dimName, int lengthUnit)
     {
-      // Угловой размер: SystemValue — радианы; в карточку пишем градусы.
+      // Угловой размер: SystemValue — радианы; в карточку пишем градусы, округлённые до
+      // 2 знаков (COM даёт 30.0000000000001 вместо 30 — случай 77).
       if (IsAngularDimension(dim))
       {
         try
         {
           double radians = dim.SystemValue;
-          double degrees = VelumTemplateUnitsRules.RadiansToDegrees(radians);
+          double degrees = VelumTemplateUnitsRules.RoundToDisplayPrecision(
+              VelumTemplateUnitsRules.RadiansToDegrees(radians));
           Logger.Info("Velum template parameter sync: угловой размер «" + dimName
               + "» (GetType=" + ReadDimensionParamType(dim) + "), SystemValue="
               + radians.ToString(CultureInfo.InvariantCulture) + " рад → "
@@ -1184,6 +1191,40 @@ namespace Velum.UI.DocumentTemplates
         catch (Exception ex)
         {
           Logger.Warning("Velum template parameter sync: ошибка чтения углового размера «" +
+              dimName + "» — " + ex.Message);
+          return null;
+        }
+      }
+
+      // Целочисленный (счётный) размер — кол-во позиций кругового/линейного массива и т. п.
+      // SystemValue хранит само число (безразмерно); GetParameterValue(name, lengthUnit) его
+      // не резолвит (→ −1), а фолбэк SystemValue × MeterToUnitFactor давал 4 → 4000 (случай 77).
+      // Читаем SystemValue как есть (только округление от артефактов двойной точности).
+      if (IsIntegerDimension(dim))
+      {
+        try
+        {
+          double count = VelumTemplateUnitsRules.RoundToDisplayPrecision(dim.SystemValue);
+          Logger.Info("Velum template parameter sync: целочисленный размер «" + dimName
+              + "» (GetType=" + ReadDimensionParamType(dim) + "), SystemValue="
+              + count.ToString(CultureInfo.InvariantCulture));
+          return count;
+        }
+        catch (AccessViolationException ex)
+        {
+          Logger.Warning("Velum template parameter sync: AV при чтении целочисленного SystemValue «" +
+              dimName + "» — " + ex.Message);
+          return null;
+        }
+        catch (SEHException ex)
+        {
+          Logger.Warning("Velum template parameter sync: SEH при чтении целочисленного SystemValue «" +
+              dimName + "» — " + ex.Message);
+          return null;
+        }
+        catch (Exception ex)
+        {
+          Logger.Warning("Velum template parameter sync: ошибка чтения целочисленного размера «" +
               dimName + "» — " + ex.Message);
           return null;
         }
@@ -1389,9 +1430,14 @@ namespace Velum.UI.DocumentTemplates
 
         if (dim != null)
         {
-          bool angular = IsAngularDimension(dim);
-          double systemValue = VelumTemplateUnitsRules.ConvertDisplayToSystemValue(
-              numberValue, angular, lengthUnit);
+          int paramType = ReadDimensionParamType(dim);
+          bool angular = VelumTemplateUnitsRules.IsAngularDimensionType(paramType);
+          bool integer = VelumTemplateUnitsRules.IsIntegerDimensionType(paramType);
+          // Счётный (целочисленный) размер безразмерен — SystemValue хранит само число,
+          // конвертация единиц к нему неприменима (иначе 4 → 0,004, случай 77).
+          double systemValue = integer
+              ? numberValue
+              : VelumTemplateUnitsRules.ConvertDisplayToSystemValue(numberValue, angular, lengthUnit);
           try
           {
             dim.SystemValue = systemValue;
@@ -1400,6 +1446,12 @@ namespace Velum.UI.DocumentTemplates
               Logger.Info("Velum template parameter sync: угловой размер «" + name + "» записан "
                   + numberValue.ToString(CultureInfo.InvariantCulture) + "° → SystemValue="
                   + systemValue.ToString(CultureInfo.InvariantCulture) + " рад");
+            }
+            else if (integer)
+            {
+              Logger.Info("Velum template parameter sync: целочисленный размер «" + name
+                  + "» записан как есть (без конвертации единиц) = "
+                  + systemValue.ToString(CultureInfo.InvariantCulture));
             }
             return true;
           }

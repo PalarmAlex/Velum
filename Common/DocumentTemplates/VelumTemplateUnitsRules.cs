@@ -52,6 +52,27 @@ namespace Velum.UI.DocumentTemplates
     public static bool IsAngularDimensionType(int dimensionParamType)
       => dimensionParamType == SwDimensionParamTypeDoubleAngular;
 
+    /// <summary>
+    /// True — тип размера из <c>Dimension.GetType()</c> целочисленный
+    /// (<c>swDimensionParamTypeInteger</c>): счётный размер (кол-во позиций кругового/
+    /// линейного массива и т. п.). Такое значение безразмерно — единицы длины/угла к нему
+    /// неприменимы, <c>SystemValue</c> хранит само число (случай 77).
+    /// </summary>
+    /// <param name="dimensionParamType">Значение <c>swDimensionParamType_e</c>.</param>
+    /// <returns>true — размер целочисленный (счётный).</returns>
+    public static bool IsIntegerDimensionType(int dimensionParamType)
+      => dimensionParamType == SwDimensionParamTypeInteger;
+
+    /// <summary>
+    /// Округляет значение для карточки до 2 знаков, убирая COM-артефакты двойной точности
+    /// (например, <c>30.0000000000001</c> → <c>30</c>). Арифметическое округление
+    /// (<see cref="MidpointRounding.AwayFromZero"/>), а не банковское.
+    /// </summary>
+    /// <param name="value">Исходное значение.</param>
+    /// <returns>Значение, округлённое до 2 десятичных знаков.</returns>
+    public static double RoundToDisplayPrecision(double value)
+      => Math.Round(value, 2, MidpointRounding.AwayFromZero);
+
     /// <summary>Переводит радианы в градусы.</summary>
     /// <param name="radians">Угол в радианах.</param>
     /// <returns>Угол в градусах.</returns>

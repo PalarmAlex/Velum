@@ -341,10 +341,15 @@ namespace Velum.UI.DocumentTemplates
                 {
                   // Прямая запись значения размера в системных единицах (SystemValue) работает
                   // и на несохранённом документе из шаблона, в отличие от SetParameterValue.
-                  // Для угловых размеров SystemValue — радианы, для линейных — метры (случай 74).
-                  bool angular = VelumTemplateUnitsRules.IsAngularDimensionType(ReadDimensionParamTypeSafe(dim));
-                  dim.SystemValue = VelumTemplateUnitsRules.ConvertDisplayToSystemValue(
-                      displayValue, angular, lengthUnit);
+                  // Для угловых размеров SystemValue — радианы, для линейных — метры (случай 74),
+                  // для целочисленных (кол-во позиций массива) — само число без единиц (случай 77).
+                  int paramType = ReadDimensionParamTypeSafe(dim);
+                  bool angular = VelumTemplateUnitsRules.IsAngularDimensionType(paramType);
+                  bool integer = VelumTemplateUnitsRules.IsIntegerDimensionType(paramType);
+                  dim.SystemValue = integer
+                      ? displayValue
+                      : VelumTemplateUnitsRules.ConvertDisplayToSystemValue(
+                          displayValue, angular, lengthUnit);
                   applied++;
                   appliedNames.Add(fullName);
                 }
@@ -442,9 +447,14 @@ namespace Velum.UI.DocumentTemplates
         {
           try
           {
-            bool angular = VelumTemplateUnitsRules.IsAngularDimensionType(ReadDimensionParamTypeSafe(dim));
-            dim.SystemValue = VelumTemplateUnitsRules.ConvertDisplayToSystemValue(
-                displayValue, angular, lengthUnit);
+            int paramType = ReadDimensionParamTypeSafe(dim);
+            bool angular = VelumTemplateUnitsRules.IsAngularDimensionType(paramType);
+            bool integer = VelumTemplateUnitsRules.IsIntegerDimensionType(paramType);
+            // Счётный (целочисленный) размер безразмерен — пишем число как есть (случай 77).
+            dim.SystemValue = integer
+                ? displayValue
+                : VelumTemplateUnitsRules.ConvertDisplayToSystemValue(
+                    displayValue, angular, lengthUnit);
             return true;
           }
           catch (Exception sysEx)

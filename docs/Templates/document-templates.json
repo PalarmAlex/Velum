@@ -1,6 +1,6 @@
 {
   "schemaVersion": "templates-catalog/2",
-  "nextFolderId": 11,
+  "nextFolderId": 13,
   "folders": [
     {
       "id": 1,
@@ -57,6 +57,20 @@
       "name": "Косынки",
       "description": "",
       "sortOrder": 4
+    },
+    {
+      "id": 11,
+      "parentId": 1,
+      "name": "Планшайбы",
+      "description": "",
+      "sortOrder": 5
+    },
+    {
+      "id": 12,
+      "parentId": 1,
+      "name": "Полухомуты",
+      "description": "",
+      "sortOrder": 6
     }
   ],
   "templates": [
@@ -272,7 +286,7 @@
       "displayName": "Скоба Z тип",
       "description": "Скоба гнутая типа Z (ступень)",
       "documentType": "part",
-      "templateFile": "Parts\\Зетка_1.prtdot",
+      "templateFile": "Parts\\Скоба_5.prtdot",
       "imageFile": "",
       "parameters": [
         {
@@ -331,7 +345,7 @@
       "displayName": "Скоба П-образная",
       "description": "Скоба гнутая П-образная с прямыми углами. Полки параллельны.",
       "documentType": "part",
-      "templateFile": "Parts\\Жесткость_1.prtdot",
+      "templateFile": "Parts\\Скоба_1.prtdot",
       "imageFile": "",
       "parameters": [
         {
@@ -390,7 +404,7 @@
       "displayName": "Скоба с отгибами",
       "description": "Скоба гнутая с нижними полками, отогнутыми внутрь",
       "documentType": "part",
-      "templateFile": "Parts\\Жесткость_3.prtdot",
+      "templateFile": "Parts\\Скоба_3.prtdot",
       "imageFile": "",
       "parameters": [
         {
@@ -449,7 +463,7 @@
       "displayName": "Скоба С-образная",
       "description": "Три отгиба под 90°, образующие форму «С» (или «U»). В отличие от П-образной, полки направлены в одну сторону",
       "documentType": "part",
-      "templateFile": "Parts\\Жесткость_4.prtdot",
+      "templateFile": "Parts\\Скоба_4.prtdot",
       "imageFile": "",
       "parameters": [
         {
@@ -508,7 +522,7 @@
       "displayName": "Скоба трапециевидная",
       "description": "Скоба гнутая трапециевидная с наклонными боковыми стенками.",
       "documentType": "part",
-      "templateFile": "Parts\\Жесткость_2.prtdot",
+      "templateFile": "Parts\\Скоба_2.prtdot",
       "imageFile": "",
       "parameters": [
         {
@@ -533,7 +547,7 @@
           "name": "D4@Эскиз1",
           "description": "У: угол",
           "type": "number",
-          "defaultValue": "523.5987755983"
+          "defaultValue": "30"
         },
         {
           "name": "D2@Базовая кромка1",
@@ -599,6 +613,124 @@
           "description": "Т: толщина листа",
           "type": "number",
           "defaultValue": "5"
+        }
+      ]
+    },
+    {
+      "templateId": "11",
+      "folderId": 11,
+      "displayName": "Планшайба с отверстиями",
+      "description": "Планшайба с отверстиями",
+      "documentType": "part",
+      "templateFile": "Parts\\Планшайба_1.prtdot",
+      "imageFile": "",
+      "parameters": [
+        {
+          "name": "D1@Эскиз1",
+          "description": "Д1: диаметр центрального отверстия",
+          "type": "number",
+          "defaultValue": "50"
+        },
+        {
+          "name": "D2@Эскиз1",
+          "description": "Д2: диаметр наружный",
+          "type": "number",
+          "defaultValue": "150"
+        },
+        {
+          "name": "D1@Бобышка-Вытянуть1",
+          "description": "Т: толщина",
+          "type": "number",
+          "defaultValue": "10"
+        },
+        {
+          "name": "D1@Эскиз2",
+          "description": "Д3: диаметр отверстия",
+          "type": "number",
+          "defaultValue": "15"
+        },
+        {
+          "name": "D2@Эскиз2",
+          "description": "R: радиус расположения отверстий",
+          "type": "number",
+          "defaultValue": "60"
+        },
+        {
+          "name": "D3@Эскиз2",
+          "description": "КЛ: кол-во отверстий",
+          "type": "number",
+          "defaultValue": "4"
+        }
+      ]
+    },
+    {
+      "templateId": "12",
+      "folderId": 12,
+      "displayName": "Полухомут",
+      "description": "Полухомут гнутый",
+      "documentType": "part",
+      "templateFile": "Parts\\Полухомут_1.prtdot",
+      "imageFile": "",
+      "parameters": [
+        {
+          "name": "D1@Эскиз1",
+          "description": "Н: зазор",
+          "type": "number",
+          "defaultValue": "10"
+        },
+        {
+          "name": "D2@Эскиз1",
+          "description": "RW: радиус внутренний",
+          "type": "number",
+          "defaultValue": "40"
+        },
+        {
+          "name": "D3@Эскиз1",
+          "description": "Д: длина полухомута",
+          "type": "number",
+          "defaultValue": "150"
+        },
+        {
+          "name": "D2@Базовая кромка1",
+          "description": "Ш: ширина полухомута",
+          "type": "number",
+          "defaultValue": "30"
+        },
+        {
+          "name": "D1@Скругление1",
+          "description": "R: радиус скругления",
+          "type": "number",
+          "defaultValue": "10"
+        },
+        {
+          "name": "D2@Эскиз6",
+          "description": "Д: диаметр отверстий",
+          "type": "number",
+          "defaultValue": "13"
+        },
+        {
+          "name": "D1@Эскиз6",
+          "description": "S: межцентровое расстояние отверстий",
+          "type": "number",
+          "defaultValue": "120"
+        },
+        {
+          "name": "Толщина@Листовой металл1",
+          "description": "Т: толщина листа",
+          "type": "number",
+          "defaultValue": "5"
+        },
+        {
+          "name": "Радиус гиба@Листовой металл1",
+          "description": "RG: радиус гиба",
+          "type": "number",
+          "defaultValue": "6"
+        },
+        {
+          "name": "K-фактор@Листовой металл1",
+          "description": "К: коэфф. смещения",
+          "type": "number",
+          "defaultValue": "0.38"
         }
       ]
     }
