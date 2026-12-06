@@ -38,6 +38,8 @@ namespace Velum.SolidHomeostasis
         return VelumSolidProbeCategory.ExportDocumentation;
       if (VelumBlankSizeProperties.IsBlankSizeProbeKey(k))
         return VelumSolidProbeCategory.ExportDocumentation;
+      if (VelumAssemblyFlistProbe.IsFlistProbeKey(k))
+        return VelumSolidProbeCategory.AssemblyPrintList;
       if (VelumProductRegistryIntegrityProbes.IsRegistryProbeKey(k))
         return VelumSolidProbeCategory.HostGlobal;
       return VelumSolidProbeCategory.None;
@@ -149,6 +151,11 @@ namespace Velum.SolidHomeostasis
       // Без активного документа SW допустимы только host-global пробы (реестр и т.п.).
       if (editContext == null || editContext.ActiveDocument == null)
         return false;
+
+      // Пробы *.flist — только для активной сборки; на чертеже/детали не опрашиваются,
+      // и оркестратор отпускает P10 (FLIST — единственный влияющий на P10 в этом контексте).
+      if (category == VelumSolidProbeCategory.AssemblyPrintList)
+        return editContext.IsAssemblyDocument;
 
       if (editContext.IsDrawingDocument)
       {
@@ -399,6 +406,7 @@ namespace Velum.SolidHomeostasis
         || string.Equals(k, ProbeKeyDocumentUnsavedNew, StringComparison.Ordinal)
         || VelumSolidExportDocumentationProbe.TryParseProbeKey(k, out _)
         || VelumBlankSizeProperties.IsBlankSizeProbeKey(k)
+        || VelumAssemblyFlistProbe.IsFlistProbeKey(k)
         || VelumProductRegistryIntegrityProbes.IsRegistryProbeKey(k);
 
     private static bool TrySampleSingleProbe(
@@ -489,6 +497,13 @@ namespace Velum.SolidHomeostasis
         {
           value = ScoreDocumentUnsavedNew(app, ixDoc, out detail);
           return true;
+        }
+
+        if (VelumAssemblyFlistProbe.IsFlistProbeKey(key))
+        {
+          ModelDoc2 assemblyModel =
+              VelumSolidWorksModelDocHelper.TryGetActiveModelDoc2(app, ixDoc);
+          return VelumAssemblyFlistProbe.TrySample(assemblyModel, key, out value, out detail);
         }
 
         if (string.Equals(key, ProbeKeyMaterial, StringComparison.Ordinal))

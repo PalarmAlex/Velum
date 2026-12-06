@@ -1,0 +1,3 @@
+# Формат: Id|Name|Type
+# Name: имя параметра (ключ, по которому хост ищет тип); регистронезависимо
+# Type: text/number/int/bool/enum/date; пусто = text

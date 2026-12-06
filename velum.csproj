@@ -184,6 +184,7 @@
     <Compile Include="ReactiveCore\VelumReactiveCoreBootstrap.cs" />
     <Compile Include="Isida\VelumIsidaHost.cs" />
     <Compile Include="Isida\VelumProblemContextHint.cs" />
+    <Compile Include="Isida\VelumOperatorHintRules.cs" />
     <Compile Include="Isida\VelumAgentRuntimePreferences.cs" />
     <Compile Include="Isida\VelumAgentStimulusSender.cs" />
     <Compile Include="Isida\VelumPulseController.cs" />
@@ -199,6 +200,7 @@
     <Compile Include="SolidHomeostasis\VelumSolidMetricLatchedBadValue.cs" />
     <Compile Include="SolidHomeostasis\VelumSolidMetricLatchRegistry.cs" />
     <Compile Include="SolidHomeostasis\VelumSolidMetricPressureOrchestrator.cs" />
+    <Compile Include="SolidHomeostasis\VelumMetricReleaseRules.cs" />
     <Compile Include="SolidHomeostasis\VelumSolidMetricPressurePauseRegistry.cs" />
     <Compile Include="SolidHomeostasis\VelumSolidMetricPressureHostWrites.cs" />
     <Compile Include="SolidHomeostasis\MetricProbes\VelumSolidProbeCategory.cs" />
@@ -218,6 +220,7 @@
     <Compile Include="SolidHomeostasis\VelumSolidComDispatchHelper.cs" />
     <Compile Include="SolidHomeostasis\MetricProbes\VelumSolidExportDocumentationProbe.cs" />
     <Compile Include="SolidHomeostasis\MetricProbes\VelumSolidBlankSizeProbe.cs" />
+    <Compile Include="SolidHomeostasis\MetricProbes\VelumAssemblyFlistProbe.cs" />
     <Compile Include="SolidHomeostasis\VelumDxfBatchDiagnosticsSession.cs" />
     <Compile Include="SolidHomeostasis\VelumPdfBatchDiagnosticsSession.cs" />
     <Compile Include="SolidHomeostasis\VelumMaterialBatchRow.cs" />

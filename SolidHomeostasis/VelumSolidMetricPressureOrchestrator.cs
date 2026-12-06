@@ -146,9 +146,6 @@ namespace Velum.SolidHomeostasis
 
         VelumSolidMetricCumulativePressureTarget.CollectAllInfluencedParamIds(paramIdsToUpdate);
 
-        var hostGlobalOnlyParams = new HashSet<int>();
-        VelumProductRegistryIntegrityProbes.CollectHostGlobalInfluencedParamIds(hostGlobalOnlyParams);
-
 
 
         foreach (int paramId in paramIdsToUpdate)
@@ -180,12 +177,17 @@ namespace Velum.SolidHomeostasis
 
           // pressureDelta == 0: либо все применимые пробы good, либо в контексте
           // не осталось влияющих проб (смена деталь→сборка и т.п.) — тогда release.
-          bool trustReleaseForParam = trustSolidSnapshotForRelease
-              || hostGlobalOnlyParams.Contains(paramId);
-          if (hasBadInfluencingProbe ||
-              !trustReleaseForParam ||
-              !snapshotCompleteForParam ||
-              !allExplicitGood)
+          //
+          // Кардинальное правило (случай 75): «Плохо» не должно залипать, когда все метрики
+          // параметра отпустили. Если в ПОЛНОМ снимке каждая влияющая проба параметра ЯВНО good
+          // (allExplicitGood ⇒ snapshotCompleteForParam), отпускаем P_i в норму НЕЗАВИСИМО от
+          // доверия к снимку (таймаут/stale COM через VPN). Ложного Well при неизвестности это не
+          // даёт: непрочитанная при таймауте проба отсутствует в снимке → presentCount<
+          // influencingCount → snapshotCompleteForParam=false → release не делается. Учёт
+          // воздействия (RecordEnvironmentProbeRelease) в первом цикле по-прежнему gated by
+          // доверие к снимку — здесь меняем только СОСТОЯНИЕ параметра.
+          if (!VelumMetricReleaseRules.ShouldReleaseParam(
+                  hasBadInfluencingProbe, snapshotCompleteForParam, allExplicitGood))
             continue;
 
           TryComposeFullReleaseWrite(g, paramId, releaseWrites, pulseNumber);

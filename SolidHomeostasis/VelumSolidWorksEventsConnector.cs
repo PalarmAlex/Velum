@@ -635,6 +635,9 @@ namespace Velum.SolidHomeostasis
       // контексте сборки покрыта Modify (edit-target) и Save-обходом (Случай 41).
       NotifyPartGeometryModifiedForCurrentDocument(geometryEdited: false);
       VelumSolidProbeRefreshPlanner.MarkStale(RegenStaleCategories | VelumSolidProbeCategory.ExportDocumentation);
+      // «Обновить» сборки — триггер пересбора пробы *.flist (состав мог измениться). Скан дорогой,
+      // поэтому выполняется только по этому событию и по Save, но не на «тихой» пульсации.
+      VelumSolidProbeRefreshPlanner.MarkStale(VelumSolidProbeCategory.AssemblyPrintList);
       return 0;
     }
 
@@ -812,6 +815,8 @@ namespace Velum.SolidHomeostasis
         return 0;
 
       VelumSolidProbeRefreshPlanner.MarkStale(SaveStaleCategories);
+      // Save сборки — триггер пересбора пробы *.flist (файл и состав могли измениться).
+      VelumSolidProbeRefreshPlanner.MarkStale(VelumSolidProbeCategory.AssemblyPrintList);
       // синхронизация зеркал в реестре
       VelumProductRegistryExportMetaSync.TrySyncStampsAfterSave(_assy as ModelDoc2);
       // Save сборки: в изменённых компонентах pending дописан до Save (OnAssyFileSaveNotify),

@@ -10,6 +10,7 @@ using Velum.Configuration;
 using Velum.SolidHomeostasis;
 using Velum.UI.ProductRegistry;
 using Xarial.XCad.SolidWorks;
+using OperatorHintFamily = Velum.Isida.VelumOperatorHintRules.OperatorHintFamily;
 
 namespace Velum.Isida
 {
@@ -23,14 +24,6 @@ namespace Velum.Isida
     /// Зона стилевой активации «норма» (см. HomeostasisCalculator / StyleActivations[2]).
     /// </summary>
     private const int StyleZoneNormal = 2;
-
-    private enum OperatorHintFamily
-    {
-      None = 0,
-      PdfExport,
-      DxfExport,
-      Registry
-    }
 
     /// <summary>
     /// Вычисляет, есть ли проблема, и имя <see cref="AppGlobalState.DominantParam"/> (источник активных стилей).
@@ -202,6 +195,7 @@ namespace Velum.Isida
       bool pdf = false;
       bool dxf = false;
       bool registry = false;
+      bool printList = false;
 
       foreach (KeyValuePair<string, float> kv in snap)
       {
@@ -221,6 +215,16 @@ namespace Velum.Isida
           continue;
         }
 
+        // Пробы *.flist — отдельная семья (рецепт «Файл пакетной печати» сборки). Без ветки
+        // FLIST-проба не попадала ни в pdf, ни в dxf, ни в registry → семья = None → среди
+        // кандидатов рефлексов стиля «документация» {64,65,73,81} брался Min()=64 (DXF),
+        // и подсказка ложно указывала «Экспорт DXF» вместо «Файл пакетной печати».
+        if (VelumAssemblyFlistProbe.IsFlistProbeKey(probeKey))
+        {
+          printList = true;
+          continue;
+        }
+
         if (VelumSolidExportDocumentationProbe.IsPdfProbeKey(probeKey))
           pdf = true;
         else if (VelumSolidExportDocumentationProbe.IsDxfProbeKey(probeKey))
@@ -228,35 +232,19 @@ namespace Velum.Isida
       }
 
       // Документные пробы важнее host-global (реестр), если обе горят.
-      if (pdf)
-        return OperatorHintFamily.PdfExport;
-      if (dxf)
-        return OperatorHintFamily.DxfExport;
-      if (registry)
-        return OperatorHintFamily.Registry;
-      return OperatorHintFamily.None;
+      return VelumOperatorHintRules.ResolvePreferredFamily(pdf, dxf, printList, registry);
     }
 
     private static OperatorHintFamily ClassifyOperatorAction(
         int actionId,
         IReadOnlyDictionary<int, string> actionNames)
     {
-      if (actionNames == null || !actionNames.TryGetValue(actionId, out string name) ||
-          string.IsNullOrWhiteSpace(name))
+      if (actionNames == null || !actionNames.TryGetValue(actionId, out string name))
         return OperatorHintFamily.None;
 
-      if (ContainsToken(name, "PDF"))
-        return OperatorHintFamily.PdfExport;
-      if (ContainsToken(name, "DXF"))
-        return OperatorHintFamily.DxfExport;
-      if (ContainsToken(name, "реестр") || ContainsToken(name, "реестра"))
-        return OperatorHintFamily.Registry;
-      return OperatorHintFamily.None;
-    }
-
-    private static bool ContainsToken(string text, string token)
-    {
-      return text.IndexOf(token, StringComparison.OrdinalIgnoreCase) >= 0;
+      // Классификация по имени вынесена в чистое ядро VelumOperatorHintRules (регресс-тест):
+      // токен «печат» раньше PDF/DXF, чтобы сборка не сваливалась в экспорт чертежей.
+      return VelumOperatorHintRules.ClassifyActionName(name);
     }
 
     private static IReadOnlyDictionary<int, string> TryBuildOperatorActionNameMap()

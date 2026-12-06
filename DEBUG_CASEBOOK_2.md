@@ -1505,3 +1505,52 @@
 - **E125. `Feature.GetSpecificFeature2()` возвращает `null`, а `ModifyDefinition` возвращает ложный `true` без изменения геометрии, если фича НЕ выбрана. Перед `GetSpecificFeature2`/`ModifyDefinition` вызывать `Feature.Select2(false, 0)`.** Связка симптомов «`GetSpecificFeature2=null` + `ModifyDefinition=true` без эффекта» — маркер отсутствия выбора фичи. Логировать результат `Select2` и `GetType().FullName` объекта `GetDefinition` — отличает «нет выбора» от «не тот интерфейс» от «переопределение шаблона». Случай 73 (доработка 5) **[A]**.
 - **E126. Толщина/радиус гиба в шаблоне листовой детали часто являются РАЗМЕРАМИ, а не свойствами `ISheetMetalFeatureData`: толщина может управляться глобальной переменной (`Толщина@Листовой металл` = глобальная `Толщина`), радиус — размером `D1@Листовой металл`. Запись в `smData.Thickness`/`BendRadius`+`ModifyDefinition` тогда меняет только «значение по умолчанию», а геометрия берётся из размера.** Признак: read-back свойства показывает НОВОЕ значение, а деталь дефолтная; K-фактор при этом применяется (не перекрыт размером). Как писать: толщина — глобальная переменная через `IEquationMgr.GlobalVariable[i]` + `Equation[i] = "\"Имя\" = значение"`; радиус — найти D-размер по ТЕКУЩЕМУ значению свойства (перебор `D1..D20@<фича>` и `@<фича без числового суффикса>`, сравнение значений), затем `Parameter(name).SystemValue`/`SetParameterValue`. Имена размеров могут быть БЕЗ числового суффикса фичи («Листовой металл», а `Feature.Name` = «Листовой металл1»). Случай 73 (доработка 7) **[A]**. Проверять на живом: read-back через `GetParameterValue`/`smData` после записи.
 - **E127. Имя листового параметра в карточке может содержать числовой суффикс фичи («Листовой металл1»), которого НЕТ в имени размера («Толщина@Листовой металл»). Перед записью пробовать оба варианта: `<имя>@<Feature.Name>` и `<имя>@<Feature.Name без числового суффикса>`.** Толщина в шаблоне — часто именованный размер, а не D-номер; K-фактор — D-размер, но безразмерный: при поиске по значению НЕ умножать `SystemValue` на `MeterToUnitFactor` (иначе 0.38 превращается в 380 и не совпадает). `NewDocument` из `.prtdot` НЕ переносит уравнения/глобальные переменные (`EquationMgr.GetCount()=0`) — запись в глобальную переменную в новом документе бесполезна, хотя в файле-шаблоне она есть. Случай 73 (доработка 8) **[A]**. Проверять read-back.
+
+## Случай 74. При горящей метрике «файл пакетной печати» форма выбора влияний подсвечивает «Экспорт DXF» вместо «Файл пакетной печати»
+
+- **Дата / сборка:** 2026-12-06 / Debug.
+- **Симптом:** у сохранённой сборки горит FLIST-метрика (нет/устарел `*.flist`), панель в состоянии проблемы; в форме `VelumOperatorInfluencesPickerForm` подсвечивается рекомендуемое воздействие «Запуск экспорта DXF» (id 64), а не «Файл пакетной печати» (id 81). Воспроизводится когда reflex-кандидаты стиля «документация` содержат и DXF, и печать.
+- **Область:** подсказка оператору — `Isida\VelumProblemContextHint.cs` (`TryGetSuggestedOperatorInfluenceActionId` → `ResolvePreferredFamily` → `ResolvePreferredFamilyFromPressingProbes`, `ClassifyOperatorAction`); данные гомеостаза `%ProgramData%\VELUM\Data\Reflexes\GeneticReflexes.dat`.
+- **Гипотезы и проверки:**
+  1. Рефлекс не возвращает id 81 — **опровергнуто**: `GeneticReflexes.dat` для стиля Level2=22 («документация») содержит `InfluenceActionIds = 64,65,73,81` (DXF, PDF, габарит, печать) — кандидат есть.
+  2. `ClassifyOperatorAction` не распознаёт имя «Файл пакетной печати» — **опровергнуто** для текущего кода (токен «печат» есть), но ДО фикса проверка «печат» шла ПОСЛЕ DXF/PDF-веток и не спасала, т.к. семья и так была `None`.
+  3. `ResolvePreferredFamilyFromPressingProbes` не распознаёт FLIST-пробы → **корень**.
+- **Корень:** цепочка —
+  - `ResolvePreferredFamilyFromPressingProbes` перебирал снимок gate и распознавал только registry / PDF / DXF-пробы;
+  - FLIST-пробы (`Velum.Assembly.Flist.FileExists`, `…IsOutdated`) не попадали ни в одну ветку → `family = None`;
+  - при `family == None` сужение по семье пропускается и берётся `candidates.Min()`;
+  - `min{64,65,73,81} = 64` → ложная подсветка «Экспорт DXF».
+- **Доказательство:** `VelumProblemContextHint.cs` (до правки): в `ResolvePreferredFamilyFromPressingProbes` не было ни `IsFlistProbeKey`, ни переменной `printList`; ниже `if (family != None) {…}` иначе `return candidates.Min();`.
+- **Исправление:**
+  - `VelumProblemContextHint.ResolvePreferredFamilyFromPressingProbes`: ветка `VelumAssemblyFlistProbe.IsFlistProbeKey(probeKey) → printList`; приоритет возврата `pdf → dxf → printList → registry` (документные пробы важнее host-global реестра).
+  - `ClassifyOperatorAction`: токен «печат» проверяется раньше PDF/DXF (страховка от сваливания сборки в экспорт чертежей).
+  - Чистое ядро (`ClassifyActionName`, `ResolvePreferredFamily`, enum `OperatorHintFamily`) вынесено в новый `Isida\VelumOperatorHintRules.cs` (реализовано как `public`, т.к. xUnit требует public-класс, а internal-enum в сигнатуре public-метода → CS0051). `VelumProblemContextHint` использует его через `using … = VelumOperatorHintRules.OperatorHintFamily`.
+  - `velum.csproj`: добавлен `<Compile Include="Isida\VelumOperatorHintRules.cs" />`.
+- **Проверка:** регресс `tests\VelumOperatorHintRulesTests.cs` (классификация имени + приоритет семей, в т.ч. «только FLIST → PrintList»); `dotnet test` → 699 passed; `velum.csproj` Debug → EXIT=0. Ручная проверка подсветки в живой форме — ожидается (COM-часть тестом не покрывается).
+- **Эвристики:** → E128.
+
+## Эвристики (случай 74)
+
+- **E128. Семейно-ориентированная подсказка оператору: новый класс метрик-проб обязан иметь СВОЮ ветку и в классификаторе проб (`ResolvePreferredFamilyFromPressingProbes`), и в классификаторе имён операторов (`ClassifyActionName`), и в приоритетном списке возврата семьи.** Если проба не распознана ни одной веткой, семья = `None`, сужение пропускается и срабатывает `fallback = candidates.Min()` — подсветится воздействие с наименьшим id (часто DXF), а не релевантное. Симптом-маркер: «горит метрика X, а подсвечивается совершенно другой оператор». Добавление метрики-пробы = правка минимум в 3 местах probe→family, name→family, порядок приоритета. Случай 74 **[A]**.
+
+## Случай 75. Метрики отпустили (плашки погасли), а состояние панели остаётся «Плохо»; залипание чаще через VPN **[D→A]**
+
+- **Дата / сборка:** 2026-12-06 / Debug.
+- **Симптом:** все плашки метрик погасли (например, создан `*.flist`, PDF/DXF актуальны), но общее состояние панели = «Плохо», строка «Актуальная проблема» указывает на P10 «Экспортная документация». Не проходит само; снимается кнопкой «Н» (`ShakeToNormHomeostasis`). Периодически на других метриках; чаще через VPN.
+- **Область:** оркестратор давления `SolidHomeostasis\VelumSolidMetricPressureOrchestrator.cs`; гейт `VelumSolidEnvironmentGate.SnapshotUntrustworthy`; целевой композер `VelumSolidMetricCumulativePressureTarget.TryEvaluateParamFromSnapshot`. Группа «статус ↔ плашки» (случаи 27, 37, 38, 39, 40, 44; эвристики E53, E66–E70, E74; раздел 4.2 спорных).
+- **Гипотезы и проверки:**
+  1. Плашки не гаснут (gate не обновляется после release метрики) — **опровергнуто**: плашки гаснут (проба реально good в снимке).
+  2. Доминант P10 не пересчитывается (баг калькулятора) — **опровергнуто**: доминант считается по `param.Value`, а `Value` не возвращается в норму, т.к. нет release-write.
+  3. Release P10 блокируется гейтом `SnapshotUntrustworthy` — **корень**.
+- **Корень:** асимметрия engage/release в `TryBuildHostWritesBeforeGomeostasis`:
+  - **engage** давления пишется БЕЗ проверки доверия к снимку (`pressureDelta != 0` → запись);
+  - **release** был закрыт гейтом `trustReleaseForParam = trustSolidSnapshotForRelease || hostGlobalOnlyParams.Contains(paramId)`, где `trustSolidSnapshotForRelease = !SnapshotUntrustworthy`;
+  - через VPN COM-опрос часто таймаутит (`SolidProbeTimeoutMs=2500`) → `SnapshotUntrustworthy=true` → `pressureDelta==0` (все good), но release **пропускается** → P10 остаётся прижатым → «Плохо» залипает.
+- **Доказательство:** `VelumSolidMetricPressureOrchestrator.cs` (до правки): `if (hasBadInfluencingProbe || !trustReleaseForParam || !snapshotCompleteForParam || !allExplicitGood) continue;` — при `trustReleaseForParam=false` release недостижим даже при `allExplicitGood=true`.
+- **Исправление (кардинальное):** release параметра отвязан от доверия к снимку. Новое чистое правило `SolidHomeostasis\VelumMetricReleaseRules.cs` (`ShouldReleaseParam(hasBad, complete, allGood) = !hasBad && complete && allGood`). В оркестраторе условие release заменено на `if (!VelumMetricReleaseRules.ShouldReleaseParam(...)) continue;` — `trustReleaseForParam` и `hostGlobalOnlyParams` из ветки release убраны. Ложного Well при неизвестности НЕТ: непрочитанная при таймауте проба отсутствует в снимке → `snapshotCompleteForParam=false` → release не делается. Учёт воздействия (`RecordEnvironmentProbeRelease`) в первом цикле по-прежнему gated by доверие — меняется только состояние параметра. `velum.csproj`: добавлен `VelumMetricReleaseRules.cs`.
+- **Проверка:** регресс `tests\VelumMetricReleaseRulesTests.cs` (release при all-good+complete игнорирует недоверие; при неполном снимке release нет — ложного Well нет); `dotnet test` → 708 passed; `velum.csproj` Debug → EXIT=0. Ручная проверка живого залипания через VPN — ожидается.
+- **Эвристики:** → E129.
+
+## Эвристики (случай 75)
+
+- **E129. Engage/release давления метрик среды должен быть СИММЕТРИЧЕН по доверию к снимку: если давление можно НАЛОЖИТЬ по снимку без проверки его достоверности, то и снять (release в норму) надо по тому же критерию — «все влияющие пробы явно good в полном снимке».** Иначе при таймауте COM (VPN, сетевой том) `SnapshotUntrustworthy` блокирует только release → «Плохо» залипает при погасших плашках. Критерий release — чистая функция `ShouldReleaseParam(!hasBad && snapshotCompleteForParam && allExplicitGood)`; неполнота снимка (проба не прочитана) сама по себе защищает от ложного Well, отдельный гейт доверия для release НЕ нужен. Симптом-маркер: «плашки погасли, а Плохо не отпускает; снимается только кнопкой Н». Случай 75 **[A]** (чистое правило покрыто тестом; живой прогон через VPN — ручная проверка).

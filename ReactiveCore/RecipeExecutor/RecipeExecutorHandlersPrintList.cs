@@ -167,6 +167,7 @@ namespace Velum.ReactiveCore
             "Создан файл пакетной печати:\n" + targetPath + "\n\nPDF-файлов: " + scan.PdfPaths.Count,
             Caption, MessageBoxButtons.OK, MessageBoxIcon.Information);
         Logger.Info("Velum build_print_list: created " + targetPath + " items=" + scan.PdfPaths.Count);
+        NotifyPrintListProbeStale();
         result = new RecipeStepExecutionResult(
             index, "invoke", true, false, "created:" + targetPath, true);
         return true;
@@ -182,6 +183,7 @@ namespace Velum.ReactiveCore
             "Файл пакетной печати соответствует текущему составу сборки.\n" + targetPath,
             Caption, MessageBoxButtons.OK, MessageBoxIcon.Information);
         Logger.Info("Velum build_print_list: in-sync " + targetPath);
+        NotifyPrintListProbeStale();
         result = new RecipeStepExecutionResult(index, "invoke", true, false, "in_sync:" + targetPath, true);
         return true;
       }
@@ -213,6 +215,7 @@ namespace Velum.ReactiveCore
           "\n\nPDF-файлов: " + scan.PdfPaths.Count,
           Caption, MessageBoxButtons.OK, MessageBoxIcon.Information);
       Logger.Info("Velum build_print_list: synced " + targetPath + " items=" + scan.PdfPaths.Count);
+      NotifyPrintListProbeStale();
       result = new RecipeStepExecutionResult(index, "invoke", true, false, "synced:" + targetPath, true);
       return true;
     }
@@ -307,6 +310,23 @@ namespace Velum.ReactiveCore
       catch
       {
         return string.Empty;
+      }
+    }
+
+    /// <summary>
+    /// Помечает пробы <c>*.flist</c> устаревшими, чтобы метрика наличия/версии пересобралась
+    /// после создания или синхронизации файла (иначе давление не снимется до следующего Save/Update сборки).
+    /// </summary>
+    private static void NotifyPrintListProbeStale()
+    {
+      try
+      {
+        Velum.SolidHomeostasis.VelumSolidProbeRefreshPlanner
+            .MarkStale(Velum.SolidHomeostasis.VelumSolidProbeCategory.AssemblyPrintList);
+      }
+      catch
+      {
+        // Метрика среды не должна влиять на успех рецепта.
       }
     }
   }

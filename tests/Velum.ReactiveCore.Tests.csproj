@@ -62,6 +62,7 @@
     <Compile Include="..\ReactiveCore\VelumPdfOutdatedRules.cs" Link="src\VelumPdfOutdatedRules.cs" />
     <Compile Include="..\ReactiveCore\Export\VelumDxfGeometryStampRules.cs" Link="src\VelumDxfGeometryStampRules.cs" />
     <Compile Include="..\ReactiveCore\Export\VelumPrintListFlistRules.cs" Link="src\VelumPrintListFlistRules.cs" />
+    <Compile Include="..\Isida\VelumOperatorHintRules.cs" Link="src\VelumOperatorHintRules.cs" />
     <Compile Include="..\ReactiveCore\VelumDocumentPropertyTypeDisplayRules.cs" Link="src\VelumDocumentPropertyTypeDisplayRules.cs" />
     <Compile Include="..\Common\DocumentProperties\VelumDocumentPropertyChoiceRules.cs" Link="src\VelumDocumentPropertyChoiceRules.cs" />
     <Compile Include="..\Common\ProductRegistry\VelumProductRegistryLinkFolderRules.cs" Link="src\VelumProductRegistryLinkFolderRules.cs" />
@@ -78,6 +79,7 @@
     <Compile Include="..\Common\ProductRegistry\Integrity\VelumProductRegistryProblemKindPriority.cs" Link="src\VelumProductRegistryProblemKindPriority.cs" />
     <Compile Include="..\Common\ProductRegistry\Integrity\VelumProductRegistryProblemCache.cs" Link="src\VelumProductRegistryProblemCache.cs" />
     <Compile Include="..\SolidHomeostasis\VelumSolidEnvironmentGate.cs" Link="src\VelumSolidEnvironmentGate.cs" />
+    <Compile Include="..\SolidHomeostasis\VelumMetricReleaseRules.cs" Link="src\VelumMetricReleaseRules.cs" />
     <Compile Include="..\Common\ProductRegistry\Integrity\VelumProductRegistryIntegrityProbes.cs" Link="src\VelumProductRegistryIntegrityProbes.cs" />
   </ItemGroup>
 
@@ -138,6 +140,8 @@
     <Compile Include="VelumTemplateCatalogRulesTests.cs" />
     <Compile Include="VelumTemplateUnitsRulesTests.cs" />
     <Compile Include="VelumPrintListFlistRulesTests.cs" />
+    <Compile Include="VelumOperatorHintRulesTests.cs" />
+    <Compile Include="VelumMetricReleaseRulesTests.cs" />
   </ItemGroup>
 
 </Project>

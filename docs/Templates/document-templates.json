@@ -1,6 +1,6 @@
 {
   "schemaVersion": "templates-catalog/2",
-  "nextFolderId": 7,
+  "nextFolderId": 9,
   "folders": [
     {
       "id": 1,
@@ -36,6 +36,20 @@
       "name": "Уголки",
       "description": "",
       "sortOrder": 1
+    },
+    {
+      "id": 7,
+      "parentId": 1,
+      "name": "Швеллеры",
+      "description": "",
+      "sortOrder": 2
+    },
+    {
+      "id": 8,
+      "parentId": 1,
+      "name": "Зетки",
+      "description": "",
+      "sortOrder": 3
     }
   ],
   "templates": [
@@ -136,8 +150,8 @@
     {
       "templateId": "3",
       "folderId": 6,
-      "displayName": "Уголок гнутый без отверстий",
-      "description": "Уголок гнутый без отверстий",
+      "displayName": "Уголок гнутый",
+      "description": "Уголой гнутый без отверстий",
       "documentType": "part",
       "templateFile": "Parts\\Уголок_1.prtdot",
       "imageFile": "",
@@ -156,15 +170,151 @@
         },
         {
           "name": "D2@Базовая кромка1",
-          "description": "Д: Длина",
+          "description": "Д: Длина уголка",
           "type": "number",
           "defaultValue": "100"
         },
         {
           "name": "D1@Скругление1",
-          "description": "R: Радиус гиба",
+          "description": "R: Скругление углов",
           "type": "number",
           "defaultValue": "5"
+        },
+        {
+          "name": "Толщина@Листовой металл1",
+          "description": "Т: Толщина листа",
+          "type": "number",
+          "defaultValue": "5"
+        },
+        {
+          "name": "Радиус гиба@Листовой металл1",
+          "description": "RG: Радиус гиба",
+          "type": "number",
+          "defaultValue": "6"
+        },
+        {
+          "name": "K-фактор@Листовой металл1",
+          "description": "К: коэфф. смещения",
+          "type": "number",
+          "defaultValue": "0.38"
+        }
+      ]
+    },
+    {
+      "templateId": "4",
+      "folderId": 7,
+      "displayName": "Швеллер гнутый",
+      "description": "Швеллер гнутый без отверстий",
+      "documentType": "part",
+      "templateFile": "Parts\\Швеллер_1.prtdot",
+      "imageFile": "",
+      "parameters": [
+        {
+          "name": "D1@Эскиз1",
+          "description": "П1: Полка 1",
+          "type": "number",
+          "defaultValue": "50"
+        },
+        {
+          "name": "D2@Эскиз1",
+          "description": "П2: Полка 2",
+          "type": "number",
+          "defaultValue": "50"
+        },
+        {
+          "name": "D3@Эскиз1",
+          "description": "Ш: Ширина",
+          "type": "number",
+          "defaultValue": "100"
+        },
+        {
+          "name": "D2@Базовая кромка1",
+          "description": "Д: Длина швеллера",
+          "type": "number",
+          "defaultValue": "100"
+        },
+        {
+          "name": "D1@Скругление1",
+          "description": "R: Скругление углов",
+          "type": "number",
+          "defaultValue": "5"
+        },
+        {
+          "name": "Толщина@Листовой металл1",
+          "description": "Т: Толщина листа",
+          "type": "number",
+          "defaultValue": "5"
+        },
+        {
+          "name": "Радиус гиба@Листовой металл1",
+          "description": "RG: Радиус гиба",
+          "type": "number",
+          "defaultValue": "6"
+        },
+        {
+          "name": "K-фактор@Листовой металл1",
+          "description": "К: Коэфф. смещения",
+          "type": "number",
+          "defaultValue": "0.38"
+        }
+      ]
+    },
+    {
+      "templateId": "5",
+      "folderId": 8,
+      "displayName": "Гнутая зетка",
+      "description": "Гнутая зетка",
+      "documentType": "part",
+      "templateFile": "Parts\\Зетка_1.prtdot",
+      "imageFile": "",
+      "parameters": [
+        {
+          "name": "D1@Эскиз1",
+          "description": "П1: Полка 1",
+          "type": "number",
+          "defaultValue": "50"
+        },
+        {
+          "name": "D2@Эскиз1",
+          "description": "П2: Полка 2",
+          "type": "number",
+          "defaultValue": "50"
+        },
+        {
+          "name": "D3@Эскиз1",
+          "description": "П3: Полка 3",
+          "type": "number",
+          "defaultValue": "50"
+        },
+        {
+          "name": "D2@Базовая кромка1",
+          "description": "Д: Длина профиля",
+          "type": "number",
+          "defaultValue": "100"
+        },
+        {
+          "name": "D1@Скругление1",
+          "description": "R: Скругление углов",
+          "type": "number",
+          "defaultValue": "5"
+        },
+        {
+          "name": "Толщина@Листовой металл1",
+          "description": "Т: Толщина листа",
+          "type": "number",
+          "defaultValue": "5"
+        },
+        {
+          "name": "Радиус гиба@Листовой металл1",
+          "description": "R: Радиус гиба",
+          "type": "number",
+          "defaultValue": "6"
+        },
+        {
+          "name": "K-фактор@Листовой металл1",
+          "description": "К: Коэфф. смещения",
+          "type": "number",
+          "defaultValue": "0.38"
         }
       ]
     }
