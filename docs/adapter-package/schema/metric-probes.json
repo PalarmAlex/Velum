@@ -85,6 +85,11 @@
       "key": "Velum.Assembly.Flist.IsOutdated",
       "label": "FLIST: файл устарел",
       "description": "Состав файла пакетной печати не соответствует текущему составу сборки"
+    },
+    {
+      "key": "Velum.Registry.HasFlistProblems",
+      "label": "Реестр: проблемы FLIST",
+      "description": "Флот FLIST в реестре изделий: нет файла пакетной печати или файл устарел."
     }
   ]
 }

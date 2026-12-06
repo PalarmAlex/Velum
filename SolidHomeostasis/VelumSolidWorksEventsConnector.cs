@@ -819,6 +819,10 @@ namespace Velum.SolidHomeostasis
       VelumSolidProbeRefreshPlanner.MarkStale(VelumSolidProbeCategory.AssemblyPrintList);
       // синхронизация зеркал в реестре
       VelumProductRegistryExportMetaSync.TrySyncStampsAfterSave(_assy as ModelDoc2);
+      // FLIST-зеркало: при сохранении сборки снимаем снимок наличия файла пакетной
+      // печати и расхождения его состава с составом сборки (closed-скан читает зеркало).
+      Velum.UI.ProductRegistry.VelumProductRegistryFlistMirrorSync
+          .TrySyncAfterSave(_assy as ModelDoc2);
       // Save сборки: в изменённых компонентах pending дописан до Save (OnAssyFileSaveNotify),
       // но FileSavePostNotify приходит только на саму сборку — зеркала детей в items.json
       // обгоняем вручную (иначе closed-область флот-сканера не увидит устаревшие DXF, E68).

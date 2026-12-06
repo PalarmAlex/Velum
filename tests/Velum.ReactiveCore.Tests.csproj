@@ -77,6 +77,7 @@
     <Compile Include="..\Common\ProductRegistry\Integrity\VelumProductRegistryProblemKind.cs" Link="src\VelumProductRegistryProblemKind.cs" />
     <Compile Include="..\Common\ProductRegistry\Integrity\VelumProductRegistryProblemEntry.cs" Link="src\VelumProductRegistryProblemEntry.cs" />
     <Compile Include="..\Common\ProductRegistry\Integrity\VelumProductRegistryProblemKindPriority.cs" Link="src\VelumProductRegistryProblemKindPriority.cs" />
+    <Compile Include="..\Common\ProductRegistry\Integrity\VelumProductRegistryFlistRules.cs" Link="src\VelumProductRegistryFlistRules.cs" />
     <Compile Include="..\Common\ProductRegistry\Integrity\VelumProductRegistryProblemCache.cs" Link="src\VelumProductRegistryProblemCache.cs" />
     <Compile Include="..\SolidHomeostasis\VelumSolidEnvironmentGate.cs" Link="src\VelumSolidEnvironmentGate.cs" />
     <Compile Include="..\SolidHomeostasis\VelumMetricReleaseRules.cs" Link="src\VelumMetricReleaseRules.cs" />
@@ -140,6 +141,7 @@
     <Compile Include="VelumTemplateCatalogRulesTests.cs" />
     <Compile Include="VelumTemplateUnitsRulesTests.cs" />
     <Compile Include="VelumPrintListFlistRulesTests.cs" />
+    <Compile Include="VelumProductRegistryFlistRulesTests.cs" />
     <Compile Include="VelumOperatorHintRulesTests.cs" />
     <Compile Include="VelumMetricReleaseRulesTests.cs" />
   </ItemGroup>

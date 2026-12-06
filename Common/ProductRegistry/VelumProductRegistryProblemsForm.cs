@@ -495,6 +495,10 @@ namespace Velum.UI
           return "PDF устарел";
         case VelumProductRegistryProblemKind.JunkPdf:
           return "Мусорный PDF";
+        case VelumProductRegistryProblemKind.FlistFileMissing:
+          return "Нет файла пакетной печати";
+        case VelumProductRegistryProblemKind.FlistOutdated:
+          return "Файл пакетной печати устарел";
         default:
           return kind.ToString();
       }

@@ -485,6 +485,9 @@
     <Compile Include="Common\ProductRegistry\Integrity\VelumProductRegistryDuplicateDesignationScanner.cs" />
     <Compile Include="Common\ProductRegistry\Integrity\VelumProductRegistryDxfFleetScanner.cs" />
     <Compile Include="Common\ProductRegistry\Integrity\VelumProductRegistryPdfFleetScanner.cs" />
+    <Compile Include="Common\ProductRegistry\Integrity\VelumProductRegistryFlistRules.cs" />
+    <Compile Include="Common\ProductRegistry\Integrity\VelumProductRegistryFlistFleetScanner.cs" />
+    <Compile Include="Common\ProductRegistry\Integrity\VelumProductRegistryFlistMirrorSync.cs" />
     <Compile Include="Common\ProductRegistry\Integrity\VelumProductRegistryNeedDrawingCommands.cs" />
     <Compile Include="Common\ProductRegistry\Integrity\VelumProductRegistryIntegrityScheduler.cs" />
     <Compile Include="Common\ProductRegistry\Integrity\VelumProductRegistryOpenDocumentsScope.cs" />

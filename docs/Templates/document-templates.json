@@ -1,6 +1,6 @@
 {
   "schemaVersion": "templates-catalog/2",
-  "nextFolderId": 9,
+  "nextFolderId": 11,
   "folders": [
     {
       "id": 1,
@@ -45,11 +45,18 @@
       "sortOrder": 2
     },
     {
-      "id": 8,
+      "id": 9,
       "parentId": 1,
-      "name": "Зетки",
+      "name": "Скобы",
       "description": "",
-      "sortOrder": 3
+      "sortOrder": 4
+    },
+    {
+      "id": 10,
+      "parentId": 1,
+      "name": "Косынки",
+      "description": "",
+      "sortOrder": 4
     }
   ],
   "templates": [
@@ -64,49 +71,49 @@
       "parameters": [
         {
           "name": "D1@Эскиз1",
-          "description": "Ш: Ширина",
+          "description": "Ш: ширина",
           "type": "text",
           "defaultValue": "100"
         },
         {
           "name": "D2@Эскиз1",
-          "description": "В: Высота",
+          "description": "В: высота",
           "type": "text",
           "defaultValue": "100"
         },
         {
           "name": "D1@Бобышка-Вытянуть1",
-          "description": "Т: Толщина",
+          "description": "Т: толщина листа",
           "type": "text",
           "defaultValue": "10"
         },
         {
           "name": "D1@Скругление1",
-          "description": "R: Радиус скругления",
+          "description": "R: радиус скругления",
           "type": "text",
           "defaultValue": "5"
         },
         {
           "name": "D1@Эскиз2",
-          "description": "Д: Диаметр отверстий",
+          "description": "Д: диаметр отверстий",
           "type": "text",
           "defaultValue": "13"
         },
         {
           "name": "D2@Эскиз2",
-          "description": "Х: От края по Х",
+          "description": "Х: от края по Х",
           "type": "number",
           "defaultValue": "15"
         },
         {
           "name": "D3@Эскиз2",
-          "description": "Y: От края по Y",
+          "description": "Y: от края по Y",
           "type": "text",
           "defaultValue": "15"
         },
         {
           "name": "D1@Вырез-Вытянуть1",
-          "description": "H: Глубина выреза",
+          "description": "H: глубина выреза",
           "type": "text",
           "defaultValue": "10"
         }
@@ -123,25 +130,25 @@
       "parameters": [
         {
           "name": "D1@Эскиз1",
-          "description": "Ш: Ширина",
+          "description": "Ш: ширина",
           "type": "text",
           "defaultValue": "100"
         },
         {
           "name": "D2@Эскиз1",
-          "description": "В: Высота",
+          "description": "В: высота",
           "type": "text",
           "defaultValue": "100"
         },
         {
           "name": "D1@Бобышка-Вытянуть1",
-          "description": "Т: Толщина",
+          "description": "Т: толщина листа",
           "type": "text",
           "defaultValue": "10"
         },
         {
           "name": "D1@Скругление1",
-          "description": "R: Радиус скругления",
+          "description": "R: радиус скругления",
           "type": "text",
           "defaultValue": "5"
         }
@@ -158,37 +165,37 @@
       "parameters": [
         {
           "name": "D1@Эскиз1",
-          "description": "П1: Полка 1",
+          "description": "П1: полка 1",
           "type": "number",
           "defaultValue": "50"
         },
         {
           "name": "D2@Эскиз1",
-          "description": "П2: Полка 2",
+          "description": "П2: полка 2",
           "type": "number",
           "defaultValue": "50"
         },
         {
           "name": "D2@Базовая кромка1",
-          "description": "Д: Длина уголка",
+          "description": "Д: длина уголка",
           "type": "number",
           "defaultValue": "100"
         },
         {
           "name": "D1@Скругление1",
-          "description": "R: Скругление углов",
+          "description": "R: скругление углов",
           "type": "number",
           "defaultValue": "5"
         },
         {
           "name": "Толщина@Листовой металл1",
-          "description": "Т: Толщина листа",
+          "description": "Т: толщина листа",
           "type": "number",
           "defaultValue": "5"
         },
         {
           "name": "Радиус гиба@Листовой металл1",
-          "description": "RG: Радиус гиба",
+          "description": "RG: радиус гиба",
           "type": "number",
           "defaultValue": "6"
         },
@@ -211,49 +218,49 @@
       "parameters": [
         {
           "name": "D1@Эскиз1",
-          "description": "П1: Полка 1",
+          "description": "П1: полка 1",
           "type": "number",
           "defaultValue": "50"
         },
         {
           "name": "D2@Эскиз1",
-          "description": "П2: Полка 2",
+          "description": "П2: полка 2",
           "type": "number",
           "defaultValue": "50"
         },
         {
           "name": "D3@Эскиз1",
-          "description": "Ш: Ширина",
+          "description": "Ш: ширина",
           "type": "number",
           "defaultValue": "100"
         },
         {
           "name": "D2@Базовая кромка1",
-          "description": "Д: Длина швеллера",
+          "description": "Д: длина швеллера",
           "type": "number",
           "defaultValue": "100"
         },
         {
           "name": "D1@Скругление1",
-          "description": "R: Скругление углов",
+          "description": "R: скругление углов",
           "type": "number",
           "defaultValue": "5"
         },
         {
           "name": "Толщина@Листовой металл1",
-          "description": "Т: Толщина листа",
+          "description": "Т: толщина листа",
           "type": "number",
           "defaultValue": "5"
         },
         {
           "name": "Радиус гиба@Листовой металл1",
-          "description": "RG: Радиус гиба",
+          "description": "RG: радиус гиба",
           "type": "number",
           "defaultValue": "6"
         },
         {
           "name": "K-фактор@Листовой металл1",
-          "description": "К: Коэфф. смещения",
+          "description": "К: коэфф. смещения",
           "type": "number",
           "defaultValue": "0.38"
         }
@@ -261,22 +268,22 @@
     },
     {
       "templateId": "5",
-      "folderId": 8,
-      "displayName": "Гнутая зетка",
-      "description": "Гнутая зетка",
+      "folderId": 9,
+      "displayName": "Скоба Z тип",
+      "description": "Скоба гнутая типа Z (ступень)",
       "documentType": "part",
       "templateFile": "Parts\\Зетка_1.prtdot",
       "imageFile": "",
       "parameters": [
         {
           "name": "D1@Эскиз1",
-          "description": "П1: Полка 1",
+          "description": "П1: полка 1",
           "type": "number",
           "defaultValue": "50"
         },
         {
           "name": "D2@Эскиз1",
-          "description": "П2: Полка 2",
+          "description": "П2: полка 2",
           "type": "number",
           "defaultValue": "50"
         },
@@ -288,33 +295,310 @@
         },
         {
           "name": "D2@Базовая кромка1",
-          "description": "Д: Длина профиля",
+          "description": "Д: длина профиля",
           "type": "number",
           "defaultValue": "100"
         },
         {
           "name": "D1@Скругление1",
-          "description": "R: Скругление углов",
+          "description": "R: скругление углов",
           "type": "number",
           "defaultValue": "5"
         },
         {
           "name": "Толщина@Листовой металл1",
-          "description": "Т: Толщина листа",
+          "description": "Т: толщина листа",
           "type": "number",
           "defaultValue": "5"
         },
         {
           "name": "Радиус гиба@Листовой металл1",
-          "description": "R: Радиус гиба",
+          "description": "R: радиус гиба",
           "type": "number",
           "defaultValue": "6"
         },
         {
           "name": "K-фактор@Листовой металл1",
-          "description": "К: Коэфф. смещения",
+          "description": "К: коэфф. смещения",
           "type": "number",
           "defaultValue": "0.38"
+        }
+      ]
+    },
+    {
+      "templateId": "6",
+      "folderId": 9,
+      "displayName": "Скоба П-образная",
+      "description": "Скоба гнутая П-образная с прямыми углами. Полки параллельны.",
+      "documentType": "part",
+      "templateFile": "Parts\\Жесткость_1.prtdot",
+      "imageFile": "",
+      "parameters": [
+        {
+          "name": "D1@Эскиз1",
+          "description": "П: полка",
+          "type": "number",
+          "defaultValue": "35"
+        },
+        {
+          "name": "D2@Эскиз1",
+          "description": "В: высота",
+          "type": "number",
+          "defaultValue": "50"
+        },
+        {
+          "name": "D3@Эскиз1",
+          "description": "Ш: ширина",
+          "type": "number",
+          "defaultValue": "100"
+        },
+        {
+          "name": "D2@Базовая кромка1",
+          "description": "Д: длина профиля",
+          "type": "number",
+          "defaultValue": "100"
+        },
+        {
+          "name": "D1@Скругление1",
+          "description": "R: скругление углов",
+          "type": "number",
+          "defaultValue": "5"
+        },
+        {
+          "name": "Толщина@Листовой металл1",
+          "description": "Т: толщина листа",
+          "type": "number",
+          "defaultValue": "5"
+        },
+        {
+          "name": "Радиус гиба@Листовой металл1",
+          "description": "RG: радиус гиба",
+          "type": "number",
+          "defaultValue": "6"
+        },
+        {
+          "name": "K-фактор@Листовой металл1",
+          "description": "К: коэфф. смещения",
+          "type": "number",
+          "defaultValue": "0.38"
+        }
+      ]
+    },
+    {
+      "templateId": "8",
+      "folderId": 9,
+      "displayName": "Скоба с отгибами",
+      "description": "Скоба гнутая с нижними полками, отогнутыми внутрь",
+      "documentType": "part",
+      "templateFile": "Parts\\Жесткость_3.prtdot",
+      "imageFile": "",
+      "parameters": [
+        {
+          "name": "D1@Эскиз1",
+          "description": "П: полка",
+          "type": "number",
+          "defaultValue": "35"
+        },
+        {
+          "name": "D2@Эскиз1",
+          "description": "В: высота",
+          "type": "number",
+          "defaultValue": "50"
+        },
+        {
+          "name": "D3@Эскиз1",
+          "description": "Ш: ширина",
+          "type": "number",
+          "defaultValue": "150"
+        },
+        {
+          "name": "D2@Базовая кромка1",
+          "description": "Д: длина профиля",
+          "type": "number",
+          "defaultValue": "100"
+        },
+        {
+          "name": "D1@Скругление1",
+          "description": "R: скругление углов",
+          "type": "number",
+          "defaultValue": "5"
+        },
+        {
+          "name": "Толщина@Листовой металл1",
+          "description": "Т: толщина листа",
+          "type": "number",
+          "defaultValue": "5"
+        },
+        {
+          "name": "Радиус гиба@Листовой металл1",
+          "description": "RG: радиус гиба",
+          "type": "number",
+          "defaultValue": "6"
+        },
+        {
+          "name": "K-фактор@Листовой металл1",
+          "description": "К: коэфф. смещения",
+          "type": "number",
+          "defaultValue": "0.38"
+        }
+      ]
+    },
+    {
+      "templateId": "9",
+      "folderId": 9,
+      "displayName": "Скоба С-образная",
+      "description": "Три отгиба под 90°, образующие форму «С» (или «U»). В отличие от П-образной, полки направлены в одну сторону",
+      "documentType": "part",
+      "templateFile": "Parts\\Жесткость_4.prtdot",
+      "imageFile": "",
+      "parameters": [
+        {
+          "name": "D1@Эскиз1",
+          "description": "П1: полка 1",
+          "type": "number",
+          "defaultValue": "50"
+        },
+        {
+          "name": "D2@Эскиз1",
+          "description": "П2: полка 2",
+          "type": "number",
+          "defaultValue": "50"
+        },
+        {
+          "name": "D3@Эскиз1",
+          "description": "Ш: ширина",
+          "type": "number",
+          "defaultValue": "70"
+        },
+        {
+          "name": "D2@Базовая кромка1",
+          "description": "Д: длина",
+          "type": "number",
+          "defaultValue": "100"
+        },
+        {
+          "name": "D1@Скругление1",
+          "description": "R: скругление углов",
+          "type": "number",
+          "defaultValue": "5"
+        },
+        {
+          "name": "Толщина@Листовой металл1",
+          "description": "Т: толщина листа",
+          "type": "number",
+          "defaultValue": "5"
+        },
+        {
+          "name": "Радиус гиба@Листовой металл1",
+          "description": "RG: радиус гиба",
+          "type": "number",
+          "defaultValue": "6"
+        },
+        {
+          "name": "K-фактор@Листовой металл1",
+          "description": "К: коэфф. смещения",
+          "type": "number",
+          "defaultValue": "0.38"
+        }
+      ]
+    },
+    {
+      "templateId": "7",
+      "folderId": 9,
+      "displayName": "Скоба трапециевидная",
+      "description": "Скоба гнутая трапециевидная с наклонными боковыми стенками.",
+      "documentType": "part",
+      "templateFile": "Parts\\Жесткость_2.prtdot",
+      "imageFile": "",
+      "parameters": [
+        {
+          "name": "D1@Эскиз1",
+          "description": "П: полка",
+          "type": "number",
+          "defaultValue": "35"
+        },
+        {
+          "name": "D2@Эскиз1",
+          "description": "Ш: ширина верхней полки",
+          "type": "number",
+          "defaultValue": "50"
+        },
+        {
+          "name": "D3@Эскиз1",
+          "description": "В: высота",
+          "type": "number",
+          "defaultValue": "50"
+        },
+        {
+          "name": "D4@Эскиз1",
+          "description": "У: угол",
+          "type": "number",
+          "defaultValue": "523.5987755983"
+        },
+        {
+          "name": "D2@Базовая кромка1",
+          "description": "Д: длина профиля",
+          "type": "number",
+          "defaultValue": "100"
+        },
+        {
+          "name": "D1@Скругление1",
+          "description": "R: скругление углов",
+          "type": "number",
+          "defaultValue": "5"
+        },
+        {
+          "name": "Толщина@Листовой металл1",
+          "description": "Т: толщина листа",
+          "type": "number",
+          "defaultValue": "5"
+        },
+        {
+          "name": "Радиус гиба@Листовой металл1",
+          "description": "RG: радиус гиба",
+          "type": "number",
+          "defaultValue": "6"
+        },
+        {
+          "name": "K-фактор@Листовой металл1",
+          "description": "К: коэфф. смещения",
+          "type": "number",
+          "defaultValue": "0.38"
+        }
+      ]
+    },
+    {
+      "templateId": "10",
+      "folderId": 10,
+      "displayName": "Косынка прямоугольная",
+      "description": "Косынка прямоугольная",
+      "documentType": "part",
+      "templateFile": "Parts\\Косынка_1.prtdot",
+      "imageFile": "",
+      "parameters": [
+        {
+          "name": "D1@Эскиз1",
+          "description": "Ш: ширина",
+          "type": "number",
+          "defaultValue": "50"
+        },
+        {
+          "name": "D2@Эскиз1",
+          "description": "В: высота",
+          "type": "number",
+          "defaultValue": "80"
+        },
+        {
+          "name": "D3@Эскиз1",
+          "description": "Ф: фаска",
+          "type": "number",
+          "defaultValue": "10"
+        },
+        {
+          "name": "D1@Бобышка-Вытянуть1",
+          "description": "Т: толщина листа",
+          "type": "number",
+          "defaultValue": "5"
         }
       ]
     }

@@ -20,6 +20,11 @@ namespace Velum.UI.ProductRegistry
       return string.Equals(GetExtension(filePath), ".sldprt", StringComparison.OrdinalIgnoreCase);
     }
 
+    internal static bool IsAssemblyPath(string filePath)
+    {
+      return string.Equals(GetExtension(filePath), ".sldasm", StringComparison.OrdinalIgnoreCase);
+    }
+
     internal static bool IsDrawingPath(string filePath)
     {
       return string.Equals(GetExtension(filePath), ".slddrw", StringComparison.OrdinalIgnoreCase);

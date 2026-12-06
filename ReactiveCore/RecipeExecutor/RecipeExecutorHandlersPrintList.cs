@@ -167,6 +167,8 @@ namespace Velum.ReactiveCore
             "Создан файл пакетной печати:\n" + targetPath + "\n\nPDF-файлов: " + scan.PdfPaths.Count,
             Caption, MessageBoxButtons.OK, MessageBoxIcon.Information);
         Logger.Info("Velum build_print_list: created " + targetPath + " items=" + scan.PdfPaths.Count);
+        Velum.UI.ProductRegistry.VelumProductRegistryFlistMirrorSync
+            .TrySyncFromKnownState(assemblyPath, true, false);
         NotifyPrintListProbeStale();
         result = new RecipeStepExecutionResult(
             index, "invoke", true, false, "created:" + targetPath, true);
@@ -183,6 +185,8 @@ namespace Velum.ReactiveCore
             "Файл пакетной печати соответствует текущему составу сборки.\n" + targetPath,
             Caption, MessageBoxButtons.OK, MessageBoxIcon.Information);
         Logger.Info("Velum build_print_list: in-sync " + targetPath);
+        Velum.UI.ProductRegistry.VelumProductRegistryFlistMirrorSync
+            .TrySyncFromKnownState(assemblyPath, true, false);
         NotifyPrintListProbeStale();
         result = new RecipeStepExecutionResult(index, "invoke", true, false, "in_sync:" + targetPath, true);
         return true;
@@ -197,6 +201,9 @@ namespace Velum.ReactiveCore
       {
         const string msg = "sync_declined";
         Logger.Info("Velum build_print_list: " + msg + " " + targetPath);
+        // Файл есть, но оператор отказался синхронизировать — фиксируем расхождение состава.
+        Velum.UI.ProductRegistry.VelumProductRegistryFlistMirrorSync
+            .TrySyncFromKnownState(assemblyPath, true, true);
         result = new RecipeStepExecutionResult(index, "invoke", true, false, msg + ":" + targetPath, false);
         return true;
       }
@@ -215,6 +222,8 @@ namespace Velum.ReactiveCore
           "\n\nPDF-файлов: " + scan.PdfPaths.Count,
           Caption, MessageBoxButtons.OK, MessageBoxIcon.Information);
       Logger.Info("Velum build_print_list: synced " + targetPath + " items=" + scan.PdfPaths.Count);
+      Velum.UI.ProductRegistry.VelumProductRegistryFlistMirrorSync
+          .TrySyncFromKnownState(assemblyPath, true, false);
       NotifyPrintListProbeStale();
       result = new RecipeStepExecutionResult(index, "invoke", true, false, "synced:" + targetPath, true);
       return true;

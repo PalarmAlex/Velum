@@ -29,6 +29,7 @@ namespace Velum.ReactiveCore.Tests
       VelumProductRegistryProblemKind.DuplicateDesignation,
       VelumProductRegistryProblemKind.OutdatedDxf,
       VelumProductRegistryProblemKind.OutdatedPdf,
+      VelumProductRegistryProblemKind.FlistOutdated,
       VelumProductRegistryProblemKind.BomDiff,
     };
 
@@ -39,6 +40,7 @@ namespace Velum.ReactiveCore.Tests
       VelumProductRegistryIntegrityProbes.ProbeKeyHasMissingRegistryEntries,
       VelumProductRegistryIntegrityProbes.ProbeKeyHasDxfProblems,
       VelumProductRegistryIntegrityProbes.ProbeKeyHasPdfProblems,
+      VelumProductRegistryIntegrityProbes.ProbeKeyHasFlistProblems,
       VelumProductRegistryIntegrityProbes.ProbeKeyHasDuplicateDesignations,
       Velum.UI.AssemblyRegistry.VelumAssemblyBomDiffProbe.ProbeKey,
     };
@@ -65,6 +67,9 @@ namespace Velum.ReactiveCore.Tests
         case VelumProductRegistryProblemKind.OutdatedPdf:
         case VelumProductRegistryProblemKind.JunkPdf:
           return VelumProductRegistryIntegrityProbes.ProbeKeyHasPdfProblems;
+        case VelumProductRegistryProblemKind.FlistFileMissing:
+        case VelumProductRegistryProblemKind.FlistOutdated:
+          return VelumProductRegistryIntegrityProbes.ProbeKeyHasFlistProblems;
         case VelumProductRegistryProblemKind.BomDiff:
           return Velum.UI.AssemblyRegistry.VelumAssemblyBomDiffProbe.ProbeKey;
         default:

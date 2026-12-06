@@ -27,6 +27,10 @@ namespace Velum.UI.ProductRegistry
     JunkPdf = 22,
 
     // BOM mirror (состав и tracked properties)
-    BomDiff = 30
+    BomDiff = 30,
+
+    // FLIST fleet (пакетная печать FinePrint)
+    FlistFileMissing = 60,
+    FlistOutdated = 61
   }
 }

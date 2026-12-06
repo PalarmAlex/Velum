@@ -97,6 +97,7 @@ namespace Velum.UI.ProductRegistry
     private static bool _dupDesPassActive;
     private static bool _dxfPassActive;
     private static bool _pdfPassActive;
+    private static bool _flistPassActive;
     private static string _lastScopeKey = string.Empty;
     private static VelumProductRegistryStore _store;
     /// <summary>
@@ -532,6 +533,7 @@ namespace Velum.UI.ProductRegistry
         bool dupDesPassActive;
         bool dxfPassActive;
         bool pdfPassActive;
+        bool flistPassActive;
         lock (Gate)
         {
           store = _store;
@@ -541,6 +543,7 @@ namespace Velum.UI.ProductRegistry
           dupDesPassActive = _dupDesPassActive;
           dxfPassActive = _dxfPassActive;
           pdfPassActive = _pdfPassActive;
+          flistPassActive = _flistPassActive;
         }
 
         if (store == null)
@@ -616,6 +619,7 @@ namespace Velum.UI.ProductRegistry
 
         VelumProductRegistryDxfFleetScanner.RevalidateItem(item, writePending: dxfPassActive);
         VelumProductRegistryPdfFleetScanner.RevalidateItem(store, item, writePending: pdfPassActive);
+        VelumProductRegistryFlistFleetScanner.RevalidateItem(item, writePending: _flistPassActive);
 
         string path = item.GetNormalizedPathKey();
         if (!string.IsNullOrEmpty(path))
@@ -1041,6 +1045,14 @@ namespace Velum.UI.ProductRegistry
       if (AbortRunTickIfOpenDocumentsScope())
         return;
 
+      // FLIST fleet — лёгкий проход по зеркалам (без ФС и COM), весь проход в одном
+      // кванте, как дубли обозначений. Не зависит от early-exit по битым ссылкам:
+      // зеркала записывает синхронизатор при Save сборки, здесь только читаем их.
+      passCompleted &= VelumProductRegistryFlistFleetScanner.Tick(
+          store, ref _flistPassActive);
+      if (AbortRunTickIfOpenDocumentsScope())
+        return;
+
       // BOM diff probe — лёгкое сканирование без COM, только чтение JSON.
       // Кратность по настройке: не курсорный проход завершается и коммитится за один тик,
       // поэтому на первом тике цикла он опережал DXF/PDF и поднимал свою метрику раньше.
@@ -1140,6 +1152,7 @@ namespace Velum.UI.ProductRegistry
       VelumProductRegistryProblemCache.Clear();
       VelumProductRegistryDxfFleetScanner.ClearAllKinds();
       VelumProductRegistryPdfFleetScanner.ClearAllKinds();
+      VelumProductRegistryFlistFleetScanner.ClearAllKinds();
     }
 
     private static void AbortDiscoveryPassesUnlocked()
@@ -1174,6 +1187,8 @@ namespace Velum.UI.ProductRegistry
         VelumProductRegistryDxfFleetScanner.DiscardPending();
       if (_pdfPassActive)
         VelumProductRegistryPdfFleetScanner.DiscardPending();
+      if (_flistPassActive)
+        VelumProductRegistryFlistFleetScanner.DiscardPending();
       DiscardBomPendingPassUnlocked();
 
       _brokenCursor = 0;
@@ -1185,6 +1200,7 @@ namespace Velum.UI.ProductRegistry
       _dupDesPassActive = false;
       _dxfPassActive = false;
       _pdfPassActive = false;
+      _flistPassActive = false;
     }
 
     /// <summary>

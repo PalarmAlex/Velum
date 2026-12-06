@@ -50,6 +50,12 @@ namespace Velum.UI.ProductRegistry
         case VelumProductRegistryProblemKind.JunkPdf:
           return 42;
 
+        // FLIST: нет файла важнее расхождения состава.
+        case VelumProductRegistryProblemKind.FlistFileMissing:
+          return 45;
+        case VelumProductRegistryProblemKind.FlistOutdated:
+          return 46;
+
         // BOM mirror — расхождение состава/свойств.
         case VelumProductRegistryProblemKind.BomDiff:
           return 50;

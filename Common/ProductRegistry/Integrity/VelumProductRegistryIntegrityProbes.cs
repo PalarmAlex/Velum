@@ -17,6 +17,7 @@ namespace Velum.UI.ProductRegistry
     internal const string ProbeKeyHasMissingRegistryEntries = "Velum.Registry.HasMissingRegistryEntries";
     internal const string ProbeKeyHasDxfProblems = "Velum.Registry.HasDxfProblems";
     internal const string ProbeKeyHasPdfProblems = "Velum.Registry.HasPdfProblems";
+    internal const string ProbeKeyHasFlistProblems = "Velum.Registry.HasFlistProblems";
     internal const string ProbeKeyHasDuplicateDesignations = "Velum.Registry.HasDuplicateDesignations";
 
     internal const float BadScore = 50f;
@@ -41,6 +42,13 @@ namespace Velum.UI.ProductRegistry
       VelumProductRegistryProblemKind.JunkPdf
     };
 
+    /// <summary>Виды проблем, входящие в метрику «Реестр: проблемы FLIST».</summary>
+    private static readonly VelumProductRegistryProblemKind[] FlistProblemKinds =
+    {
+      VelumProductRegistryProblemKind.FlistFileMissing,
+      VelumProductRegistryProblemKind.FlistOutdated
+    };
+
     /// <summary>
     /// Host-global проба: значение считается без COM (кэш проблем реестра или зеркало BOM) и
     /// достоверно при отсутствии открытого документа SW. Включает пробы реестра
@@ -61,6 +69,7 @@ namespace Velum.UI.ProductRegistry
           || string.Equals(k, ProbeKeyHasMissingRegistryEntries, StringComparison.Ordinal)
           || string.Equals(k, ProbeKeyHasDxfProblems, StringComparison.Ordinal)
           || string.Equals(k, ProbeKeyHasPdfProblems, StringComparison.Ordinal)
+          || string.Equals(k, ProbeKeyHasFlistProblems, StringComparison.Ordinal)
           || string.Equals(k, ProbeKeyHasDuplicateDesignations, StringComparison.Ordinal)
           || string.Equals(k, VelumAssemblyBomDiffProbe.ProbeKey, StringComparison.Ordinal);
     }
@@ -156,6 +165,19 @@ namespace Velum.UI.ProductRegistry
         return true;
       }
 
+      if (string.Equals(k, ProbeKeyHasFlistProblems, StringComparison.Ordinal))
+      {
+        bool bad = VelumProductRegistryProblemCache.HasAnyKind(FlistProblemKinds);
+        value = bad ? BadScore : GoodScore;
+        if (bad)
+        {
+          int n = CountKindsIncludingPending(FlistProblemKinds);
+          detail = "Проблемы FLIST в реестре: " + n;
+        }
+
+        return true;
+      }
+
       // BOM mirror — расхождение состава/свойств компонентов.
       if (string.Equals(k, VelumAssemblyBomDiffProbe.ProbeKey, StringComparison.Ordinal))
       {
@@ -234,6 +256,7 @@ namespace Velum.UI.ProductRegistry
       PublishOne(values, influence, ProbeKeyHasMissingRegistryEntries);
       PublishOne(values, influence, ProbeKeyHasDxfProblems);
       PublishOne(values, influence, ProbeKeyHasPdfProblems);
+      PublishOne(values, influence, ProbeKeyHasFlistProblems);
       PublishOne(values, influence, ProbeKeyHasDuplicateDesignations);
       PublishOne(values, influence, VelumAssemblyBomDiffProbe.ProbeKey);
 

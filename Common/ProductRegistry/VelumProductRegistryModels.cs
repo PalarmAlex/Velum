@@ -111,6 +111,21 @@ namespace Velum.UI.ProductRegistry
     /// <summary>Версия корневого каталога, на которой построен <see cref="_normalizedPathKey"/> (-1 — кэш пуст).</summary>
     private long _pathKeyRootVersion = -1;
 
+    // --- Зеркала файла пакетной печати (*.flist) ---
+
+    /// <summary>
+    /// Зеркало «файл пакетной печати существует» на момент последнего изменения сборки.
+    /// null — ещё не синхронизировано (проблему не ставим). false — файла не было.
+    /// </summary>
+    public bool? FlistFileExists { get; set; }
+
+    /// <summary>
+    /// Зеркало «состав файла пакетной печати расходится с составом сборки»
+    /// на момент последнего изменения сборки. null — не проверялось (файла нет или
+    /// состав не сканировался); true — расхождение зафиксировано.
+    /// </summary>
+    public bool? FlistOutdated { get; set; }
+
     /// <summary>
     /// Нормализованный ключ пути записи (<see cref="VelumProductRegistryStore.NormalizeFilePathKey"/>
     /// от <see cref="FilePath"/>), кэшированный на объекте. Сканеры целостности вызывают его
