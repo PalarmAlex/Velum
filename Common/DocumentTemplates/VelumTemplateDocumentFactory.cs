@@ -277,11 +277,10 @@ namespace Velum.UI.DocumentTemplates
 
       // Единицы длины документа — чтобы перевести значение карточки (мм/ед.) в SystemValue (метры).
       int lengthUnit = VelumTemplateParameterSyncHelper.ReadLengthUnit(doc);
-      double unitFactor = VelumTemplateUnitsRules.MeterToUnitFactor(lengthUnit);
-      if (unitFactor <= 0d)
-        unitFactor = 1000.0;
 
-      // Собираем целевые значения: нормализованное полное имя размера → метры.
+      // Собираем целевые значения: нормализованное полное имя размера → значение в единицах карточки
+      // (мм/ед. длины либо градусы для угловых). Перевод в системные единицы — при записи,
+      // потому что природа размера (линейный/угловой) известна только у COM-размера (случай 74).
       var targets = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
       foreach (KeyValuePair<string, string> kv in paramValues)
       {
@@ -307,7 +306,7 @@ namespace Velum.UI.DocumentTemplates
           continue;
         }
 
-        targets[name] = parsed / unitFactor;
+        targets[name] = parsed;
       }
 
       if (targets.Count == 0)
@@ -335,14 +334,17 @@ namespace Velum.UI.DocumentTemplates
             if (dim != null)
             {
               string fullName = ReadDimensionFullNameSafe(dim);
-              double meters;
-              if (fullName.Length > 0 && targets.TryGetValue(fullName, out meters))
+              double displayValue;
+              if (fullName.Length > 0 && targets.TryGetValue(fullName, out displayValue))
               {
                 try
                 {
-                  // Прямая запись значения размера в метрах (SystemValue) работает и на
-                  // несохранённом документе, созданном из шаблона, в отличие от SetParameterValue.
-                  dim.SystemValue = meters;
+                  // Прямая запись значения размера в системных единицах (SystemValue) работает
+                  // и на несохранённом документе из шаблона, в отличие от SetParameterValue.
+                  // Для угловых размеров SystemValue — радианы, для линейных — метры (случай 74).
+                  bool angular = VelumTemplateUnitsRules.IsAngularDimensionType(ReadDimensionParamTypeSafe(dim));
+                  dim.SystemValue = VelumTemplateUnitsRules.ConvertDisplayToSystemValue(
+                      displayValue, angular, lengthUnit);
                   applied++;
                   appliedNames.Add(fullName);
                 }
@@ -399,23 +401,29 @@ namespace Velum.UI.DocumentTemplates
     /// <summary>
     /// Применяет параметр, недоступный как DisplayDimension (размеры листового металла,
     /// именованные параметры уравнений): сначала прямая запись <c>SystemValue</c> через
-    /// <c>ModelDoc2.Parameter</c>, при неудаче — <c>SetParameterValue</c> в единицах документа.
+    /// <c>ModelDoc2.Parameter</c>, при неудаче — <c>SetParameterValue</c> в единицах карточки.
     /// </summary>
     /// <param name="doc">Документ SolidWorks.</param>
     /// <param name="name">Нормализованное полное имя размера (<c>Толщина@Листовой металл</c>).</param>
-    /// <param name="meters">Значение в метрах (<c>SystemValue</c>).</param>
+    /// <param name="displayValue">Значение в единицах карточки (единицы длины либо градусы).</param>
     /// <param name="lengthUnit">Единицы длины документа (<c>swLengthUnit_e</c>).</param>
     /// <returns>true — значение записано.</returns>
     [HandleProcessCorruptedStateExceptions]
     [SecurityCritical]
-    private static bool TryApplyNonDisplayedParameter(ModelDoc2 doc, string name, double meters, int lengthUnit)
+    private static bool TryApplyNonDisplayedParameter(
+        ModelDoc2 doc, string name, double displayValue, int lengthUnit)
     {
+      double unitFactor = VelumTemplateUnitsRules.MeterToUnitFactor(lengthUnit);
+      if (unitFactor <= 0d)
+        unitFactor = 1000.0;
+
       // Именованные параметры листа (Толщина@…, Радиус гиба@…, K-фактор@…) не являются
       // размерами: Parameter/SetParameterValue их не принимают — пишем через определение
       // фичи листового металла (GetDefinition → ModifyDefinition), случай 73.
+      // Метод-обёртка принимает системные метры, поэтому переводим единицы карточки обратно.
       string sheetMetalError;
       if (VelumTemplateParameterSyncHelper.TryApplySheetMetalFeatureFromMeters(
-          doc, name, meters, lengthUnit, out sheetMetalError))
+          doc, name, displayValue / unitFactor, lengthUnit, out sheetMetalError))
         return true;
       if (!string.IsNullOrEmpty(sheetMetalError))
         Logger.Warning("Velum template: " + sheetMetalError);
@@ -434,7 +442,9 @@ namespace Velum.UI.DocumentTemplates
         {
           try
           {
-            dim.SystemValue = meters;
+            bool angular = VelumTemplateUnitsRules.IsAngularDimensionType(ReadDimensionParamTypeSafe(dim));
+            dim.SystemValue = VelumTemplateUnitsRules.ConvertDisplayToSystemValue(
+                displayValue, angular, lengthUnit);
             return true;
           }
           catch (Exception sysEx)
@@ -449,18 +459,18 @@ namespace Velum.UI.DocumentTemplates
         Logger.Warning("Velum template: ошибка пути Parameter/SystemValue " + name + " — " + ex.Message);
       }
 
-      // Путь 2: SetParameterValue принимает значения в единицах документа.
+      // Путь 2: SetParameterValue принимает значения в единицах документа; для углового
+      // размера единицы — градусы (swDEGREES), для линейного — единицы длины документа.
       try
       {
         ModelDocExtension ext = doc.Extension;
         if (ext == null)
           return false;
 
-        double unitFactor = VelumTemplateUnitsRules.MeterToUnitFactor(lengthUnit);
-        if (unitFactor <= 0d)
-          unitFactor = 1000.0;
-
-        int setResult = ext.SetParameterValue(name, meters * unitFactor, lengthUnit);
+        int angleUnitDegrees = (int)swAngleUnit_e.swDEGREES;
+        int setResult = ext.SetParameterValue(name, displayValue, angleUnitDegrees);
+        if (setResult != 0)
+          setResult = ext.SetParameterValue(name, displayValue, lengthUnit);
         if (setResult == 0)
           return true;
         Logger.Warning("Velum template: SetParameterValue «" + name + "» вернул " + setResult);
@@ -470,6 +480,28 @@ namespace Velum.UI.DocumentTemplates
       {
         Logger.Warning("Velum template: AV/SEH/COM при SetParameterValue " + name + " — " + ex.Message);
         return false;
+      }
+    }
+
+    /// <summary>
+    /// Безопасно читает тип размера (<c>Dimension.GetType()</c> → <c>swDimensionParamType_e</c>);
+    /// при сбое — <c>swDimensionParamTypeUnknown</c>.
+    /// </summary>
+    [HandleProcessCorruptedStateExceptions]
+    [SecurityCritical]
+    private static int ReadDimensionParamTypeSafe(Dimension dim)
+    {
+      if (dim == null)
+        return VelumTemplateUnitsRules.SwDimensionParamTypeUnknown;
+
+      try
+      {
+        return dim.GetType();
+      }
+      catch (Exception ex)
+      {
+        Logger.Warning("Velum template: AV/SEH при GetType размера — " + ex.Message);
+        return VelumTemplateUnitsRules.SwDimensionParamTypeUnknown;
       }
     }
 

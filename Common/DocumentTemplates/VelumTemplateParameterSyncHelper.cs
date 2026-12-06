@@ -1105,14 +1105,90 @@ namespace Velum.UI.DocumentTemplates
     }
 
     /// <summary>
-    /// Безопасно читает значение размера в единицах длины документа.
-    /// Сначала пробуем <c>ModelDocExtension.GetParameterValue(name, units)</c>,
-    /// при сбое — <c>Dimension.SystemValue</c> (метры) с конвертацией в единицы документа.
+    /// Безопасно определяет тип размера (<c>Dimension.GetType()</c> →
+    /// <c>swDimensionParamType_e</c>); при сбое — <c>swDimensionParamTypeUnknown</c>.
     /// </summary>
+    /// <param name="dim">COM-размер SolidWorks.</param>
+    /// <returns>Значение <c>swDimensionParamType_e</c>.</returns>
+    [HandleProcessCorruptedStateExceptions]
+    [SecurityCritical]
+    private static int ReadDimensionParamType(Dimension dim)
+    {
+      if (dim == null)
+        return VelumTemplateUnitsRules.SwDimensionParamTypeUnknown;
+
+      try
+      {
+        return dim.GetType();
+      }
+      catch (AccessViolationException ex)
+      {
+        Logger.Warning("Velum template parameter sync: AV при GetType размера — " + ex.Message);
+      }
+      catch (SEHException ex)
+      {
+        Logger.Warning("Velum template parameter sync: SEH при GetType размера — " + ex.Message);
+      }
+      catch (Exception ex)
+      {
+        Logger.Warning("Velum template parameter sync: ошибка GetType размера — " + ex.Message);
+      }
+      return VelumTemplateUnitsRules.SwDimensionParamTypeUnknown;
+    }
+
+    /// <summary>True — размер угловой (<c>swDimensionParamTypeDoubleAngular</c>).</summary>
+    private static bool IsAngularDimension(Dimension dim)
+      => VelumTemplateUnitsRules.IsAngularDimensionType(ReadDimensionParamType(dim));
+
+    /// <summary>
+    /// Безопасно читает значение размера в единицах карточки: для угловых — в градусах
+    /// (из <c>SystemValue</c> в радианах), для линейных — в единицах длины документа
+    /// (<c>ModelDocExtension.GetParameterValue(name, units)</c>, фолбэк
+    /// <c>Dimension.SystemValue</c> × <c>MeterToUnitFactor</c>).
+    /// </summary>
+    /// <remarks>
+    /// Угловой размер нельзя читать через <c>GetParameterValue(name, lengthUnit)</c>:
+    /// значение хранится в радианах, а метод применяет к нему единицы ДЛИНЫ, из-за чего
+    /// 30° (0.5236 рад) превращаются в 523.6. Для угловых единственный корректный путь —
+    /// <c>Dimension.SystemValue</c> (радианы) с переводом в градусы (случай 74).
+    /// </remarks>
     [HandleProcessCorruptedStateExceptions]
     [SecurityCritical]
     private static double? TryReadDimensionValue(ModelDoc2 doc, Dimension dim, string dimName, int lengthUnit)
     {
+      // Угловой размер: SystemValue — радианы; в карточку пишем градусы.
+      if (IsAngularDimension(dim))
+      {
+        try
+        {
+          double radians = dim.SystemValue;
+          double degrees = VelumTemplateUnitsRules.RadiansToDegrees(radians);
+          Logger.Info("Velum template parameter sync: угловой размер «" + dimName
+              + "» (GetType=" + ReadDimensionParamType(dim) + "), SystemValue="
+              + radians.ToString(CultureInfo.InvariantCulture) + " рад → "
+              + degrees.ToString(CultureInfo.InvariantCulture) + "°");
+          return degrees;
+        }
+        catch (AccessViolationException ex)
+        {
+          Logger.Warning("Velum template parameter sync: AV при чтении углового SystemValue «" +
+              dimName + "» — " + ex.Message);
+          return null;
+        }
+        catch (SEHException ex)
+        {
+          Logger.Warning("Velum template parameter sync: SEH при чтении углового SystemValue «" +
+              dimName + "» — " + ex.Message);
+          return null;
+        }
+        catch (Exception ex)
+        {
+          Logger.Warning("Velum template parameter sync: ошибка чтения углового размера «" +
+              dimName + "» — " + ex.Message);
+          return null;
+        }
+      }
+
       // Основной путь: значение сразу в единицах документа (мм, если настройка — мм).
       // SolidWorks возвращает -1 как маркер ошибки (например, когда полное имя размера
       // не резолвится через GetParameterValue) — в этом случае не принимаем -1 за значение,
@@ -1264,15 +1340,22 @@ namespace Velum.UI.DocumentTemplates
     }
 
     /// <summary>
-    /// Записывает значение общими путями: <c>Dimension.SystemValue</c> (всегда метры) и
-    /// фолбэк <c>ModelDocExtension.SetParameterValue</c> в единицах документа.
+    /// Записывает значение общими путями: <c>Dimension.SystemValue</c> (линейные — метры,
+    /// угловые — радианы) и фолбэк <c>ModelDocExtension.SetParameterValue</c>
+    /// в единицах документа (для угловых — <c>swDEGREES</c>).
     /// </summary>
     /// <param name="doc">Документ шаблона.</param>
     /// <param name="name">Нормализованное имя размера.</param>
-    /// <param name="numberValue">Значение в единицах документа.</param>
+    /// <param name="numberValue">Значение в единицах карточки (единицы длины либо градусы).</param>
     /// <param name="lengthUnit">Единица длины документа (<c>swLengthUnit_e</c>).</param>
     /// <param name="error">Сообщение об ошибке или <c>null</c>.</param>
     /// <returns>true — значение записано.</returns>
+    /// <remarks>
+    /// Признак углового размера определяется по <c>Dimension.GetType()</c>
+    /// (<c>swDimensionParamTypeDoubleAngular</c>). Угловой нельзя писать через
+    /// <c>SetParameterValue(name, value, lengthUnit)</c>: единицы ДЛИНЫ применяются к
+    /// радианам, и 30° улетают в неверную геометрию (случай 74).
+    /// </remarks>
     [HandleProcessCorruptedStateExceptions]
     [SecurityCritical]
     private static bool TryApplyDimensionValue(
@@ -1280,12 +1363,12 @@ namespace Velum.UI.DocumentTemplates
     {
       error = null;
 
-      // Путь 1: прямая запись SystemValue через COM-размер (всегда метры) — работает и на
+      // Путь 1: прямая запись SystemValue через COM-размер — работает и на
       // несохранённом документе, созданном из шаблона, в отличие от SetParameterValue (E112).
+      // Метрическая база зависит от природы размера: метры для линейных, радианы для угловых.
       double unitFactor = VelumTemplateUnitsRules.MeterToUnitFactor(lengthUnit);
       if (unitFactor <= 0d)
         unitFactor = 1000.0;
-      double meters = numberValue / unitFactor;
 
       try
       {
@@ -1306,9 +1389,18 @@ namespace Velum.UI.DocumentTemplates
 
         if (dim != null)
         {
+          bool angular = IsAngularDimension(dim);
+          double systemValue = VelumTemplateUnitsRules.ConvertDisplayToSystemValue(
+              numberValue, angular, lengthUnit);
           try
           {
-            dim.SystemValue = meters;
+            dim.SystemValue = systemValue;
+            if (angular)
+            {
+              Logger.Info("Velum template parameter sync: угловой размер «" + name + "» записан "
+                  + numberValue.ToString(CultureInfo.InvariantCulture) + "° → SystemValue="
+                  + systemValue.ToString(CultureInfo.InvariantCulture) + " рад");
+            }
             return true;
           }
           catch (Exception sysEx)
@@ -1325,7 +1417,9 @@ namespace Velum.UI.DocumentTemplates
             name + "» — " + ex.Message);
       }
 
-      // Путь 2 (фолбэк): SetParameterValue в единицах документа.
+      // Путь 2 (фолбэк): SetParameterValue. Второй аргумент единиц трактуется SW по природе
+      // размера — для угловых это swAngleUnit_e, поэтому градусы передаём со swDEGREES (=0),
+      // а не с единицами длины документа.
       try
       {
         ModelDocExtension ext = doc.Extension;
@@ -1335,7 +1429,11 @@ namespace Velum.UI.DocumentTemplates
           return false;
         }
 
-        int setResult = ext.SetParameterValue(name, numberValue, lengthUnit);
+        int angleUnitDegrees = (int)swAngleUnit_e.swDEGREES;
+        int setResult = ext.SetParameterValue(name, numberValue, angleUnitDegrees);
+        if (setResult == 0)
+          return true;
+        setResult = ext.SetParameterValue(name, numberValue, lengthUnit);
         if (setResult == 0)
           return true;
         error = "Не удалось установить размер «" + name + "» — SetParameterValue вернул " + setResult;

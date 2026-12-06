@@ -115,4 +115,101 @@ public class VelumTemplateUnitsRulesTests
     // Convert.ToInt32(2.9) → 3 (Math.Round default ToEven, не truncation)
     Assert.Equal(3, result);
   }
+
+  // ─── IsAngularDimensionType (случай 74) ─────────────────────────────────────
+
+  [Theory]
+  [InlineData(1, true)]   // swDimensionParamTypeDoubleAngular
+  [InlineData(0, false)]  // swDimensionParamTypeDoubleLinear
+  [InlineData(2, false)]  // swDimensionParamTypeInteger
+  [InlineData(-1, false)] // swDimensionParamTypeUnknown
+  public void IsAngularDimensionType_RecognizesAngularOnly(int paramType, bool expected)
+  {
+    Assert.Equal(expected, VelumTemplateUnitsRules.IsAngularDimensionType(paramType));
+  }
+
+  // ─── RadiansToDegrees / DegreesToRadians (случай 74) ────────────────────────
+
+  [Theory]
+  [InlineData(0.0, 0.0)]
+  [InlineData(0.52359877559829887, 30.0)] // 30° в радианах
+  [InlineData(1.5707963267948966, 90.0)]  // 90°
+  [InlineData(3.1415926535897931, 180.0)] // 180°
+  public void RadiansToDegrees_ConvertsCorrectly(double radians, double expected)
+  {
+    Assert.Equal(expected, VelumTemplateUnitsRules.RadiansToDegrees(radians), precision: 10);
+  }
+
+  [Theory]
+  [InlineData(0.0, 0.0)]
+  [InlineData(30.0, 0.52359877559829887)]
+  [InlineData(90.0, 1.5707963267948966)]
+  [InlineData(180.0, 3.1415926535897931)]
+  public void DegreesToRadians_ConvertsCorrectly(double degrees, double expected)
+  {
+    Assert.Equal(expected, VelumTemplateUnitsRules.DegreesToRadians(degrees), precision: 10);
+  }
+
+  [Theory]
+  [InlineData(30.0)]
+  [InlineData(45.0)]
+  [InlineData(0.5)]
+  [InlineData(179.99)]
+  public void RadiansDegrees_RoundTripPreservesValue(double degrees)
+  {
+    double back = VelumTemplateUnitsRules.RadiansToDegrees(
+        VelumTemplateUnitsRules.DegreesToRadians(degrees));
+    Assert.Equal(degrees, back, precision: 10);
+  }
+
+  // ─── ConvertSystemValueToDisplay / ConvertDisplayToSystemValue (случай 74) ──
+
+  [Fact]
+  public void ConvertSystemValueToDisplay_Angle_RadiansToDegrees_IgnoresLengthUnit()
+  {
+    // 30° = 0.5236 рад. Старый баг: радианы множились на 1000 (мм) → 523.6.
+    double degrees = VelumTemplateUnitsRules.ConvertSystemValueToDisplay(
+        0.52359877559829887, isAngular: true, lengthUnit: 0);
+    Assert.Equal(30.0, degrees, precision: 10);
+  }
+
+  [Fact]
+  public void ConvertSystemValueToDisplay_Linear_MetersToUnit()
+  {
+    Assert.Equal(100.0,
+        VelumTemplateUnitsRules.ConvertSystemValueToDisplay(0.1, isAngular: false, lengthUnit: 0),
+        precision: 12);
+  }
+
+  [Fact]
+  public void ConvertDisplayToSystemValue_Angle_DegreesToRadians_IgnoresLengthUnit()
+  {
+    double radians = VelumTemplateUnitsRules.ConvertDisplayToSystemValue(
+        30.0, isAngular: true, lengthUnit: 0);
+    Assert.Equal(0.52359877559829887, radians, precision: 10);
+  }
+
+  [Fact]
+  public void ConvertDisplayToSystemValue_Linear_UnitToMeters()
+  {
+    Assert.Equal(0.1,
+        VelumTemplateUnitsRules.ConvertDisplayToSystemValue(100.0, isAngular: false, lengthUnit: 0),
+        precision: 12);
+  }
+
+  [Fact]
+  public void AngularSize_ReadBackMatchesWrite_DoNotReproduce523Bug()
+  {
+    // Регрессия бага: угловой размер 30° читался как 523.5987755983.
+    // SystemValue углового размера (радианы) → карточка (градусы) → обратно в SystemValue.
+    double systemRadians = 0.52359877559829887; // 30° в SW
+    double card = VelumTemplateUnitsRules.ConvertSystemValueToDisplay(
+        systemRadians, isAngular: true, lengthUnit: 0);
+    Assert.Equal(30.0, card, precision: 10);
+    Assert.NotEqual(523.5987755983, card, 4);
+
+    double backToSystem = VelumTemplateUnitsRules.ConvertDisplayToSystemValue(
+        card, isAngular: true, lengthUnit: 0);
+    Assert.Equal(systemRadians, backToSystem, precision: 10);
+  }
 }

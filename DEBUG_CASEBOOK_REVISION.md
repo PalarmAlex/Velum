@@ -432,3 +432,13 @@
 5. Статус: случай 75 — **[D→A]** (чистое правило покрыто зелёным тестом `VelumMetricReleaseRulesTests` → [A] для правила; живой прогон через VPN — ручная проверка, общий случай пока [D]). E129 — **[A]** (как инвариант, выведенный из кода; эмпирика через VPN ожидается).
 
 **Сборка/тесты:** velum.csproj Debug EXIT=0; **708/708** (+9 новых).
+
+### 2026-12-06 — Случай 76, эвристика E130 (угловой размер читается как `523.598` вместо `30°`)
+
+1. Номера свободны: «Случай 76» и «E130» до правки не встречались (grep по всем `DEBUG_CASEBOOK_*.md`; последний случай — 75, последняя эвристика — E129). Коллизий CB1/CB2 нет.
+2. Новая эвристика **E130** (`GetParameterValue`/`SetParameterValue` — линейные: второй/третий аргумент `swLengthUnit_e`, признака «угловой» нет. Для угловых (`Dimension.GetType()` = `swDimensionParamTypeDoubleAngular` = 1) читать `SystemValue` (радианы) → градусы, писать градусы → радианы. Фолбэк `SetParameterValue` для угловых — `swDEGREES` (=0)). Симптом-маркер: значение углового размера ровно в `MeterToUnitFactor` (×1000 для мм) раз больше ожидаемого.
+3. **E111 УТОЧНЕНО случаем 76** — `GetParameterValue`/`SetParameterValue` с `lengthUnit` применимы только к линейным размерам. Для угловых читать/писать через `SystemValue` с конверсией радианы↔градусы. Пометка добавлена в текст E111.
+4. Якоря кода (HEAD): `Common\DocumentTemplates\VelumTemplateUnitsRules.cs` (`IsAngularDimensionType`, `RadiansToDegrees`, `DegreesToRadians`, `ConvertSystemValueToDisplay`, `ConvertDisplayToSystemValue`), `VelumTemplateParameterSyncHelper.cs` (`ReadDimensionParamType`, `IsAngularDimension`, `TryReadDimensionValue`, `TryApplyDimensionValue`), `VelumTemplateDocumentFactory.cs` (`ApplyParameters`, `TryApplyNonDisplayedParameter`, `ReadDimensionParamTypeSafe`).
+5. Статус: случай 76 — **[A]** (PIA-рефлексия + чистые функции покрыты 8 новыми тестами `VelumTemplateUnitsRulesTests` → 738/738 зелёные; COM-маршрут на живом SolidWorks — ручная проверка ожидается). E130 — **[A]**.
+
+**Сборка/тесты:** velum.csproj Debug EXIT=0; **738/738** (+30 тестов относительно 708; новые — по случаю 76 в `VelumTemplateUnitsRulesTests`: тип размера, радианы↔градусы, круговой обход, регресс «30° ≠ 523.5987755983»).

@@ -5,11 +5,13 @@ namespace Velum.UI.DocumentTemplates
 {
   /// <summary>
   /// Чистые функции перевода единиц длины между системными метрами
-  /// и единицами отображения SolidWorks (<c>swLengthUnit_e</c>).
+  /// и единицами отображения SolidWorks (<c>swLengthUnit_e</c>),
+  /// а также угловых размеров между радианами и градусами.
   /// </summary>
   /// <remarks>
   /// <c>swLengthUnit_e</c>: swMM=0, swCM=1, swMETER=2, swINCHES=3, swFEET=4,
-  /// swFEETINCHES=5, swMIL=9. Значения подтверждены рефлексией PIA
+  /// swFEETINCHES=5, swMIL=9. <c>swDimensionParamType_e</c>: DoubleLinear=0,
+  /// DoubleAngular=1, Integer=2, Unknown=-1. Значения подтверждены рефлексией PIA
   /// (Xarial.XCad.SolidWorks 0.8.1, net461, 32.x).
   /// </remarks>
   public static class VelumTemplateUnitsRules
@@ -28,6 +30,70 @@ namespace Velum.UI.DocumentTemplates
     public const int SwFeetInches = 5;
     /// <summary>Единица длины: милы (swMIL).</summary>
     public const int SwMil = 9;
+
+    /// <summary>Тип размера: линейный (swDimensionParamTypeDoubleLinear).</summary>
+    public const int SwDimensionParamTypeDoubleLinear = 0;
+
+    /// <summary>Тип размера: угловой (swDimensionParamTypeDoubleAngular).</summary>
+    public const int SwDimensionParamTypeDoubleAngular = 1;
+
+    /// <summary>Тип размера: целочисленный (swDimensionParamTypeInteger).</summary>
+    public const int SwDimensionParamTypeInteger = 2;
+
+    /// <summary>Тип размера: неизвестен (swDimensionParamTypeUnknown).</summary>
+    public const int SwDimensionParamTypeUnknown = -1;
+
+    /// <summary>
+    /// True — тип размера из <c>Dimension.GetType()</c> относится к угловым
+    /// (<c>swDimensionParamTypeDoubleAngular</c>).
+    /// </summary>
+    /// <param name="dimensionParamType">Значение <c>swDimensionParamType_e</c>.</param>
+    /// <returns>true — размер угловой (значение хранится в радианах).</returns>
+    public static bool IsAngularDimensionType(int dimensionParamType)
+      => dimensionParamType == SwDimensionParamTypeDoubleAngular;
+
+    /// <summary>Переводит радианы в градусы.</summary>
+    /// <param name="radians">Угол в радианах.</param>
+    /// <returns>Угол в градусах.</returns>
+    public static double RadiansToDegrees(double radians) => radians * 180.0 / Math.PI;
+
+    /// <summary>Переводит градусы в радианы.</summary>
+    /// <param name="degrees">Угол в градусах.</param>
+    /// <returns>Угол в радианах.</returns>
+    public static double DegreesToRadians(double degrees) => degrees * Math.PI / 180.0;
+
+    /// <summary>
+    /// Переводит системное значение размера (<c>Dimension.SystemValue</c>) в единицы карточки:
+    /// для угловых — радианы → градусы, для линейных — метры → единицы длины документа.
+    /// </summary>
+    /// <param name="systemValue">Значение <c>Dimension.SystemValue</c> (метры либо радианы).</param>
+    /// <param name="isAngular">true — размер угловой.</param>
+    /// <param name="lengthUnit">Единица длины документа (<c>swLengthUnit_e</c>), только для линейных.</param>
+    /// <returns>Значение в единицах карточки (градусы или единицы длины).</returns>
+    public static double ConvertSystemValueToDisplay(double systemValue, bool isAngular, int lengthUnit)
+      => isAngular
+          ? RadiansToDegrees(systemValue)
+          : ConvertMetersToDisplayUnit(systemValue, lengthUnit);
+
+    /// <summary>
+    /// Переводит значение из карточки в системное значение размера
+    /// (<c>Dimension.SystemValue</c>): для угловых — градусы → радианы,
+    /// для линейных — единицы длины документа → метры.
+    /// </summary>
+    /// <param name="displayValue">Значение в единицах карточки (градусы или единицы длины).</param>
+    /// <param name="isAngular">true — размер угловой.</param>
+    /// <param name="lengthUnit">Единица длины документа (<c>swLengthUnit_e</c>), только для линейных.</param>
+    /// <returns>Значение в метрах (линейный) или радианах (угловой).</returns>
+    public static double ConvertDisplayToSystemValue(double displayValue, bool isAngular, int lengthUnit)
+    {
+      if (isAngular)
+        return DegreesToRadians(displayValue);
+
+      double factor = MeterToUnitFactor(lengthUnit);
+      if (factor <= 0d)
+        factor = 1000.0;
+      return displayValue / factor;
+    }
 
     /// <summary>
     /// Коэффициент перевода системных метров в единицы длины <paramref name="lengthUnit"/>.
