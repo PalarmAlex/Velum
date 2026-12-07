@@ -116,14 +116,12 @@ namespace Velum.ReactiveCore
         return false;
       }
 
-      // П.2: список ненайденных PDF — выдать пояснением.
+      // П.2: ненайденные PDF больше не выносятся отдельным модальным окном перед
+      // итогом — это выглядело как ложное «файл не обнаружен» непосредственно перед
+      // «Создан файл пакетной печати». Счётчик пропущенных добавляется в финальное
+      // success-сообщение (см. BuildNotFoundSuffix); полный список остаётся в логе.
       if (scan.NotFound.Count > 0)
-      {
-        MessageBox.Show(
-            FormatList("Не найдено PDF-файлов в предполагаемом месте (" + scan.NotFound.Count + "):",
-                scan.NotFound),
-            Caption, MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
-      }
+        Logger.Info("Velum build_print_list: PDF not found near drawing count=" + scan.NotFound.Count);
 
       // П.3: если ничего не найдено — прервать.
       if (scan.PdfPaths.Count == 0)
@@ -164,7 +162,8 @@ namespace Velum.ReactiveCore
         }
 
         MessageBox.Show(
-            "Создан файл пакетной печати:\n" + targetPath + "\n\nPDF-файлов: " + scan.PdfPaths.Count,
+            "Создан файл пакетной печати:\n" + targetPath + "\n\nPDF-файлов: " + scan.PdfPaths.Count +
+            BuildNotFoundSuffix(scan.NotFound.Count),
             Caption, MessageBoxButtons.OK, MessageBoxIcon.Information);
         Logger.Info("Velum build_print_list: created " + targetPath + " items=" + scan.PdfPaths.Count);
         Velum.UI.ProductRegistry.VelumProductRegistryFlistMirrorSync
@@ -219,7 +218,7 @@ namespace Velum.ReactiveCore
 
       MessageBox.Show(
           "Файл пакетной печати синхронизирован с составом сборки:\n" + targetPath +
-          "\n\nPDF-файлов: " + scan.PdfPaths.Count,
+          "\n\nPDF-файлов: " + scan.PdfPaths.Count + BuildNotFoundSuffix(scan.NotFound.Count),
           Caption, MessageBoxButtons.OK, MessageBoxIcon.Information);
       Logger.Info("Velum build_print_list: synced " + targetPath + " items=" + scan.PdfPaths.Count);
       Velum.UI.ProductRegistry.VelumProductRegistryFlistMirrorSync
@@ -292,9 +291,17 @@ namespace Velum.ReactiveCore
       return sb.ToString();
     }
 
-    private static string FormatList(string header, IReadOnlyList<string> items)
+    /// <summary>
+    /// Хвост к финальному success-сообщению: сколько PDF не найдено рядом с чертежами.
+    /// Пустая строка, если пропусков нет. Заменяет прежнее отдельное модальное окно,
+    /// которое перед «Создан файл…» читалось как ложное «файл не обнаружен».
+    /// </summary>
+    private static string BuildNotFoundSuffix(int notFoundCount)
     {
-      return header + "\n\n" + JoinLimited(items);
+      if (notFoundCount <= 0)
+        return string.Empty;
+
+      return "\n\nПропущено PDF (не найдены рядом с чертежом): " + notFoundCount;
     }
 
     private static string JoinLimited(IReadOnlyList<string> items)
