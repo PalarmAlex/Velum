@@ -254,6 +254,10 @@ namespace Velum.ReactiveCore
       {
         string content = VelumPrintListFlistRules.BuildContent(pdfPaths);
         File.WriteAllText(targetPath, content, new UnicodeEncoding(false, true));
+        // Файл записан самим Velum — забываем закешированный ответ «нет файла», иначе
+        // ближайшая проба метрики *.flist в том же TTL-окне прочитает устаревшее «нет»
+        // и давление не снимется.
+        VelumPathExists.Invalidate(false, targetPath);
         return true;
       }
       catch (Exception ex)

@@ -965,5 +965,27 @@ namespace Velum.ReactiveCore.Export
         _networkRoots.Clear();
       }
     }
+
+    /// <summary>
+    /// Точечно сбрасывает кэш проверки существования одного пути, чтобы ближайший
+    /// <see cref="Check"/> обратился к ФС, а не вернул устаревшее значение. Нужен, когда
+    /// файл создаёт или перезаписывает сам Velum (например рецепт <c>build_print_list</c>
+    /// пишет <c>*.flist</c>): закешированный до записи ответ «нет файла» живёт до TTL
+    /// (<see cref="NoCacheTtlMs"/> / <see cref="NetworkNoCacheTtlMs"/>), и проба метрики
+    /// в этом окне снова прочитала бы «нет» — давление не снялось бы до истечения TTL.
+    /// </summary>
+    /// <param name="isDirectory">true — сбрасывается кэш каталога, false — файла.</param>
+    /// <param name="path">Путь, результат проверки которого нужно забыть.</param>
+    internal static void Invalidate(bool isDirectory, string path)
+    {
+      string trimmed = Normalize(path);
+      if (trimmed.Length == 0)
+        return;
+
+      lock (_cache)
+      {
+        _cache.Remove(CacheKey(isDirectory, trimmed));
+      }
+    }
   }
 }
