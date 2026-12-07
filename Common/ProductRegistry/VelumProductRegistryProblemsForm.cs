@@ -51,7 +51,6 @@ namespace Velum.UI
       ApplyAccess();
       var tip = new ToolTip();
       tip.SetToolTip(_btnClose, "Закрыть");
-      tip.SetToolTip(_btnOpenRegistry, "Открыть реестр документов");
       tip.SetToolTip(_btnRefresh, "Обновить список проблем");
       tip.SetToolTip(_btnStop, "Прервать массовое открытие");
       tip.SetToolTip(_btnFilterApply, "Применить фильтры списка");
@@ -428,7 +427,6 @@ namespace Velum.UI
 
       _btnStop.Enabled = opening;
       _btnRefresh.Enabled = !opening;
-      _btnOpenRegistry.Enabled = !opening;
       _btnClose.Enabled = !opening;
       _list.Enabled = !opening;
       _filterKindBox.Enabled = !opening;
@@ -785,7 +783,7 @@ namespace Velum.UI
             this,
             BuildManualFixMessage(
                 "Проблемы «Нет в реестре» действием «Починить» не решаются.",
-                "Добавьте документ в реестр документов (кнопка «Реестр»).",
+                "Добавьте документ в реестр документов (форма «Реестр документов»).",
                 missingRegistry),
             Text,
             MessageBoxButtons.OK,
@@ -875,68 +873,6 @@ namespace Velum.UI
       }
 
       return sb.ToString();
-    }
-
-    private void OnOpenRegistryClick(object sender, EventArgs e)
-    {
-      if (_opening)
-        return;
-
-      int? selectFolderId = ResolveActiveDocumentFolderId();
-      VelumProductRegistryFormHost.TryShow(_swApp, selectFolderId);
-      VelumProductRegistryIntegrityScheduler.NotifyRegistryChanged();
-      // Форма реестра могла менять JSON — свой store тоже перечитать.
-      // Load может бросить IOException при сбое чтения (сеть/таймаут) —
-      // перечитывание прерываем, память и файлы не трогаем.
-      if (_store != null)
-      {
-        try
-        {
-          _store.Load();
-        }
-        catch (IOException ex)
-        {
-          MessageBox.Show(
-              this,
-              "Не удалось перечитать реестр документов:\n" + ex.Message,
-              Text,
-              MessageBoxButtons.OK,
-              MessageBoxIcon.Warning);
-          return;
-        }
-      }
-
-      RefreshList();
-    }
-
-    private int? ResolveActiveDocumentFolderId()
-    {
-      try
-      {
-        var sw = _swApp?.Sw;
-        if (sw == null)
-          return null;
-
-        var activeDoc = sw.IActiveDoc2 as ModelDoc2;
-        if (activeDoc == null)
-          return null;
-
-        string path = activeDoc.GetPathName();
-        if (string.IsNullOrWhiteSpace(path))
-          return null;
-
-        var store = new VelumProductRegistryStore();
-        store.Load();
-        VelumProductItem item = store.FindItemByFilePath(path);
-        if (item == null || item.FolderId <= 0)
-          return null;
-
-        return item.FolderId;
-      }
-      catch
-      {
-        return null;
-      }
     }
 
     private void OnCloseClick(object sender, EventArgs e)
