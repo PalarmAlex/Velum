@@ -48,6 +48,16 @@ namespace Velum.ReactiveCore
           Logger.Info("Velum ensure_blank_size_property_links skipped (not sheet metal)");
           return true;
 
+        case VelumBlankSizePropertyLinksService.EnsureStatus.SkippedNoSolidBodies:
+          result = new RecipeStepExecutionResult(
+              index,
+              "invoke",
+              true,
+              true,
+              "skipped_no_solid_bodies " + message);
+          Logger.Info("Velum ensure_blank_size_property_links skipped (no solid bodies)");
+          return true;
+
         case VelumBlankSizePropertyLinksService.EnsureStatus.Unchanged:
           result = new RecipeStepExecutionResult(index, "invoke", true, true, "unchanged " + message);
           Logger.Info("Velum ensure_blank_size_property_links unchanged");

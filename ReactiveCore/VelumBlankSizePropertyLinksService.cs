@@ -12,7 +12,8 @@ using Velum.SolidHomeostasis;
 namespace Velum.ReactiveCore
 {
   /// <summary>
-  /// Ensure живых ссылок Толщина/Длина/Ширина (конфигурации) и Прокат=Лист (document) для листовой детали.
+  /// Ensure живых ссылок Толщина/Длина/Ширина (конфигурации) и Прокат=Лист (document).
+  /// Листовая деталь — ссылки на свойства cut-list; нелистовая — на штатную фичу «Граничная рамка».
   /// </summary>
   internal static class VelumBlankSizePropertyLinksService
   {
@@ -20,6 +21,7 @@ namespace Velum.ReactiveCore
     {
       SkippedNotPart,
       SkippedNotSheetMetal,
+      SkippedNoSolidBodies,
       Applied,
       Unchanged,
       Failed
@@ -35,6 +37,25 @@ namespace Velum.ReactiveCore
     private const string SwFormulaLength = "SW-Bounding Box Length";
     private const string SwFormulaWidth = "SW-Bounding Box Width";
     private const string SwFormulaThickness = "SW-Sheet Metal Thickness";
+
+    // Свойства штатной фичи «Граничная рамка» (Bounding Box, SW 2018+) для нелистовой детали.
+    // Имена локализованы: русская SW — «SW-Общая длина граничной рамки» и т.п.
+    private const string TotalBoundingLengthEn = "SW-Total Bounding Box Length";
+    private const string TotalBoundingWidthEn = "SW-Total Bounding Box Width";
+    private const string TotalBoundingThicknessEn = "SW-Total Bounding Box Thickness";
+    private const string TotalBoundingLengthRu = "SW-Общая длина граничной рамки";
+    private const string TotalBoundingWidthRu = "SW-Общая ширина граничной рамки";
+    private const string TotalBoundingThicknessRu = "SW-Общая толщина граничной рамки";
+
+    private static readonly string[] TotalBoundingLengthCandidates =
+        { TotalBoundingLengthRu, TotalBoundingLengthEn };
+    private static readonly string[] TotalBoundingWidthCandidates =
+        { TotalBoundingWidthRu, TotalBoundingWidthEn };
+    private static readonly string[] TotalBoundingThicknessCandidates =
+        { TotalBoundingThicknessRu, TotalBoundingThicknessEn };
+    private static readonly string[] TotalBoundingLengthKeywords = { "длина", "length" };
+    private static readonly string[] TotalBoundingWidthKeywords = { "ширина", "width" };
+    private static readonly string[] TotalBoundingThicknessKeywords = { "толщина", "thickness" };
 
     /// <summary>
     /// Записывает или чинит ссылки по политике overwrite (<c>if_empty</c>/<c>repair</c>/<c>always</c>/<c>never</c>).
@@ -73,8 +94,12 @@ namespace Velum.ReactiveCore
       if (!VelumSolidSheetMetalHelper.IsSheetMetalPart(modelDoc) ||
           VelumSolidSheetMetalHelper.TryFindFlatPatternFeature(modelDoc) == null)
       {
-        message = "skipped_not_sheet_metal";
-        return EnsureStatus.SkippedNotSheetMetal;
+        // Нелистовая деталь: штатная фича «Граничная рамка» (Bounding Box).
+        return TryEnsureSolidBodyPart(
+            modelDoc,
+            overwrite,
+            configParameter,
+            out message);
       }
 
       string mode = NormalizeOverwrite(overwrite);
@@ -347,6 +372,19 @@ namespace Velum.ReactiveCore
         out bool allValid,
         out string detail)
     {
+      return TryEvaluateLinksValidity(modelDoc, true, out allValid, out detail);
+    }
+
+    /// <summary>
+    /// Проверка валидности ссылок L/W/T (активная конфигурация). <paramref name="includeRolledStock"/>
+    /// — проверять ли константу Прокат=Лист на главной вкладке (только для листовых деталей).
+    /// </summary>
+    internal static bool TryEvaluateLinksValidity(
+        ModelDoc2 modelDoc,
+        bool includeRolledStock,
+        out bool allValid,
+        out string detail)
+    {
       allValid = false;
       detail = string.Empty;
       if (modelDoc == null)
@@ -369,15 +407,18 @@ namespace Velum.ReactiveCore
       if (!IsPropertyLinkValid(configCpm, VelumBlankSizeProperties.Width, out string wProblem))
         problems.Add(wProblem);
 
-      CustomPropertyManager docCpm = TryGetConfigurationPropertyManager(modelDoc, string.Empty);
-      if (docCpm == null)
-        problems.Add(VelumBlankSizeProperties.RolledStock + ": CPM документа недоступен");
-      else if (!IsLiteralPropertyValid(
-                   docCpm,
-                   VelumBlankSizeProperties.RolledStock,
-                   VelumBlankSizeProperties.RolledStockSheetValue,
-                   out string rolledProblem))
-        problems.Add(rolledProblem);
+      if (includeRolledStock)
+      {
+        CustomPropertyManager docCpm = TryGetConfigurationPropertyManager(modelDoc, string.Empty);
+        if (docCpm == null)
+          problems.Add(VelumBlankSizeProperties.RolledStock + ": CPM документа недоступен");
+        else if (!IsLiteralPropertyValid(
+                     docCpm,
+                     VelumBlankSizeProperties.RolledStock,
+                     VelumBlankSizeProperties.RolledStockSheetValue,
+                     out string rolledProblem))
+          problems.Add(rolledProblem);
+      }
 
       if (problems.Count > 0)
       {
@@ -997,6 +1038,390 @@ namespace Velum.ReactiveCore
       }
 
       return null;
+    }
+
+    // ─── Нелистовые детали: штатная фича «Граничная рамка» (Bounding Box, SW 2018+) ───
+
+    /// <summary>
+    /// Нелистовая деталь: создать/найти штатную фичу «Граничная рамка» и записать
+    /// Толщина/Ширина/Длина живыми ссылками на её габариты по возрастанию размера
+    /// (минимальный → Толщина, средний → Ширина, максимальный → Длина).
+    /// </summary>
+    private static EnsureStatus TryEnsureSolidBodyPart(
+        ModelDoc2 modelDoc,
+        string overwrite,
+        string configParameter,
+        out string message)
+    {
+      message = string.Empty;
+
+      if (!VelumDxfPartGeometryHelper.HasSolidBodies(modelDoc))
+      {
+        message = "skipped_no_solid_bodies";
+        return EnsureStatus.SkippedNoSolidBodies;
+      }
+
+      string mode = NormalizeOverwrite(overwrite);
+      if (string.Equals(mode, "never", StringComparison.OrdinalIgnoreCase))
+      {
+        message = "overwrite_never";
+        return EnsureStatus.Unchanged;
+      }
+
+      IReadOnlyList<string> writeConfigs = ResolveWriteConfigurationKeys(modelDoc, configParameter);
+      if (writeConfigs.Count == 0)
+      {
+        message = "no_write_configs";
+        return EnsureStatus.Failed;
+      }
+
+      if (!TryEnsureBoundingBoxFeature(modelDoc, out Feature boxFeat, out string boxError))
+      {
+        message = string.IsNullOrWhiteSpace(boxError)
+            ? "bounding_box_unavailable"
+            : boxError;
+        return EnsureStatus.Failed;
+      }
+
+      string boxName = (boxFeat?.Name ?? string.Empty).Trim();
+      string fileName = TryGetPartFileNameWithExtension(modelDoc);
+      if (string.IsNullOrWhiteSpace(boxName))
+      {
+        message = "bounding_box_name_empty";
+        return EnsureStatus.Failed;
+      }
+
+      if (string.IsNullOrWhiteSpace(fileName))
+      {
+        message = "part_not_saved";
+        return EnsureStatus.Failed;
+      }
+
+      ResolveBoundingBoxDimensionOrder(
+          boxFeat,
+          out string thicknessProp,
+          out string widthProp,
+          out string lengthProp);
+
+      bool anyWritten = false;
+      bool anyFailed = false;
+      var log = new StringBuilder();
+
+      VelumExportDocumentationGeometryStampHelper.RunWithGeometryPendingStampSyncSuppressed(() =>
+      {
+        bool writeToDocumentOnly =
+            writeConfigs.Count == 1 && string.IsNullOrEmpty(writeConfigs[0]);
+        if (!writeToDocumentOnly)
+          TryClearDocumentBlankSizeProperties(modelDoc, log);
+
+        for (int i = 0; i < writeConfigs.Count; i++)
+        {
+          string configKey = writeConfigs[i];
+          CustomPropertyManager cpm = TryGetConfigurationPropertyManager(modelDoc, configKey);
+          if (cpm == null)
+          {
+            anyFailed = true;
+            log.Append("cpm_fail:").Append(configKey).Append("; ");
+            continue;
+          }
+
+          string scopeTag = string.IsNullOrEmpty(configKey) ? "document" : configKey;
+          log.Append('[').Append(scopeTag).Append("] ");
+
+          if (!TryWritePropertyIfNeeded(
+                  cpm,
+                  VelumBlankSizeProperties.Thickness,
+                  BuildBoundingBoxLink(thicknessProp, boxName, configKey, fileName),
+                  mode,
+                  ref anyWritten,
+                  ref anyFailed,
+                  log))
+            return;
+
+          if (!TryWritePropertyIfNeeded(
+                  cpm,
+                  VelumBlankSizeProperties.Length,
+                  BuildBoundingBoxLink(lengthProp, boxName, configKey, fileName),
+                  mode,
+                  ref anyWritten,
+                  ref anyFailed,
+                  log))
+            return;
+
+          TryWritePropertyIfNeeded(
+              cpm,
+              VelumBlankSizeProperties.Width,
+              BuildBoundingBoxLink(widthProp, boxName, configKey, fileName),
+              mode,
+              ref anyWritten,
+              ref anyFailed,
+              log);
+        }
+
+        // Rebuild внутри suppress: иначе GetUpdateStamp/pending → ложный DXF IsOutdated.
+        if (anyWritten && !anyFailed)
+          TryForceRebuild(modelDoc);
+      });
+
+      if (anyFailed)
+      {
+        message = log.Length > 0 ? log.ToString() : "write_failed";
+        return EnsureStatus.Failed;
+      }
+
+      if (anyWritten)
+      {
+        message = log.Length > 0 ? log.ToString() : "applied";
+        return EnsureStatus.Applied;
+      }
+
+      message = "unchanged";
+      return EnsureStatus.Unchanged;
+    }
+
+    /// <summary>
+    /// Находит существующую фичу «Граничная рамка» или создаёт её штатным средством SW
+    /// (<c>CreateDefinition(swFmBoundingBox)</c> + <c>CreateFeature</c>, как эталонный макрос).
+    /// </summary>
+    private static bool TryEnsureBoundingBoxFeature(
+        ModelDoc2 modelDoc,
+        out Feature boxFeat,
+        out string error)
+    {
+      boxFeat = null;
+      error = string.Empty;
+      try
+      {
+        boxFeat = TryFindBoundingBoxFeature(modelDoc);
+        if (boxFeat != null)
+          return true;
+
+        modelDoc.ClearSelection2(true);
+
+        FeatureManager featureManager = modelDoc.FeatureManager;
+        if (featureManager == null)
+        {
+          error = "feature_manager_unavailable";
+          return false;
+        }
+
+        object definition = featureManager.CreateDefinition((int)swFeatureNameID_e.swFmBoundingBox);
+        IBoundingBoxFeatureData boxData = definition as IBoundingBoxFeatureData;
+        if (boxData == null)
+        {
+          error = "bounding_box_definition_null";
+          return false;
+        }
+
+        // Как в эталонном макросе: видимые твёрдые тела, ориентация рамки — по эталонной грани/плоскости (1).
+        boxData.IncludeHiddenBodies = false;
+        boxData.IncludeSurfaces = false;
+        boxData.ReferenceFaceOrPlane = 1;
+
+        boxFeat = featureManager.CreateFeature(boxData);
+        try
+        {
+          modelDoc.ClearSelection2(true);
+        }
+        catch
+        {
+        }
+
+        if (boxFeat == null)
+        {
+          error = "bounding_box_create_failed";
+          return false;
+        }
+
+        TryForceRebuild(modelDoc);
+        return true;
+      }
+      catch (Exception ex)
+      {
+        error = ex.Message;
+        Logger.Warning("Velum blank-size bounding box: " + ex.Message);
+        return false;
+      }
+    }
+
+    /// <summary>
+    /// Ищет существующую фичу «Граничная рамка»: по имени типа либо по наличию
+    /// свойства <c>SW-Total Bounding Box Length</c> в её менеджере свойств.
+    /// </summary>
+    private static Feature TryFindBoundingBoxFeature(ModelDoc2 modelDoc)
+    {
+      if (modelDoc == null)
+        return null;
+
+      try
+      {
+        Feature feature = modelDoc.FirstFeature() as Feature;
+        while (feature != null)
+        {
+          string typeName = TryGetFeatureTypeName(feature);
+          if (typeName.IndexOf("BoundingBox", StringComparison.OrdinalIgnoreCase) >= 0)
+            return feature;
+
+          CustomPropertyManager cpm = null;
+          try
+          {
+            cpm = feature.CustomPropertyManager;
+          }
+          catch
+          {
+          }
+
+          if (cpm != null &&
+              TryReadCutListResolved(cpm, TotalBoundingLengthCandidates, out _))
+            return feature;
+
+          feature = feature.GetNextFeature() as Feature;
+        }
+      }
+      catch
+      {
+      }
+
+      return null;
+    }
+
+    /// <summary>
+    /// Определяет, какое свойство рамки писать в Толщина/Ширина/Длина: по возрастанию
+    /// значений (min → Толщина, mid → Ширина, max → Длина). Имена свойств берутся
+    /// фактические из CPM фичи (русская/английская локализация SW). Если значения
+    /// не читаются — именованное сопоставление Length/Width/Thickness.
+    /// </summary>
+    private static void ResolveBoundingBoxDimensionOrder(
+        Feature boxFeat,
+        out string thicknessProp,
+        out string widthProp,
+        out string lengthProp)
+    {
+      thicknessProp = TotalBoundingThicknessRu;
+      widthProp = TotalBoundingWidthRu;
+      lengthProp = TotalBoundingLengthRu;
+
+      CustomPropertyManager cpm = null;
+      try
+      {
+        cpm = boxFeat?.CustomPropertyManager;
+      }
+      catch
+      {
+      }
+
+      if (cpm == null)
+        return;
+
+      bool hasLength = TryReadBoundingBoxValue(
+          cpm, TotalBoundingLengthCandidates, TotalBoundingLengthKeywords,
+          out string lengthName, out double lengthValue);
+      bool hasWidth = TryReadBoundingBoxValue(
+          cpm, TotalBoundingWidthCandidates, TotalBoundingWidthKeywords,
+          out string widthName, out double widthValue);
+      bool hasThickness = TryReadBoundingBoxValue(
+          cpm, TotalBoundingThicknessCandidates, TotalBoundingThicknessKeywords,
+          out string thicknessName, out double thicknessValue);
+
+      if (hasLength)
+        lengthProp = lengthName;
+      if (hasWidth)
+        widthProp = widthName;
+      if (hasThickness)
+        thicknessProp = thicknessName;
+
+      if (!hasLength || !hasWidth || !hasThickness)
+      {
+        Logger.Info(
+            "Velum blank-size bounding box: габариты рамки прочитаны не полностью ("
+            + "L=" + hasLength + " W=" + hasWidth + " T=" + hasThickness
+            + "), используется именованное сопоставление Length/Width/Thickness.");
+        return;
+      }
+
+      var dims = new[]
+      {
+        new KeyValuePair<string, double>(thicknessName, thicknessValue),
+        new KeyValuePair<string, double>(widthName, widthValue),
+        new KeyValuePair<string, double>(lengthName, lengthValue)
+      };
+      Array.Sort(dims, (a, b) => a.Value.CompareTo(b.Value));
+
+      thicknessProp = dims[0].Key;
+      widthProp = dims[1].Key;
+      lengthProp = dims[2].Key;
+    }
+
+    /// <summary>
+    /// Читает значение свойства рамки: сначала по точным кандидатам имён (Ru/En),
+    /// затем сканом фактических имён CPM по ключевым словам категории (другая локализация).
+    /// </summary>
+    private static bool TryReadBoundingBoxValue(
+        CustomPropertyManager cpm,
+        string[] candidateNames,
+        string[] keywords,
+        out string actualName,
+        out double value)
+    {
+      actualName = null;
+      value = 0;
+      if (cpm == null || candidateNames == null)
+        return false;
+
+      for (int i = 0; i < candidateNames.Length; i++)
+      {
+        if (TryReadCutListPropertyResolved(cpm, candidateNames[i], out value))
+        {
+          actualName = candidateNames[i];
+          return true;
+        }
+      }
+
+      try
+      {
+        string[] names = cpm.GetNames() as string[];
+        if (names != null && keywords != null)
+        {
+          for (int i = 0; i < names.Length; i++)
+          {
+            string n = names[i] ?? string.Empty;
+            for (int k = 0; k < keywords.Length; k++)
+            {
+              if (n.IndexOf(keywords[k], StringComparison.OrdinalIgnoreCase) < 0)
+                continue;
+
+              if (TryReadCutListPropertyResolved(cpm, n, out value))
+              {
+                actualName = n;
+                return true;
+              }
+            }
+          }
+        }
+      }
+      catch
+      {
+      }
+
+      return false;
+    }
+
+    /// <summary>
+    /// Ссылка на свойство фичи «Граничная рамка»:
+    /// <c>"SW-Total Bounding Box Length@@@Граничная рамка1@@Конфигурация@Деталь.SLDPRT"</c>.
+    /// Для главной вкладки документа (пустая конфигурация) сегмент <c>@@Конфигурация</c> опускается.
+    /// </summary>
+    private static string BuildBoundingBoxLink(
+        string boundingBoxPropertyName,
+        string boxFeatureName,
+        string configurationName,
+        string fileName)
+    {
+      string config = (configurationName ?? string.Empty).Trim();
+      if (config.Length == 0)
+        return "\"" + boundingBoxPropertyName + "@@@" + boxFeatureName + "@" + fileName + "\"";
+
+      return "\"" + boundingBoxPropertyName + "@@@" + boxFeatureName + "@@" + config + "@" + fileName + "\"";
     }
 
     private static bool TryEnsureSheetMetalCutList(

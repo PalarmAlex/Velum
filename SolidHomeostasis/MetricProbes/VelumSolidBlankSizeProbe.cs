@@ -8,7 +8,9 @@ namespace Velum.SolidHomeostasis
 {
   /// <summary>
   /// Метрика <see cref="VelumBlankSizeProperties.ProbeKeyLinksOk"/>:
-  /// для листовой детали с «Нужен dxf» ссылки Толщина/Длина/Ширина заполнены и резолвятся.
+  /// у любой детали ссылки Толщина/Длина/Ширина заполнены и резолвятся
+  /// (габариты нужны не только для DXF, но и для спецификаций).
+  /// Листовая — дополнительно проверяется Прокат=Лист; нелистовая — только ссылки на граничную рамку.
   /// </summary>
   internal static class VelumSolidBlankSizeProbe
   {
@@ -22,23 +24,19 @@ namespace Velum.SolidHomeostasis
         return VelumSolidWorksHomeostasisMetrics.MaterialCompleteScore;
       }
 
-      if (!VelumDxfNeedFlagResolver.HasAnyExportable(partModel))
-      {
-        detail = "Габарит заготовки:" + System.Environment.NewLine +
-                 "«Нужен dxf» не Yes — проверка не требуется";
-        return VelumSolidWorksHomeostasisMetrics.MaterialCompleteScore;
-      }
+      bool sheetMetal = VelumSolidSheetMetalHelper.IsSheetMetalPart(partModel)
+          && VelumSolidSheetMetalHelper.TryFindFlatPatternFeature(partModel) != null;
 
-      if (!VelumSolidSheetMetalHelper.IsSheetMetalPart(partModel) ||
-          VelumSolidSheetMetalHelper.TryFindFlatPatternFeature(partModel) == null)
+      if (!sheetMetal && !VelumDxfPartGeometryHelper.HasSolidBodies(partModel))
       {
         detail = "Габарит заготовки:" + System.Environment.NewLine +
-                 "Не листовая / нет FlatPattern — проверка не требуется";
+                 "Нет твёрдых тел — проверка не требуется";
         return VelumSolidWorksHomeostasisMetrics.MaterialCompleteScore;
       }
 
       if (!VelumBlankSizePropertyLinksService.TryEvaluateLinksValidity(
               partModel,
+              includeRolledStock: sheetMetal,
               out bool allValid,
               out string validityDetail))
       {
@@ -58,9 +56,11 @@ namespace Velum.SolidHomeostasis
         return VelumSolidWorksHomeostasisMetrics.PartNoMaterialScore;
       }
 
-        detail = "Габарит заготовки:" + System.Environment.NewLine +
-                 "Ссылки Толщина/Длина/Ширина и Прокат=Лист валидны";
-        return VelumSolidWorksHomeostasisMetrics.MaterialCompleteScore;
+      detail = "Габарит заготовки:" + System.Environment.NewLine +
+               (sheetMetal
+                   ? "Ссылки Толщина/Длина/Ширина и Прокат=Лист валидны"
+                   : "Ссылки Толщина/Длина/Ширина (граничная рамка) валидны");
+      return VelumSolidWorksHomeostasisMetrics.MaterialCompleteScore;
     }
   }
 }

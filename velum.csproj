@@ -233,7 +233,6 @@
     <Compile Include="SolidHomeostasis\VelumFileNameSequenceState.cs" />
     <Compile Include="SolidHomeostasis\VelumMaterialSequenceState.cs" />
     <Compile Include="SolidHomeostasis\VelumMaterialAssignOnSaveCoordinator.cs" />
-    <Compile Include="SolidHomeostasis\VelumBlankSizeLinksOnSaveCoordinator.cs" />
     <Compile Include="SolidHomeostasis\VelumNeedDrawingOnSaveCoordinator.cs" />
     <Compile Include="SolidHomeostasis\VelumSolidWorksEventsConnector.cs" />
     <Compile Include="SolidHomeostasis\MetricProbes\VelumSolidWorksMetricsCache.cs" />

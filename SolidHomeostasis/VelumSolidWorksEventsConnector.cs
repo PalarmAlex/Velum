@@ -960,8 +960,8 @@ namespace Velum.SolidHomeostasis
         VelumMaterialSequenceState.TryLearnFromSavedDocument(modelDoc, fileName);
         // id3 / AA 40: материал сразу после Save Part (рецепт — ручная починка по триггеру).
         VelumMaterialAssignOnSaveCoordinator.TryAssignAfterSaveIfEligible(modelDoc, fileName);
-        // id7 / AA 45: ссылки габарита заготовки сразу после Save Part.
-        VelumBlankSizeLinksOnSaveCoordinator.TryEnsureAfterSaveIfEligible(modelDoc, fileName);
+        // Ссылки габарита заготовки (Толщина/Ширина/Длина) здесь НЕ чинятся:
+        // это делает рефлекс-мотор-рецепт ensure_blank_size_property_links (как для листовых).
         // BOM mirror: зеркалирование состава/свойств при сохранении.
         string ext = null;
         try { ext = System.IO.Path.GetExtension(fileName); } catch { }
