@@ -75,6 +75,7 @@
   <!-- Конвейер «сканер → кэш проблем → снимок gate → плашка»: оригиналы без COM/WinForms -->
   <ItemGroup>
     <Compile Include="..\Common\ProductRegistry\Integrity\VelumProductRegistryProblemKind.cs" Link="src\VelumProductRegistryProblemKind.cs" />
+    <Compile Include="..\Common\ProductRegistry\Integrity\VelumProductRegistryExtensionRules.cs" Link="src\VelumProductRegistryExtensionRules.cs" />
     <Compile Include="..\Common\ProductRegistry\Integrity\VelumProductRegistryProblemEntry.cs" Link="src\VelumProductRegistryProblemEntry.cs" />
     <Compile Include="..\Common\ProductRegistry\Integrity\VelumProductRegistryProblemKindPriority.cs" Link="src\VelumProductRegistryProblemKindPriority.cs" />
     <Compile Include="..\Common\ProductRegistry\Integrity\VelumProductRegistryFlistRules.cs" Link="src\VelumProductRegistryFlistRules.cs" />
@@ -142,6 +143,7 @@
     <Compile Include="VelumTemplateUnitsRulesTests.cs" />
     <Compile Include="VelumPrintListFlistRulesTests.cs" />
     <Compile Include="VelumProductRegistryFlistRulesTests.cs" />
+    <Compile Include="VelumProductRegistryExtensionRulesTests.cs" />
     <Compile Include="VelumOperatorHintRulesTests.cs" />
     <Compile Include="VelumMetricReleaseRulesTests.cs" />
   </ItemGroup>

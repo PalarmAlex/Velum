@@ -478,6 +478,7 @@
     <Compile Include="Common\ProductRegistry\Integrity\VelumProductRegistryProblemEntry.cs" />
     <Compile Include="Common\ProductRegistry\Integrity\VelumProductRegistryProblemCache.cs" />
     <Compile Include="Common\ProductRegistry\Integrity\VelumProductRegistryMatchKey.cs" />
+    <Compile Include="Common\ProductRegistry\Integrity\VelumProductRegistryExtensionRules.cs" />
     <Compile Include="Common\ProductRegistry\Integrity\VelumProductRegistryIntegrityRules.cs" />
     <Compile Include="Common\ProductRegistry\Integrity\VelumProductRegistryScanBatch.cs" />
     <Compile Include="Common\ProductRegistry\Integrity\VelumProductRegistryBrokenLinkScanner.cs" />

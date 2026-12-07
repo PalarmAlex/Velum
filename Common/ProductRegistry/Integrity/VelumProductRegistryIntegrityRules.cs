@@ -8,68 +8,41 @@ namespace Velum.UI.ProductRegistry
   /// <summary>Правила поиска головного каталога и папки чертежей по folderAutoNames.</summary>
   internal static class VelumProductRegistryIntegrityRules
   {
+    // Чистые проверки расширений вынесены в VelumProductRegistryExtensionRules
+    // (линкуется в тестовый проект без COM/Store/PathChecker); здесь — тонкие
+    // делегаты, чтобы существующие вызовы IntegrityRules.* не менялись.
+
     internal static bool IsPartOrAssemblyPath(string filePath)
-    {
-      string ext = GetExtension(filePath);
-      return string.Equals(ext, ".sldprt", StringComparison.OrdinalIgnoreCase)
-          || string.Equals(ext, ".sldasm", StringComparison.OrdinalIgnoreCase);
-    }
+        => VelumProductRegistryExtensionRules.IsPartOrAssemblyPath(filePath);
 
     internal static bool IsPartPath(string filePath)
-    {
-      return string.Equals(GetExtension(filePath), ".sldprt", StringComparison.OrdinalIgnoreCase);
-    }
+        => VelumProductRegistryExtensionRules.IsPartPath(filePath);
 
     internal static bool IsAssemblyPath(string filePath)
-    {
-      return string.Equals(GetExtension(filePath), ".sldasm", StringComparison.OrdinalIgnoreCase);
-    }
+        => VelumProductRegistryExtensionRules.IsAssemblyPath(filePath);
 
     internal static bool IsDrawingPath(string filePath)
-    {
-      return string.Equals(GetExtension(filePath), ".slddrw", StringComparison.OrdinalIgnoreCase);
-    }
+        => VelumProductRegistryExtensionRules.IsDrawingPath(filePath);
 
     internal static bool IsPdfPath(string filePath)
-    {
-      return string.Equals(GetExtension(filePath), ".pdf", StringComparison.OrdinalIgnoreCase);
-    }
+        => VelumProductRegistryExtensionRules.IsPdfPath(filePath);
 
     internal static bool IsDxfPath(string filePath)
-    {
-      return string.Equals(GetExtension(filePath), ".dxf", StringComparison.OrdinalIgnoreCase);
-    }
+        => VelumProductRegistryExtensionRules.IsDxfPath(filePath);
 
-    /// <summary>Чертёж, PDF или DXF — цели копирования «Наименование» с одноименной детали/сборки.</summary>
+    /// <summary>Файл пакетной печати FinePrint (*.flist) сборки.</summary>
+    internal static bool IsFlistPath(string filePath)
+        => VelumProductRegistryExtensionRules.IsFlistPath(filePath);
+
+    /// <summary>
+    /// Чертёж, PDF, DXF или файл пакетной печати (*.flist) — цели копирования
+    /// «Наименование» с одноименной детали/сборки.
+    /// </summary>
     internal static bool IsRelatedDocumentPath(string filePath)
-    {
-      return IsDrawingPath(filePath) || IsPdfPath(filePath) || IsDxfPath(filePath);
-    }
+        => VelumProductRegistryExtensionRules.IsRelatedDocumentPath(filePath);
 
-internal static string GetExtension(string filePath)
-    {
-      // Расширение не зависит от корневого каталога — полная нормализация
-      // (развертывание относительного пути + GetFullPath) здесь не нужна:
-      // она читала Settings.xml/резолвила корень на каждую проверку типа.
-      string path = (filePath ?? string.Empty).Trim();
-      // Литералы — с ДВУМЯ обратными слэшами: одиночный «\» делает префикс
-      // недостижимым (мёртвый код), см. CASEBOOK-2, случай 23.
-      if (path.StartsWith(@"\\?\UNC\", StringComparison.OrdinalIgnoreCase))
-        path = @"\\" + path.Substring(8);
-      else if (path.StartsWith(@"\\?\", StringComparison.OrdinalIgnoreCase))
-        path = path.Substring(4);
-
-      if (string.IsNullOrEmpty(path))
-        return string.Empty;
-      try
-      {
-        return (Path.GetExtension(path) ?? string.Empty).Trim().ToLowerInvariant();
-      }
-      catch
-      {
-        return string.Empty;
-      }
-    }
+    internal static string GetExtension(string filePath)
+        => VelumProductRegistryExtensionRules.GetExtension(filePath);
 
     internal static string ResolveFolderNameForExtension(
         IList<VelumProductFolderAutoNameMapping> mappings,

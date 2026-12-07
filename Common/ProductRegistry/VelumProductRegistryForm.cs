@@ -848,7 +848,7 @@ namespace Velum.UI
             this,
             "Пропущены неподдерживаемые файлы: " + skippedOtherCount
                 + "." + System.Environment.NewLine
-                + "Обновляются sldprt / sldasm / slddrw / dxf / pdf.",
+                + "Обновляются sldprt / sldasm / slddrw / dxf / pdf / flist.",
             "Реестр документов",
             MessageBoxButtons.OK,
             MessageBoxIcon.Information);
@@ -3195,42 +3195,77 @@ namespace Velum.UI
 
       using (var form = new VelumProductRegistryItemForm(draft, isNew: true, _store))
       {
-        if (form.ShowDialog(this) != DialogResult.OK || form.ResultItem == null)
+        if (form.ShowDialog(this) != DialogResult.OK
+            || form.ResultItems == null
+            || form.ResultItems.Count == 0)
           return;
 
-        int targetFolderId = form.ResultItem.FolderId > 0 ? form.ResultItem.FolderId : folderId.Value;
-        VelumProductItem created;
-        try
+        int targetFolderId = form.ResultItems[0].FolderId > 0
+            ? form.ResultItems[0].FolderId
+            : folderId.Value;
+
+        // Пакетное добавление: записи создаются без записи на диск (persist:false),
+        // один Save в конце. Конфликт уникальности на конкретной записи не отменяет
+        // уже добавленные — он пропускается и показывается в итоговой сводке.
+        var createdItems = new List<VelumProductItem>();
+        var addErrors = new List<string>();
+        for (int i = 0; i < form.ResultItems.Count; i++)
         {
-          created = _store.AddItem(
-              targetFolderId,
-              form.ResultItem.Designation,
-              form.ResultItem.Name,
-              form.ResultItem.FilePath);
-        }
-        catch (InvalidOperationException ex)
-        {
-          MessageBox.Show(
-              this,
-              ex.Message,
-              "Реестр документов",
-              MessageBoxButtons.OK,
-              MessageBoxIcon.Warning);
-          return;
+          VelumProductItem src = form.ResultItems[i];
+          try
+          {
+            VelumProductItem created = _store.AddItem(
+                targetFolderId,
+                src.Designation,
+                src.Name,
+                src.FilePath,
+                persist: false);
+            if (created != null)
+              createdItems.Add(created);
+          }
+          catch (InvalidOperationException ex)
+          {
+            if (addErrors.Count < 15)
+              addErrors.Add((src.Designation ?? src.FilePath) + ": " + ex.Message);
+          }
         }
 
-        if (created != null
-            && VelumProductRegistryExportMetaSync.IsExportMetaSyncSupported(created.FilePath))
+        if (createdItems.Count > 0)
+          _store.Save();
+
+        for (int i = 0; i < createdItems.Count; i++)
         {
-          VelumProductRegistryExportMetaSync.TrySyncItemAllowOpen(
-              _store, _swApp, created, persist: true, out _);
+          VelumProductItem created = createdItems[i];
+          if (VelumProductRegistryExportMetaSync.IsExportMetaSyncSupported(created.FilePath))
+          {
+            VelumProductRegistryExportMetaSync.TrySyncItemAllowOpen(
+                _store, _swApp, created, persist: true, out _);
+          }
         }
 
         if (targetFolderId != folderId.Value)
           RebuildTree(targetFolderId);
-        RefreshPathStatusForItem(created);
+        for (int i = 0; i < createdItems.Count; i++)
+          RefreshPathStatusForItem(createdItems[i]);
         BindList();
-        SelectItemInList(created.Id);
+        if (createdItems.Count > 0)
+          SelectItemInList(createdItems[createdItems.Count - 1].Id);
+
+        if (addErrors.Count > 0)
+        {
+          var text = new StringBuilder();
+          text.AppendLine("Добавлено записей: " + createdItems.Count);
+          text.AppendLine("Пропущено (конфликт): " + addErrors.Count);
+          text.AppendLine();
+          foreach (string line in addErrors)
+            text.AppendLine("• " + line);
+          MessageBox.Show(
+              this,
+              text.ToString().TrimEnd(),
+              "Реестр документов",
+              MessageBoxButtons.OK,
+              MessageBoxIcon.Warning);
+        }
       }
     }
 

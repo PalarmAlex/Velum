@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
 using System.Reflection;
@@ -15,7 +16,21 @@ namespace Velum.UI
     private readonly ToolTip _pathToolTip;
     private int _folderId;
 
+    /// <summary>
+    /// Файлы, выбранные «Обзором…» пакетно (больше одного). Когда их >1,
+    /// сохранение создаёт по записи на каждый файл; поле пути показывает сводку
+    /// <see cref="_multiSummaryText"/> и не является реальным путём.
+    /// </summary>
+    private readonly List<string> _pendingFiles = new List<string>();
+
+    /// <summary>Текст-сводка в поле пути при пакетном выборе (маркер пакетного режима).</summary>
+    private string _multiSummaryText = string.Empty;
+
+    /// <summary>Одиночная запись (обратная совместимость); при пакетном выборе — первая из <see cref="ResultItems"/>.</summary>
     public VelumProductItem ResultItem { get; private set; }
+
+    /// <summary>Записи к созданию: одна (одиночный ввод) или несколько (пакетный выбор файлов).</summary>
+    public List<VelumProductItem> ResultItems { get; private set; }
 
     public VelumProductRegistryItemForm()
     {
@@ -25,7 +40,7 @@ namespace Velum.UI
       VelumBatchFormFolderBootstrap.BindFolderPathTooltip(_folderPathBox, _pathToolTip);
       VelumBatchFormFolderBootstrap.BindFolderPathTooltip(_filePathBox, _pathToolTip);
       _pathToolTip.SetToolTip(_btnBrowseFolder, "Выбрать каталог реестра для записи");
-      _pathToolTip.SetToolTip(_btnBrowseFile, "Выбрать файл изделия на диске");
+      _pathToolTip.SetToolTip(_btnBrowseFile, "Выбрать один или несколько файлов изделий на диске");
       _pathToolTip.SetToolTip(_btnClose, "Закрыть без сохранения");
       _pathToolTip.SetToolTip(_btnApply, "Сохранить изменения записи");
     }
@@ -93,15 +108,15 @@ namespace Velum.UI
     {
       using (var dialog = new OpenFileDialog())
       {
-        dialog.Title = "Выбор файла изделия";
+        dialog.Title = "Выбор файла изделий";
         dialog.Filter = "Все файлы (*.*)|*.*|SolidWorks (*.sldprt;*.sldasm;*.slddrw)|*.sldprt;*.sldasm;*.slddrw";
         dialog.CheckFileExists = true;
-        dialog.Multiselect = false;
+        dialog.Multiselect = true;
 
         // Ключ FilePath хранится относительным корню документов — достраиваем до полного.
         string current = Velum.ReactiveCore.Export.VelumRelativeDocumentPathResolver.ToFull(
             (_filePathBox.Text ?? string.Empty).Trim());
-        if (!string.IsNullOrEmpty(current))
+        if (!string.IsNullOrEmpty(current) && !IsMultiSummary(_filePathBox.Text))
         {
           try
           {
@@ -115,18 +130,68 @@ namespace Velum.UI
           {
           }
         }
-
-        if (dialog.ShowDialog(this) == DialogResult.OK)
+        else if (_pendingFiles.Count > 0)
         {
-          _filePathBox.Text = dialog.FileName;
-          if (string.IsNullOrWhiteSpace(_designationBox.Text))
-            _designationBox.Text = Path.GetFileNameWithoutExtension(dialog.FileName);
+          try
+          {
+            string dir = Path.GetDirectoryName(_pendingFiles[0]);
+            if (!string.IsNullOrEmpty(dir) && Directory.Exists(dir))
+              dialog.InitialDirectory = dir;
+          }
+          catch
+          {
+          }
         }
+
+        if (dialog.ShowDialog(this) != DialogResult.OK)
+          return;
+
+        string[] files = dialog.FileNames ?? Array.Empty<string>();
+        if (files.Length == 0)
+          return;
+
+        if (files.Length == 1)
+        {
+          // Одиночный выбор — прежнее поведение: путь + обозначение по имени файла.
+          _pendingFiles.Clear();
+          _multiSummaryText = string.Empty;
+          _filePathBox.Text = files[0];
+          if (string.IsNullOrWhiteSpace(_designationBox.Text))
+            _designationBox.Text = Path.GetFileNameWithoutExtension(files[0]);
+          return;
+        }
+
+        // Пакетный выбор: поле пути — сводка, обозначение/наименование очищаются
+        // (для каждой записи обозначение возьмётся из имени файла).
+        _pendingFiles.Clear();
+        _pendingFiles.AddRange(files);
+        _multiSummaryText = "Выбрано файлов: " + files.Length;
+        _filePathBox.Text = _multiSummaryText;
+        _designationBox.Text = string.Empty;
+        _nameBox.Text = string.Empty;
       }
+    }
+
+    /// <summary>Признак того, что в поле пути лежит сводка пакетного выбора, а не реальный путь.</summary>
+    private bool IsMultiSummary(string text)
+    {
+      return !string.IsNullOrEmpty(_multiSummaryText)
+          && string.Equals((text ?? string.Empty).Trim(), _multiSummaryText, StringComparison.Ordinal);
     }
 
     private void OnApply(object sender, EventArgs e)
     {
+      // Пакетный режим (через «Обзор…» выбрано больше одного файла): по одной
+      // записи на каждый файл, обозначение = имя файла без расширения,
+      // наименование пустое (заполнит «Обновить свойства»).
+      if (_pendingFiles.Count > 1)
+      {
+        ApplyBatch();
+        return;
+      }
+
+      // Одиночный режим — прежняя логика.
+      _pendingFiles.Clear();
       string designation = (_designationBox.Text ?? string.Empty).Trim();
       string filePath = (_filePathBox.Text ?? string.Empty).Trim();
 
@@ -167,7 +232,7 @@ namespace Velum.UI
         }
       }
 
-      ResultItem = new VelumProductItem
+      var single = new VelumProductItem
       {
         Id = _item.Id,
         FolderId = _folderId,
@@ -176,7 +241,89 @@ namespace Velum.UI
         FilePath = filePath,
         NeedDrawing = _item.NeedDrawing
       };
-      VelumProductRegistryExportMetaCopy.CopyMirrorFields(_item, ResultItem);
+      VelumProductRegistryExportMetaCopy.CopyMirrorFields(_item, single);
+
+      ResultItems = new List<VelumProductItem> { single };
+      ResultItem = single;
+      DialogResult = DialogResult.OK;
+      Close();
+    }
+
+    /// <summary>
+    /// Пакетное сохранение: формирует по записи на каждый выбранный файл.
+    /// Файлы, уже присутствующие в реестре (тот же путь) или повторяющиеся в
+    /// самом выборе, пропускаются; про пропущенные — итоговое сообщение.
+    /// Если валидных записей нет — окно не закрывается.
+    /// </summary>
+    private void ApplyBatch()
+    {
+      var items = new List<VelumProductItem>();
+      var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+      int skippedExisting = 0;
+      int skippedDuplicate = 0;
+
+      for (int i = 0; i < _pendingFiles.Count; i++)
+      {
+        string filePath = (_pendingFiles[i] ?? string.Empty).Trim();
+        string pathKey = VelumProductRegistryStore.NormalizeFilePathKey(filePath);
+        if (string.IsNullOrEmpty(pathKey))
+          continue;
+
+        if (!seen.Add(pathKey))
+        {
+          skippedDuplicate++;
+          continue;
+        }
+
+        VelumProductItem pathConflict = _store.FindItemByFilePath(pathKey);
+        if (pathConflict != null && pathConflict.Id != _item.Id)
+        {
+          skippedExisting++;
+          continue;
+        }
+
+        items.Add(new VelumProductItem
+        {
+          Id = 0,
+          FolderId = _folderId,
+          Designation = VelumProductRegistryMatchKey.FromFilePath(filePath),
+          Name = string.Empty,
+          FilePath = filePath,
+          NeedDrawing = _item.NeedDrawing
+        });
+      }
+
+      if (items.Count == 0)
+      {
+        MessageBox.Show(
+            this,
+            "Не удалось создать ни одной записи: выбранные файлы уже есть в реестре.",
+            "Реестр документов",
+            MessageBoxButtons.OK,
+            MessageBoxIcon.Information);
+        return;
+      }
+
+      if (skippedExisting > 0 || skippedDuplicate > 0)
+      {
+        var note = new System.Text.StringBuilder();
+        note.AppendLine("Будет добавлено записей: " + items.Count);
+        if (skippedExisting > 0)
+          note.AppendLine("Пропущено (уже в реестре): " + skippedExisting);
+        if (skippedDuplicate > 0)
+          note.AppendLine("Пропущено (повторы в выборе): " + skippedDuplicate);
+        DialogResult goOn = MessageBox.Show(
+            this,
+            note.ToString().TrimEnd(),
+            "Реестр документов",
+            MessageBoxButtons.YesNo,
+            MessageBoxIcon.Question);
+        if (goOn != DialogResult.Yes)
+          return;
+      }
+
+      ResultItems = items;
+      ResultItem = items[0];
       DialogResult = DialogResult.OK;
       Close();
     }
