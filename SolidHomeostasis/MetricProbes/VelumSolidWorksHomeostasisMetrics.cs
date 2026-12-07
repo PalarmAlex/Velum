@@ -176,6 +176,11 @@ namespace Velum.SolidHomeostasis
         // Путь чертежа — и на детали/сборке (свойство источника), и при edit-target.
         if (VelumSolidExportDocumentationProbe.IsDrawingPathProbeKey(key))
         {
+          // На сборке без edit-target проба не может быть опросена (нет модели-источника) —
+          // не считаем влияющей, иначе release P10 блокируется из-за snapshotCompleteForParam=false.
+          if (editContext.IsAssemblyDocument && !editContext.HasPartLevelProbeTarget)
+            return false;
+
           return editContext.IsPartDocument ||
                  editContext.IsAssemblyDocument ||
                  editContext.HasPartLevelProbeTarget;
