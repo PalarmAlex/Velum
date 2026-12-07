@@ -331,11 +331,18 @@ namespace Velum.SolidHomeostasis
 
     {
 
-      if (!VelumSolidMetricPressureEngageRegistry.WasEngaged(paramId))
-        return;
-
       GomeostasSystem.ParameterData param = FindParameter(g, paramId);
       if (param == null)
+        return;
+
+      // Release допускаем и для «осиротевшего» bad-витала: снимок явный all-good (это
+      // гарантирует вызывающий ShouldReleaseParam), но EngageRegistry потерял paramId
+      // (смена эпизода/документа, таймаутная ветка, рестарт) — тогда обычный путь по
+      // WasEngaged не срабатывает и «Плохо» залипается до кнопки «Н» (случай 75 / E129).
+      // Легитимно прижатый параметр здесь недостижим: наличие bad-пробы даёт
+      // pressureDelta!=0 / allExplicitGood=false и до release-ветки не доходит.
+      bool wasEngaged = VelumSolidMetricPressureEngageRegistry.WasEngaged(paramId);
+      if (!wasEngaged && !VelumSolidMetricLatchedBadValue.IsInBadZone(g, param))
         return;
 
       if (!VelumSolidMetricParameterRelease.TryComposeFullNormWriteForParam(g, paramId, out float normTarget))
