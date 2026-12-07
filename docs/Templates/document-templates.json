@@ -175,7 +175,7 @@
       "description": "Уголой гнутый без отверстий",
       "documentType": "part",
       "templateFile": "Parts\\Уголок_1.prtdot",
-      "imageFile": "",
+      "imageFile": "images\\Уголок_1.png",
       "parameters": [
         {
           "name": "D1@Эскиз1",
@@ -193,7 +193,7 @@
           "name": "D2@Базовая кромка1",
           "description": "Д: длина уголка",
           "type": "number",
-          "defaultValue": "100"
+          "defaultValue": "50"
         },
         {
           "name": "D1@Скругление1",
@@ -228,7 +228,7 @@
       "description": "Швеллер гнутый без отверстий",
       "documentType": "part",
       "templateFile": "Parts\\Швеллер_1.prtdot",
-      "imageFile": "",
+      "imageFile": "images\\Швеллер_1.png",
       "parameters": [
         {
           "name": "D1@Эскиз1",
@@ -246,7 +246,7 @@
           "name": "D3@Эскиз1",
           "description": "Ш: ширина",
           "type": "number",
-          "defaultValue": "100"
+          "defaultValue": "50"
         },
         {
           "name": "D2@Базовая кромка1",
@@ -287,7 +287,7 @@
       "description": "Скоба гнутая типа Z (ступень)",
       "documentType": "part",
       "templateFile": "Parts\\Скоба_5.prtdot",
-      "imageFile": "",
+      "imageFile": "images\\Скоба_5.png",
       "parameters": [
         {
           "name": "D1@Эскиз1",
@@ -311,7 +311,7 @@
           "name": "D2@Базовая кромка1",
           "description": "Д: длина профиля",
           "type": "number",
-          "defaultValue": "100"
+          "defaultValue": "50"
         },
         {
           "name": "D1@Скругление1",
@@ -327,7 +327,7 @@
         },
         {
           "name": "Радиус гиба@Листовой металл1",
-          "description": "R: радиус гиба",
+          "description": "RG: радиус гиба",
           "type": "number",
           "defaultValue": "6"
         },
@@ -346,7 +346,7 @@
       "description": "Скоба гнутая П-образная с прямыми углами. Полки параллельны.",
       "documentType": "part",
       "templateFile": "Parts\\Скоба_1.prtdot",
-      "imageFile": "",
+      "imageFile": "images\\Скоба_1.png",
       "parameters": [
         {
           "name": "D1@Эскиз1",
@@ -370,7 +370,7 @@
           "name": "D2@Базовая кромка1",
           "description": "Д: длина профиля",
           "type": "number",
-          "defaultValue": "100"
+          "defaultValue": "50"
         },
         {
           "name": "D1@Скругление1",
@@ -405,7 +405,7 @@
       "description": "Скоба гнутая с нижними полками, отогнутыми внутрь",
       "documentType": "part",
       "templateFile": "Parts\\Скоба_3.prtdot",
-      "imageFile": "",
+      "imageFile": "images\\Скоба_3.png",
       "parameters": [
         {
           "name": "D1@Эскиз1",
@@ -429,7 +429,7 @@
           "name": "D2@Базовая кромка1",
           "description": "Д: длина профиля",
           "type": "number",
-          "defaultValue": "100"
+          "defaultValue": "50"
         },
         {
           "name": "D1@Скругление1",
@@ -464,7 +464,7 @@
       "description": "Три отгиба под 90°, образующие форму «С» (или «U»). В отличие от П-образной, полки направлены в одну сторону",
       "documentType": "part",
       "templateFile": "Parts\\Скоба_4.prtdot",
-      "imageFile": "",
+      "imageFile": "images\\Скоба_4.png",
       "parameters": [
         {
           "name": "D1@Эскиз1",
@@ -488,7 +488,7 @@
           "name": "D2@Базовая кромка1",
           "description": "Д: длина",
           "type": "number",
-          "defaultValue": "100"
+          "defaultValue": "50"
         },
         {
           "name": "D1@Скругление1",
@@ -523,7 +523,7 @@
       "description": "Скоба гнутая трапециевидная с наклонными боковыми стенками.",
       "documentType": "part",
       "templateFile": "Parts\\Скоба_2.prtdot",
-      "imageFile": "",
+      "imageFile": "images\\Скоба_2.png",
       "parameters": [
         {
           "name": "D1@Эскиз1",
@@ -553,7 +553,7 @@
           "name": "D2@Базовая кромка1",
           "description": "Д: длина профиля",
           "type": "number",
-          "defaultValue": "100"
+          "defaultValue": "50"
         },
         {
           "name": "D1@Скругление1",
@@ -588,7 +588,7 @@
       "description": "Косынка прямоугольная",
       "documentType": "part",
       "templateFile": "Parts\\Косынка_1.prtdot",
-      "imageFile": "",
+      "imageFile": "images\\Косынка_1.png",
       "parameters": [
         {
           "name": "D1@Эскиз1",
@@ -604,7 +604,7 @@
         },
         {
           "name": "D3@Эскиз1",
-          "description": "Ф: фаска",
+          "description": "K: фаска",
           "type": "number",
           "defaultValue": "10"
         },
@@ -623,17 +623,17 @@
       "description": "Планшайба с отверстиями",
       "documentType": "part",
       "templateFile": "Parts\\Планшайба_1.prtdot",
-      "imageFile": "",
+      "imageFile": "images\\Планшайба_1.png",
       "parameters": [
         {
           "name": "D1@Эскиз1",
-          "description": "Д1: диаметр центрального отверстия",
+          "description": "ДВ: диаметр центрального отверстия",
           "type": "number",
           "defaultValue": "50"
         },
         {
           "name": "D2@Эскиз1",
-          "description": "Д2: диаметр наружный",
+          "description": "ДН: диаметр наружный",
           "type": "number",
           "defaultValue": "150"
         },
@@ -645,7 +645,7 @@
         },
         {
           "name": "D1@Эскиз2",
-          "description": "Д3: диаметр отверстия",
+          "description": "Д: диаметр отверстия",
           "type": "number",
           "defaultValue": "15"
         },
@@ -670,7 +670,7 @@
       "description": "Полухомут гнутый",
       "documentType": "part",
       "templateFile": "Parts\\Полухомут_1.prtdot",
-      "imageFile": "",
+      "imageFile": "images\\Полухомут_1.png",
       "parameters": [
         {
           "name": "D1@Эскиз1",
@@ -704,7 +704,7 @@
         },
         {
           "name": "D2@Эскиз6",
-          "description": "Д: диаметр отверстий",
+          "description": "ДВ: диаметр отверстий",
           "type": "number",
           "defaultValue": "13"
         },
