@@ -168,6 +168,7 @@ namespace Velum.ReactiveCore
         Logger.Info("Velum build_print_list: created " + targetPath + " items=" + scan.PdfPaths.Count);
         Velum.UI.ProductRegistry.VelumProductRegistryFlistMirrorSync
             .TrySyncFromKnownState(assemblyPath, true, false);
+        PublishPrintListProbesGoodInGate();
         NotifyPrintListProbeStale();
         result = new RecipeStepExecutionResult(
             index, "invoke", true, false, "created:" + targetPath, true);
@@ -186,6 +187,7 @@ namespace Velum.ReactiveCore
         Logger.Info("Velum build_print_list: in-sync " + targetPath);
         Velum.UI.ProductRegistry.VelumProductRegistryFlistMirrorSync
             .TrySyncFromKnownState(assemblyPath, true, false);
+        PublishPrintListProbesGoodInGate();
         NotifyPrintListProbeStale();
         result = new RecipeStepExecutionResult(index, "invoke", true, false, "in_sync:" + targetPath, true);
         return true;
@@ -223,6 +225,7 @@ namespace Velum.ReactiveCore
       Logger.Info("Velum build_print_list: synced " + targetPath + " items=" + scan.PdfPaths.Count);
       Velum.UI.ProductRegistry.VelumProductRegistryFlistMirrorSync
           .TrySyncFromKnownState(assemblyPath, true, false);
+      PublishPrintListProbesGoodInGate();
       NotifyPrintListProbeStale();
       result = new RecipeStepExecutionResult(index, "invoke", true, false, "synced:" + targetPath, true);
       return true;
@@ -343,6 +346,42 @@ namespace Velum.ReactiveCore
       {
         Velum.SolidHomeostasis.VelumSolidProbeRefreshPlanner
             .MarkStale(Velum.SolidHomeostasis.VelumSolidProbeCategory.AssemblyPrintList);
+      }
+      catch
+      {
+        // Метрика среды не должна влиять на успех рецепта.
+      }
+    }
+
+    /// <summary>
+    /// Публикует обе FLIST-пробы сборки как «хорошо» прямо в снимок gate сразу после удачного
+    /// создания/синхронизации файла. Рецепт только что записал <c>*.flist</c> и сверил его состав
+    /// со сборкой — он авторитетно знает состояние, поэтому ждать COM-пересбора на пульсе не нужно.
+    /// Без этого дешёвая проба наличия остаётся заложницей дорогой пробы устаревания: при таймауте
+    /// скана состава на сетевом томе (<c>Z:\</c>) сбор снимка помечается partial-timeout и
+    /// публикация отменяется целиком (gate=unchanged) → P10 продолжает держать bad-проба →
+    /// состояние «Плохо» залипает до смены документа / кнопки «Н».
+    /// </summary>
+    private static void PublishPrintListProbesGoodInGate()
+    {
+      try
+      {
+        var values = new Dictionary<string, float>(StringComparer.Ordinal)
+        {
+          { Velum.SolidHomeostasis.VelumAssemblyFlistProbe.ProbeKeyFileExists,
+            Velum.SolidHomeostasis.VelumSolidWorksHomeostasisMetrics.MaterialCompleteScore },
+          { Velum.SolidHomeostasis.VelumAssemblyFlistProbe.ProbeKeyIsOutdated,
+            Velum.SolidHomeostasis.VelumSolidWorksHomeostasisMetrics.MaterialCompleteScore }
+        };
+        var contexts = new Dictionary<string, Velum.SolidHomeostasis.VelumSolidProbeInfluenceContext>(StringComparer.Ordinal)
+        {
+          { Velum.SolidHomeostasis.VelumAssemblyFlistProbe.ProbeKeyFileExists,
+            Velum.SolidHomeostasis.VelumSolidProbeInfluenceContext.BinaryNeutral },
+          { Velum.SolidHomeostasis.VelumAssemblyFlistProbe.ProbeKeyIsOutdated,
+            Velum.SolidHomeostasis.VelumSolidProbeInfluenceContext.BinaryNeutral }
+        };
+        Velum.SolidHomeostasis.VelumSolidEnvironmentGate
+            .MergePublishedProbeValues(values, contexts);
       }
       catch
       {

@@ -187,6 +187,53 @@ namespace Velum.SolidHomeostasis
       }
     }
 
+    /// <summary>
+    /// Точечно обновляет значения указанных проб в опубликованном снимке (остальные ключи
+    /// сохраняются). Нужен, когда источник с авторитетным знанием о состоянии пробы публикует
+    /// её результат, не дожидаясь COM-пересбора на пульсе: например рецепт
+    /// <c>build_print_list</c>, только что записавший <c>*.flist</c> и сверивший его состав со
+    /// сборкой, публикует обе FLIST-пробы сборки как «хорошо». Иначе дешёвая проба наличия
+    /// остаётся заложницей дорогой пробы устаревания: при таймауте скана состава на сетевом томе
+    /// сбор снимка помечается partial-timeout и публикация отменяется целиком (gate=unchanged),
+    /// из-за чего P10 продолжает держать bad-проба и состояние «Плохо» залипает до смены
+    /// документа / кнопки «Н». Метаданные доверия снимка не меняются.
+    /// </summary>
+    /// <param name="values">Значения проб 0…100 для обновления.</param>
+    /// <param name="influenceContexts">Контексты масштаба по ключу; может быть <c>null</c>.</param>
+    public static void MergePublishedProbeValues(
+        IReadOnlyDictionary<string, float> values,
+        IReadOnlyDictionary<string, VelumSolidProbeInfluenceContext> influenceContexts = null)
+    {
+      if (values == null || values.Count == 0)
+        return;
+
+      lock (Gate)
+      {
+        var merged = new Dictionary<string, float>(StringComparer.Ordinal);
+        if (_published != null)
+        {
+          foreach (KeyValuePair<string, float> kv in _published)
+            merged[kv.Key] = kv.Value;
+        }
+        foreach (KeyValuePair<string, float> kv in values)
+          merged[kv.Key] = kv.Value;
+        _published = merged;
+
+        if (influenceContexts != null && influenceContexts.Count > 0)
+        {
+          var ctx = new Dictionary<string, VelumSolidProbeInfluenceContext>(StringComparer.Ordinal);
+          if (_publishedContexts != null)
+          {
+            foreach (KeyValuePair<string, VelumSolidProbeInfluenceContext> kv in _publishedContexts)
+              ctx[kv.Key] = kv.Value;
+          }
+          foreach (KeyValuePair<string, VelumSolidProbeInfluenceContext> kv in influenceContexts)
+            ctx[kv.Key] = kv.Value;
+          _publishedContexts = ctx;
+        }
+      }
+    }
+
     /// <summary>Текущий снимок или null, если ещё ни разу не публиковали.</summary>
     public static IReadOnlyDictionary<string, float> GetPublishedSnapshot()
     {
