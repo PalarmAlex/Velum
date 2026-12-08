@@ -4,7 +4,10 @@ using System.Drawing;
 using System.IO;
 using System.Reflection;
 using System.Windows.Forms;
+using SolidWorks.Interop.sldworks;
+using Velum.SolidHomeostasis;
 using Velum.UI.ProductRegistry;
+using Xarial.XCad.SolidWorks;
 
 namespace Velum.UI
 {
@@ -113,6 +116,21 @@ namespace Velum.UI
         dialog.CheckFileExists = true;
         dialog.Multiselect = true;
 
+        // Приоритет: каталог активного документа/сборки SOLIDWORKS. Если он есть и
+        // доступен — открываем диалог там (без подстановки имени из поля «Файл»,
+        // иначе диалог вернётся к прошлому каталогу). Иначе — прежнее поведение
+        // (каталог из поля пути / последнего выбора).
+        string activeDir = ResolveActiveDocumentDirectory();
+        if (!string.IsNullOrEmpty(activeDir)
+            && Velum.ReactiveCore.Export.VelumPathExists.DirectoryExists(activeDir))
+        {
+          dialog.InitialDirectory = activeDir;
+          if (dialog.ShowDialog(this) != DialogResult.OK)
+            return;
+          ApplyPickedFiles(dialog.FileNames ?? Array.Empty<string>());
+          return;
+        }
+
         // Ключ FilePath хранится относительным корню документов — достраиваем до полного.
         string current = Velum.ReactiveCore.Export.VelumRelativeDocumentPathResolver.ToFull(
             (_filePathBox.Text ?? string.Empty).Trim());
@@ -146,29 +164,66 @@ namespace Velum.UI
         if (dialog.ShowDialog(this) != DialogResult.OK)
           return;
 
-        string[] files = dialog.FileNames ?? Array.Empty<string>();
-        if (files.Length == 0)
-          return;
+        ApplyPickedFiles(dialog.FileNames ?? Array.Empty<string>());
+      }
+    }
 
-        if (files.Length == 1)
-        {
-          // Одиночный выбор — прежнее поведение: путь + обозначение по имени файла.
-          _pendingFiles.Clear();
-          _multiSummaryText = string.Empty;
-          _filePathBox.Text = files[0];
-          if (string.IsNullOrWhiteSpace(_designationBox.Text))
-            _designationBox.Text = Path.GetFileNameWithoutExtension(files[0]);
-          return;
-        }
+    /// <summary>
+    /// Применяет результат выбора файлов: один файл — прежняя логика (путь + обозначение
+    /// по имени файла), несколько — пакетный режим (сводка в поле пути, поля очищаются).
+    /// </summary>
+    /// <param name="files">Выбранные полные пути (может быть пустым).</param>
+    private void ApplyPickedFiles(string[] files)
+    {
+      if (files == null || files.Length == 0)
+        return;
 
-        // Пакетный выбор: поле пути — сводка, обозначение/наименование очищаются
-        // (для каждой записи обозначение возьмётся из имени файла).
+      if (files.Length == 1)
+      {
+        // Одиночный выбор — прежнее поведение: путь + обозначение по имени файла.
         _pendingFiles.Clear();
-        _pendingFiles.AddRange(files);
-        _multiSummaryText = "Выбрано файлов: " + files.Length;
-        _filePathBox.Text = _multiSummaryText;
-        _designationBox.Text = string.Empty;
-        _nameBox.Text = string.Empty;
+        _multiSummaryText = string.Empty;
+        _filePathBox.Text = files[0];
+        if (string.IsNullOrWhiteSpace(_designationBox.Text))
+          _designationBox.Text = Path.GetFileNameWithoutExtension(files[0]);
+        return;
+      }
+
+      // Пакетный выбор: поле пути — сводка, обозначение/наименование очищаются
+      // (для каждой записи обозначение возьмётся из имени файла).
+      _pendingFiles.Clear();
+      _pendingFiles.AddRange(files);
+      _multiSummaryText = "Выбрано файлов: " + files.Length;
+      _filePathBox.Text = _multiSummaryText;
+      _designationBox.Text = string.Empty;
+      _nameBox.Text = string.Empty;
+    }
+
+    /// <summary>
+    /// Каталог, в котором лежит активный документ/сборка SOLIDWORKS.
+    /// <c>null</c>, если активный документ отсутствует, не сохранён или сессия недоступна.
+    /// </summary>
+    private static string ResolveActiveDocumentDirectory()
+    {
+      try
+      {
+        ISwApplication swApp = VelumSolidEnvironmentBridge.TryGetSolidWorksApplication();
+        if (swApp == null || swApp.Sw == null)
+          return null;
+
+        var activeDoc = swApp.Sw.IActiveDoc2 as ModelDoc2;
+        if (activeDoc == null)
+          return null;
+
+        string path = activeDoc.GetPathName();
+        if (string.IsNullOrWhiteSpace(path))
+          return null;
+
+        return Path.GetDirectoryName(path);
+      }
+      catch
+      {
+        return null;
       }
     }
 
