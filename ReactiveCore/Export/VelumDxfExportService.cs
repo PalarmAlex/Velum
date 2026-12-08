@@ -217,7 +217,12 @@ namespace Velum.ReactiveCore.Export
       }
 
       // До resolve имени: живые ссылки L/W/T для листовых (суффикс имени / спецификация).
-      VelumBlankSizePropertyLinksService.TryEnsure(modelDoc, "repair", out _);
+      // Нелистовой детали ремонт здесь не нужен: TryEnsure создал бы штатную фичу
+      // «Граничная рамка», и она оставалась бы в модели после каждого экспорта DXF.
+      if (VelumDxfBlankSizeEnsureRules.ShouldEnsureLinks(
+              VelumSolidSheetMetalHelper.IsSheetMetalPart(modelDoc),
+              VelumSolidSheetMetalHelper.TryFindFlatPatternFeature(modelDoc) != null))
+        VelumBlankSizePropertyLinksService.TryEnsure(modelDoc, "repair", out _);
 
       IReadOnlyDictionary<string, string> templateContext = request.TemplateContext
           ?? VelumDxfFileNameHelper.BuildTemplateContext(modelDoc);

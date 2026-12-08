@@ -39,6 +39,7 @@
 | 77 | Целочисленный размер (кол-во позиций кругового массива) читается как `4000` вместо `4`; угловой `30°` — как `30.0000000000001` | Чтение/запись параметров шаблона, `VelumTemplateParameterSyncHelper`, `VelumTemplateDocumentFactory`, `VelumTemplateUnitsRules` | исправлено |
 | 78 | После создания `*.flist` плашка FLIST гаснет, но состояние панели «Плохо» залипает (P10 прижат), release только при смене документа / кнопке «Н» | Метрики среды SolidWorks, release P10: `VelumSolidMetricPressureOrchestrator`, `VelumSolidMetricCumulativePressureTarget`, `VelumSolidWorksHomeostasisMetrics`, `VelumSolidEnvironmentGate` | исправлено |
 | 79 | После создания `*.flist` чертёж сборки ложно помечается «PDF устарел» — требует переэкспорта PDF без реальной правки геометрии | Post-save синхронизация зеркал FLIST (`VelumProductRegistryFlistMirrorSync`), штампы `GetUpdateStamp`/`ModelGeometryStamp`, метрика «PDF устарел» | исправлено (нужна живая проверка) |
+| 80 | При экспорте DXF у нелистовой детали в дереве появляется фича «Граничная рамка» и остаётся после экспорта | Экспорт DXF (`VelumDxfExportService.TryExport`), расчёт габарита заготовки (`VelumBlankSizePropertyLinksService.TryEnsure`), `VelumDxfBlankSizeEnsureRules` | исправлено (нужна живая проверка) |
 
 ---
 
@@ -124,3 +125,31 @@
 ## Эвристики (случай 79)
 
 - **E134. Служебный post-save хук (зеркала реестра, индексация, скан состава) обязан быть read-only по отношению к модели.** Любой `EditRebuild3()`/`ResolveAllLightWeightComponents()`/rebuild внутри обработчика `*FileSavePostNotify` поднимает `GetUpdateStamp()` документа без реальной правки геометрии; на следующем сохранении выросший штамп пишется в `ModelGeometryStamp` и правило `IsPdfOutdatedByModelGeometry` ложно возвращает «PDF/чертёж устарел». Правило: если хуку нужен раскрытый состав сборки, а компоненты lightweight — **не перестраивать**, а записать зеркало «состав не проверен» (`outdated = null`), как это делает проба `VelumAssemblyFlistProbe`; скан состава делать только при отсутствии lightweight. Признак-симптом: метрика «устарел» загорается сразу после служебной операции (создание `.flist`, индексация), хотя пользователь геометрию не менял. Связано с E38/E63/E99 (рост `GetUpdateStamp` ≠ правка геометрии). Случай 79 **[A]**.
+
+## Случай 80. При экспорте в DXF у детали создаётся «Граничная рамка» и остаётся в дереве модели
+
+- **Дата / сборка:** 2026-12-08 / Debug (HEAD `b601909`; регрессию внесли `1078881` «расчет габаритов не листовых деталей» и `b601909` «габарит заготовки считается и для сборки (граничная рамка)»).
+- **Симптом:** пользователь экспортирует DXF обычной (нелистовой) детали; в дереве построения появляется штатная фича SolidWorks «Граничная рамка» (Bounding Box) и остаётся в модели после экспорта. У листовых деталей симптома нет. Пользователь подозревает, что свежий коммит расчёта габарита «прицепил» создание рамки к DXF.
+- **Область:** `ReactiveCore\Export\VelumDxfExportService.cs` (`TryExport`), `ReactiveCore\VelumBlankSizePropertyLinksService.cs` (`TryEnsure`, `TryEnsureBoundingBoxFeature`), `ReactiveCore\Export\VelumDxfPartGeometryHelper.cs` (`ShouldSkipSketchForExport`), `ReactiveCore\Export\VelumDxfBlankSizeEnsureRules.cs` (новый).
+- **Гипотезы и проверки:**
+  1. *Рамку создаёт сам геометрический экспортёр (эскиз рамки попадает в DXF и создаётся им же)* — **опровергнуто**: `VelumDxfPartGeometryHelper.ShouldSkipSketchForExport` (`:131`) только **пропускает** эскизы с именами «Граничная рамка»/«Bounding Box» (`:146`), фич не создаёт.
+  2. *Рамку создаёт post-save координатор габарита (случай 1, CB1)* — **опровергнуто**: `VelumBlankSizeLinksOnSaveCoordinator` удалён 2026-12-07, из `FileSavePostNotify` `TryEnsure` больше не вызывается.
+  3. *Рамку создаёт проба/метрика габарита при пульсации* — **опровергнуто**: `TryEnsure` вызывается только из рефлекс-мотор-рецепта `ensure_blank_size_property_links` и из DXF-экспорта (примечание к случаю 1, CB1).
+  4. *`TryExport` вызывает `TryEnsure` безусловно, а `TryEnsure` с коммита `1078881` для нелистовой детали создаёт штатную фичу «Граничная рамка»* — **корень**.
+- **Корень:**
+  - `TryEnsure` (коммит `1078881`) для нелистовой детали идёт в ветку `TryEnsureSolidBodyPart` → `TryEnsureBoundingBoxFeature`: `FeatureManager.CreateDefinition(swFmBoundingBox)` + `CreateFeature` (`VelumBlankSizePropertyLinksService.cs:1432`, `:1454`) — то есть **создаёт фичу в модели**.
+  - В `VelumDxfExportService.TryExport` стоял **безусловный** вызов `VelumBlankSizePropertyLinksService.TryEnsure(modelDoc, "repair", out _)` «до resolve имени» — он был нужен только для живых ссылок L/W/T листовой детали (cut-list/FlatPattern).
+  - Следствие: любой экспорт DXF нелистовой детали создавал «Граничную рамку», которая оставалась после экспорта. У листовых ветка BoundingBox не выполняется (`TryEnsureSheetMetalCutList`), поэтому там симптома не было.
+- **Доказательство:** `VelumDxfExportService.cs:220` — безусловный вызов до фикса; `VelumBlankSizePropertyLinksService.cs:120` — ветка «Нелистовая деталь: штатная фича "Граничная рамка"»; `:1454` — `CreateDefinition`/`CreateFeature`. Экспортёр больше нигде фич не создаёт (`VelumDxfPartGeometryHelper` только читает и пропускает).
+- **Исправление:**
+  1. Новый чистый класс `ReactiveCore\Export\VelumDxfBlankSizeEnsureRules.cs`: `ShouldEnsureLinks(bool isSheetMetalPart, bool hasFlatPattern)` → `isSheetMetalPart && hasFlatPattern` (без COM, с XML-комментариями и ссылкой на случай 80).
+  2. `VelumDxfExportService.TryExport`: безусловный вызов заменён на условный — `TryEnsure` вызывается только когда деталь листовая **и** имеет развёртку (`IsSheetMetalPart` + `TryFindFlatPatternFeature != null`), с комментарием о причине.
+  3. `velum.csproj` — `<Compile Include="ReactiveCore\Export\VelumDxfBlankSizeEnsureRules.cs" />` (после `VelumDxfPartGeometryHelper.cs`).
+  4. `tests\VelumDxfBlankSizeEnsureRulesTests.cs` — 4 факта (листовая+развёртка → true; листовая без развёртки → false; нелистовая без развёртки → false; нелистовая с признаком развёртки → false) + линк класса в `tests\Velum.ReactiveCore.Tests.csproj`.
+  5. `docs\help\forms\dxf-suffixes.html` — в `.note` про габарит заготовки: рамку создаёт именно команда расчёта габарита, сам экспорт DXF в дерево детали ничего не добавляет; у нелистовой детали с пустыми полями экспортёр сообщит о незаполненных свойствах суффикса и попросит сначала выполнить расчёт габарита.
+- **Проверка:** `tools\Build-Velum.ps1 Debug` → EXIT=0; `dotnet test tests\Velum.ReactiveCore.Tests.csproj --no-restore` → **760/760** зелёные. Смежное: листовая деталь с развёрткой по-прежнему получает живые ссылки L/W/T перед resolve имени (экспорт суффиксов не сломан); нелистовая с пустыми полями получает понятное сообщение вместо молчаливого создания рамки. Живая проверка (экспорт DXF нелистовой детали → в дереве нет «Граничной рамки») — ожидается.
+- **Эвристики:** → E135.
+
+## Эвристики (случай 80)
+
+- **E135. Команда экспорта обязана быть read-only по отношению к модели.** Любая «подготовка/ремонт ссылок» внутри экспортёра (`TryExport` и его хелперы) допустима только если она не создаёт и не перестраивает фичи документа; вызов сервиса, который умеет создавать фичи (`TryEnsure` → `CreateDefinition(swFmBoundingBox)` + `CreateFeature`), нужно гейтить условием, при котором эта ветка заведомо не сработает (для DXF — `isSheetMetalPart && hasFlatPattern`, ссылки на cut-list). Признак-симптом: после экспорта в модели появляется служебная фича («Граничная рамка», эскиз, уравнение), которой пользователь не создавал; у листовых деталей симптома нет, потому что их ветка работает с cut-list/FlatPattern. Проверять побочные эффекты по всей цепочке вызываемого сервиса, а не по его названию («repair» звучит как чтение). Связано с E134 (служебные хуки не меняют модель) — общий принцип «служебный код не оставляет следов в дереве». Случай 80 **[A]** (чистое правило покрыто тестами; живая проверка SolidWorks ожидается).

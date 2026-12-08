@@ -111,6 +111,7 @@
     <Compile Include="ReactiveCore\Export\VelumDxfProjectionView.cs" />
     <Compile Include="ReactiveCore\Export\VelumSolidSheetMetalHelper.cs" />
     <Compile Include="ReactiveCore\Export\VelumDxfPartGeometryHelper.cs" />
+    <Compile Include="ReactiveCore\Export\VelumDxfBlankSizeEnsureRules.cs" />
     <Compile Include="ReactiveCore\Export\VelumDxfSketchGeometryWriter.cs" />
     <Compile Include="ReactiveCore\Export\VelumDxfSketchExportHelper.cs" />
     <Compile Include="ReactiveCore\Export\VelumDxfFilePostProcessor.cs" />
