@@ -37,7 +37,7 @@ namespace Velum.SolidHomeostasis
       if (VelumSolidExportDocumentationProbe.TryParseProbeKey(k, out _))
         return VelumSolidProbeCategory.ExportDocumentation;
       if (VelumBlankSizeProperties.IsBlankSizeProbeKey(k))
-        return VelumSolidProbeCategory.ExportDocumentation;
+        return VelumSolidProbeCategory.BlankSize;
       if (VelumAssemblyFlistProbe.IsFlistProbeKey(k))
         return VelumSolidProbeCategory.AssemblyPrintList;
       if (VelumProductRegistryIntegrityProbes.IsRegistryProbeKey(k))
@@ -113,6 +113,8 @@ namespace Velum.SolidHomeostasis
           return 0;
         case VelumSolidProbeCategory.Document:
           return 1;
+        case VelumSolidProbeCategory.BlankSize:
+          return 1;
         case VelumSolidProbeCategory.PartMaterial:
           return 2;
         case VelumSolidProbeCategory.ExportDocumentation:
@@ -171,6 +173,12 @@ namespace Velum.SolidHomeostasis
       if (category == VelumSolidProbeCategory.PartMaterial)
         return editContext.HasPartLevelProbeTarget;
 
+      // Габарит заготовки — на детали (свой конфигурации) и на сборке (свой document CPM);
+      // при edit-in-context сборки опрашивается редактируемая деталь (см. TrySampleSingleProbe).
+      // На чертеже габарита нет — проба неприменима.
+      if (category == VelumSolidProbeCategory.BlankSize)
+        return editContext.IsPartDocument || editContext.IsAssemblyDocument;
+
       if (category == VelumSolidProbeCategory.ExportDocumentation)
       {
         // Путь чертежа — и на детали/сборке (свойство источника), и при edit-target.
@@ -189,8 +197,7 @@ namespace Velum.SolidHomeostasis
         if (!editContext.HasPartLevelProbeTarget)
           return false;
 
-        return VelumSolidExportDocumentationProbe.IsDxfProbeKey(key)
-            || VelumBlankSizeProperties.IsBlankSizeProbeKey(key);
+        return VelumSolidExportDocumentationProbe.IsDxfProbeKey(key);
       }
 
       return true;
@@ -530,7 +537,14 @@ namespace Velum.SolidHomeostasis
             return true;
           }
 
-          return false;
+          // Без edit-in-context опрашиваем саму сборку (Высота/Ширина/Длина на document CPM).
+          ModelDoc2 assemblyModel =
+              VelumSolidWorksModelDocHelper.TryGetActiveModelDoc2(app, ixDoc);
+          if (assemblyModel == null)
+            return false;
+
+          value = VelumSolidBlankSizeProbe.ScoreLinksOk(assemblyModel, out detail);
+          return true;
         }
 
         if (VelumSolidExportDocumentationProbe.TryParseProbeKey(key, out VelumSolidExportDocumentationProbe.ExportDocProbeKind exportKindA))

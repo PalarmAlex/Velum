@@ -85,7 +85,30 @@ namespace Velum.ReactiveCore
         out string message)
     {
       message = string.Empty;
-      if (modelDoc == null || modelDoc.GetType() != (int)swDocumentTypes_e.swDocPART)
+      if (modelDoc == null)
+      {
+        message = "skipped_not_part";
+        return EnsureStatus.SkippedNotPart;
+      }
+
+      int docType;
+      try
+      {
+        docType = modelDoc.GetType();
+      }
+      catch
+      {
+        docType = 0;
+      }
+
+      if (docType == (int)swDocumentTypes_e.swDocASSEMBLY)
+      {
+        // Сборка: та же штатная фича «Граничная рамка», запись в document CPM
+        // (Высота/Ширина/Длина — см. сопоставление по возрастанию размера).
+        return TryEnsureAssembly(modelDoc, overwrite, out message);
+      }
+
+      if (docType != (int)swDocumentTypes_e.swDocPART)
       {
         message = "skipped_not_part";
         return EnsureStatus.SkippedNotPart;
@@ -1177,6 +1200,229 @@ namespace Velum.ReactiveCore
 
       message = "unchanged";
       return EnsureStatus.Unchanged;
+    }
+
+    // ─── Сборка: та же штатная фича «Граничная рамка», запись в document CPM ───
+
+    /// <summary>
+    /// Сборка: создать/найти штатную фичу «Граничная рамка» и записать в свойства
+    /// самого документа сборки (главная вкладка) Высота/Ширина/Длина живыми ссылками
+    /// на габариты рамки по возрастанию размера (min → Высота, mid → Ширина, max → Длина).
+    /// Подсборки обрабатываются отдельно (открыть и вызвать ensure для них).
+    /// </summary>
+    private static EnsureStatus TryEnsureAssembly(
+        ModelDoc2 modelDoc,
+        string overwrite,
+        out string message)
+    {
+      message = string.Empty;
+
+      if (!HasAssemblyComponents(modelDoc))
+      {
+        message = "skipped_no_components";
+        return EnsureStatus.SkippedNoSolidBodies;
+      }
+
+      string mode = NormalizeOverwrite(overwrite);
+      if (string.Equals(mode, "never", StringComparison.OrdinalIgnoreCase))
+      {
+        message = "overwrite_never";
+        return EnsureStatus.Unchanged;
+      }
+
+      if (!TryEnsureBoundingBoxFeature(modelDoc, out Feature boxFeat, out string boxError))
+      {
+        message = string.IsNullOrWhiteSpace(boxError)
+            ? "bounding_box_unavailable"
+            : boxError;
+        return EnsureStatus.Failed;
+      }
+
+      string boxName = (boxFeat?.Name ?? string.Empty).Trim();
+      string fileName = TryGetPartFileNameWithExtension(modelDoc);
+      if (string.IsNullOrWhiteSpace(boxName))
+      {
+        message = "bounding_box_name_empty";
+        return EnsureStatus.Failed;
+      }
+
+      if (string.IsNullOrWhiteSpace(fileName))
+      {
+        message = "assembly_not_saved";
+        return EnsureStatus.Failed;
+      }
+
+      ResolveBoundingBoxDimensionOrder(
+          boxFeat,
+          out string minHeightProp,
+          out string midWidthProp,
+          out string maxLengthProp);
+
+      CustomPropertyManager docCpm = TryGetConfigurationPropertyManager(modelDoc, string.Empty);
+      if (docCpm == null)
+      {
+        message = "cpm_fail:document";
+        return EnsureStatus.Failed;
+      }
+
+      bool anyWritten = false;
+      bool anyFailed = false;
+      var log = new StringBuilder();
+
+      VelumExportDocumentationGeometryStampHelper.RunWithGeometryPendingStampSyncSuppressed(() =>
+      {
+        log.Append("[document] ");
+
+        if (!TryWritePropertyIfNeeded(
+                docCpm,
+                VelumBlankSizeProperties.AssemblyHeight,
+                BuildBoundingBoxLink(minHeightProp, boxName, string.Empty, fileName),
+                mode,
+                ref anyWritten,
+                ref anyFailed,
+                log))
+          return;
+
+        if (!TryWritePropertyIfNeeded(
+                docCpm,
+                VelumBlankSizeProperties.AssemblyWidth,
+                BuildBoundingBoxLink(midWidthProp, boxName, string.Empty, fileName),
+                mode,
+                ref anyWritten,
+                ref anyFailed,
+                log))
+          return;
+
+        TryWritePropertyIfNeeded(
+            docCpm,
+            VelumBlankSizeProperties.AssemblyLength,
+            BuildBoundingBoxLink(maxLengthProp, boxName, string.Empty, fileName),
+            mode,
+            ref anyWritten,
+            ref anyFailed,
+            log);
+
+        // Rebuild внутри suppress: иначе GetUpdateStamp/pending → ложный DXF IsOutdated.
+        if (anyWritten && !anyFailed)
+          TryForceRebuild(modelDoc);
+      });
+
+      if (anyFailed)
+      {
+        message = log.Length > 0 ? log.ToString() : "write_failed";
+        return EnsureStatus.Failed;
+      }
+
+      if (anyWritten)
+      {
+        message = log.Length > 0 ? log.ToString() : "applied";
+        return EnsureStatus.Applied;
+      }
+
+      message = "unchanged";
+      return EnsureStatus.Unchanged;
+    }
+
+    /// <summary>
+    /// Есть ли в сборке учитываемые компоненты (не suppressed / не Envelope). Пустая или
+    /// полностью подавленная сборка — габарит считать не по чему.
+    /// </summary>
+    internal static bool HasAssemblyComponents(ModelDoc2 modelDoc)
+    {
+      if (modelDoc == null)
+        return false;
+
+      try
+      {
+        AssemblyDoc assemblyDoc = modelDoc as AssemblyDoc;
+        if (assemblyDoc == null)
+          return false;
+
+        object[] components = assemblyDoc.GetComponents(true) as object[];
+        if (components == null || components.Length == 0)
+          return false;
+
+        for (int i = 0; i < components.Length; i++)
+        {
+          Component2 comp = components[i] as Component2;
+          if (comp == null)
+            continue;
+
+          if (IsAssemblyComponentCounted(comp))
+            return true;
+        }
+
+        return false;
+      }
+      catch
+      {
+        return false;
+      }
+    }
+
+    private static bool IsAssemblyComponentCounted(Component2 comp)
+    {
+      try
+      {
+        if (comp.IsSuppressed())
+          return false;
+      }
+      catch
+      {
+        return false;
+      }
+
+      try
+      {
+        if (comp.IsEnvelope())
+          return false;
+      }
+      catch
+      {
+        return false;
+      }
+
+      return true;
+    }
+
+    /// <summary>
+    /// Проверка валидности ссылок Высота/Ширина/Длина сборки на главной вкладке документа
+    /// (активная конфигурация для сборки не используется — свойства живут в document CPM).
+    /// </summary>
+    internal static bool TryEvaluateAssemblyLinksValidity(
+        ModelDoc2 assemblyModel,
+        out bool allValid,
+        out string detail)
+    {
+      allValid = false;
+      detail = string.Empty;
+      if (assemblyModel == null)
+        return false;
+
+      CustomPropertyManager docCpm = TryGetConfigurationPropertyManager(assemblyModel, string.Empty);
+      if (docCpm == null)
+      {
+        detail = "CPM документа недоступен";
+        return false;
+      }
+
+      var problems = new List<string>();
+      if (!IsPropertyLinkValid(docCpm, VelumBlankSizeProperties.AssemblyHeight, out string hProblem))
+        problems.Add(hProblem);
+      if (!IsPropertyLinkValid(docCpm, VelumBlankSizeProperties.AssemblyWidth, out string wProblem))
+        problems.Add(wProblem);
+      if (!IsPropertyLinkValid(docCpm, VelumBlankSizeProperties.AssemblyLength, out string lProblem))
+        problems.Add(lProblem);
+
+      if (problems.Count > 0)
+      {
+        detail = string.Join("; ", problems);
+        allValid = false;
+        return true;
+      }
+
+      allValid = true;
+      return true;
     }
 
     /// <summary>

@@ -19,6 +19,15 @@ namespace Velum.ReactiveCore
     /// <summary>Свойство конфигурации: меньший габарит развёртки (ссылка).</summary>
     public const string Width = "Ширина";
 
+    /// <summary>Свойство сборки (главная вкладка): наименьший габарит (ссылка на граничную рамку).</summary>
+    public const string AssemblyHeight = "Высота";
+
+    /// <summary>Свойство сборки (главная вкладка): средний габарит (ссылка на граничную рамку).</summary>
+    public const string AssemblyWidth = "Ширина";
+
+    /// <summary>Свойство сборки (главная вкладка): наибольший габарит (ссылка на граничную рамку).</summary>
+    public const string AssemblyLength = "Длина";
+
     /// <summary>Свойство документа (главная вкладка): вид проката для листовой детали.</summary>
     public const string RolledStock = "Прокат";
 
@@ -28,7 +37,7 @@ namespace Velum.ReactiveCore
     /// <summary>Метрика: ссылки Толщина/Длина/Ширина и Прокат=Лист валидны (листовая + Нужен dxf).</summary>
     public const string ProbeKeyLinksOk = "Velum.Solid.BlankSize.LinksOk";
 
-    /// <summary>true, если имя — одно из свойств габарита заготовки.</summary>
+    /// <summary>true, если имя — одно из свойств габарита заготовки (деталь или сборка).</summary>
     public static bool IsBlankSizePropertyName(string propertyName)
     {
       string name = (propertyName ?? string.Empty).Trim();
@@ -37,7 +46,8 @@ namespace Velum.ReactiveCore
 
       return string.Equals(name, Thickness, StringComparison.Ordinal)
           || string.Equals(name, Length, StringComparison.Ordinal)
-          || string.Equals(name, Width, StringComparison.Ordinal);
+          || string.Equals(name, Width, StringComparison.Ordinal)
+          || string.Equals(name, AssemblyHeight, StringComparison.Ordinal);
     }
 
     /// <summary>true, если ключ пробы — <see cref="ProbeKeyLinksOk"/>.</summary>

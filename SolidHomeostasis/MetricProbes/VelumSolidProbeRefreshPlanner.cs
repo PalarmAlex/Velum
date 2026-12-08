@@ -108,7 +108,7 @@ namespace Velum.SolidHomeostasis
         _lastObservedSaveFlag = false;
         _consecutiveIncompleteRefreshes = 0;
         if (ctx != null && ctx.IsAssemblyDocument && !ctx.HasPartLevelProbeTarget)
-          _pendingCategories = VelumSolidProbeCategory.Document;
+          _pendingCategories = VelumSolidProbeCategory.Document | VelumSolidProbeCategory.BlankSize;
         else
           _pendingCategories = VelumSolidProbeCategoryPolicy.ResolveCategoriesForContext(ctx);
       }

@@ -21,6 +21,13 @@ namespace Velum.SolidHomeostasis
     /// старту пульса и рецепту <c>build_print_list</c> — но не к «тихой» пульсации.
     /// </summary>
     AssemblyPrintList = 64,
-    Full = Document | PartMaterial | ExportDocumentation | HostGlobal | AssemblyPrintList
+    /// <summary>
+    /// Габарит заготовки (проба <c>Velum.Solid.BlankSize.LinksOk</c>): живые ссылки
+    /// Толщина/Длина/Ширина у детали либо Высота/Ширина/Длина у сборки (граничная рамка).
+    /// Опрос дешёвый (чтение CPM), поэтому пересобирается вместе с <see cref="Document"/>,
+    /// а не только при edit-target, как <see cref="ExportDocumentation"/>.
+    /// </summary>
+    BlankSize = 128,
+    Full = Document | PartMaterial | ExportDocumentation | HostGlobal | AssemblyPrintList | BlankSize
   }
 }

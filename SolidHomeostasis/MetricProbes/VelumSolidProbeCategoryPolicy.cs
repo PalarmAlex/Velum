@@ -11,14 +11,18 @@ namespace Velum.SolidHomeostasis
         return VelumSolidProbeCategory.None;
 
       if (ctx.IsAssemblyDocument && !ctx.HasPartLevelProbeTarget)
-        return VelumSolidProbeCategory.Document | VelumSolidProbeCategory.HostGlobal;
+        return VelumSolidProbeCategory.Document
+            | VelumSolidProbeCategory.HostGlobal
+            | VelumSolidProbeCategory.BlankSize;
 
       if (ctx.IsDrawingDocument)
         return VelumSolidProbeCategory.Document
             | VelumSolidProbeCategory.ExportDocumentation
             | VelumSolidProbeCategory.HostGlobal;
 
-      var categories = VelumSolidProbeCategory.Document | VelumSolidProbeCategory.HostGlobal;
+      var categories = VelumSolidProbeCategory.Document
+          | VelumSolidProbeCategory.HostGlobal
+          | VelumSolidProbeCategory.BlankSize;
 
       if (ctx.HasPartLevelProbeTarget)
       {

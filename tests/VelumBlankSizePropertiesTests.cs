@@ -19,6 +19,14 @@ namespace Velum.ReactiveCore.Tests
     }
 
     [Fact]
+    public void IsBlankSizePropertyName_RecognizesAssemblyHeight()
+    {
+      // Сборка: Высота/Ширина/Длина; «Высота» — новое имя, «Ширина»/«Длина» общие с деталью.
+      Assert.True(VelumBlankSizeProperties.IsBlankSizePropertyName(VelumBlankSizeProperties.AssemblyHeight));
+      Assert.True(VelumBlankSizeProperties.IsBlankSizePropertyName(" Высота "));
+    }
+
+    [Fact]
     public void IsBlankSizePropertyName_RejectsOthers()
     {
       Assert.False(VelumBlankSizeProperties.IsBlankSizePropertyName(null));
