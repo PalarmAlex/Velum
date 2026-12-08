@@ -95,29 +95,41 @@ namespace Velum.UI.ProductRegistry
       if (assemblyDoc == null)
         return;
 
-      // Разрешаем lightweight-компоненты для полного сканирования состава.
-      ResolveLightweight(modelDoc, assemblyDoc);
-
-      // Сканируем состав сборки (PDF-пути компонентов с NeedDrawing=Yes).
-      if (!VelumPrintListAssemblyScanner.TryScan(modelDoc, out VelumPrintListAssemblyScanner.ScanResult scan,
-              out string scanError))
-      {
-        Logger.Warning("Velum flist mirror: scan failed: " + scanError);
-        return;
-      }
-
       // Определяем путь flist-файла.
       string flistPath = BuildFlistPath(assemblyPath);
       if (string.IsNullOrEmpty(flistPath))
         return;
 
-      // Проверяем наличие файла.
+      // Проверяем наличие файла (дешёвая проверка через VelumPathExists).
       bool fileExists = VelumPathExists.FileExists(flistPath);
 
       // Если файла нет — пишем зеркало отсутствия.
       if (!fileExists)
       {
         UpsertFlistMirrors(assemblyPath, false, null);
+        return;
+      }
+
+      // НЕ решаем lightweight-компоненты и НЕ перестраиваем сборку. Post-save хук обязан
+      // быть read-only: ResolveAllLightWeightComponents + EditRebuild3 поднимают
+      // GetUpdateStamp сборки, который на следующем сохранении пишется в ModelGeometryStamp
+      // сборки и ложно помечает PDF чертежа сборки «устаревшим» (метрика «PDF устарел»
+      // без реальной правки геометрии). При частично раскрытом составе версию не проверяем —
+      // так же, как это делает проба VelumAssemblyFlistProbe.
+      if (VelumPrintListAssemblyScanner.CountUnresolvedLightweight(assemblyDoc) > 0)
+      {
+        UpsertFlistMirrors(assemblyPath, true, null);
+        Logger.Info(
+            "Velum registry flist mirror: нерешённые lightweight-компоненты — состав не проверяется: " +
+            assemblyPath);
+        return;
+      }
+
+      // Сканируем состав сборки (PDF-пути компонентов с NeedDrawing=Yes).
+      if (!VelumPrintListAssemblyScanner.TryScan(modelDoc, out VelumPrintListAssemblyScanner.ScanResult scan,
+              out string scanError))
+      {
+        Logger.Warning("Velum flist mirror: scan failed: " + scanError);
         return;
       }
 
@@ -209,51 +221,6 @@ namespace Velum.UI.ProductRegistry
       {
         Logger.Warning("Velum flist mirror: не удалось прочитать " + targetPath + ": " + ex.Message);
         return new List<string>();
-      }
-    }
-
-    /// <summary>Решить lightweight компоненты, если их больше 0.</summary>
-    private static void ResolveLightweight(ModelDoc2 modelDoc, AssemblyDoc assemblyDoc)
-    {
-      int lightweightCount = 0;
-      try
-      {
-        object[] all = assemblyDoc.GetComponents(true) as object[];
-        if (all != null)
-        {
-          foreach (object obj in all)
-          {
-            Component2 comp = obj as Component2;
-            if (comp == null)
-              continue;
-            try
-            {
-              if (comp.GetSuppression() ==
-                  (int)swComponentSuppressionState_e.swComponentLightweight)
-                lightweightCount++;
-            }
-            catch
-            {
-            }
-          }
-        }
-      }
-      catch
-      {
-        return;
-      }
-
-      if (lightweightCount > 0)
-      {
-        try
-        {
-          assemblyDoc.ResolveAllLightWeightComponents(false);
-          modelDoc.EditRebuild3();
-        }
-        catch
-        {
-          // Игнорируем ошибки решения — просканируем что получилось.
-        }
       }
     }
   }
