@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.IO;
 using System.Text;
 using ISIDA.Common;
@@ -627,8 +626,10 @@ namespace Velum.ReactiveCore
           out string raw,
           out string resolved);
 
-      bool empty = !exists || IsEffectivelyEmpty(raw) && IsEffectivelyEmpty(resolved);
-      bool validLink = exists && IsValidLink(raw, resolved);
+      bool empty = !exists ||
+          VelumBlankSizeLinkRules.IsEffectivelyEmpty(raw) &&
+          VelumBlankSizeLinkRules.IsEffectivelyEmpty(resolved);
+      bool validLink = exists && VelumBlankSizeLinkRules.IsValidLinkValue(raw, resolved);
 
       if (string.Equals(mode, "if_empty", StringComparison.OrdinalIgnoreCase))
       {
@@ -672,101 +673,13 @@ namespace Velum.ReactiveCore
         return false;
       }
 
-      if (!IsValidLink(raw, resolved))
+      if (!VelumBlankSizeLinkRules.IsValidLinkValue(raw, resolved))
       {
         problem = propertyName + ": пусто или невалидно";
         return false;
       }
 
       return true;
-    }
-
-    private static bool IsValidLink(string raw, string resolved)
-    {
-      if (IsEffectivelyEmpty(raw) && IsEffectivelyEmpty(resolved))
-        return false;
-
-      string source = !IsEffectivelyEmpty(raw) ? raw.Trim() : string.Empty;
-      if (source.Length > 0 && !LooksLikeLink(source))
-        return false;
-
-      if (!TryParsePositiveNumber(resolved, out _))
-        return false;
-
-      return true;
-    }
-
-    private static bool LooksLikeLink(string raw)
-    {
-      string t = (raw ?? string.Empty).Trim();
-      if (t.Length == 0)
-        return false;
-
-      if (t.IndexOf('@') >= 0)
-        return true;
-
-      if (t.StartsWith("\"", StringComparison.Ordinal) &&
-          t.IndexOf("SW-", StringComparison.OrdinalIgnoreCase) >= 0)
-        return true;
-
-      return false;
-    }
-
-    private static bool IsEffectivelyEmpty(string value)
-    {
-      if (string.IsNullOrWhiteSpace(value))
-        return true;
-
-      string t = value.Trim();
-      return string.Equals(t, "-", StringComparison.Ordinal)
-          || string.Equals(t, "—", StringComparison.Ordinal);
-    }
-
-    private static bool TryParsePositiveNumber(string text, out double value)
-    {
-      value = 0;
-      if (string.IsNullOrWhiteSpace(text))
-        return false;
-
-      string t = text.Trim();
-      var sb = new StringBuilder(t.Length);
-      bool seenDigit = false;
-      bool seenDot = false;
-      for (int i = 0; i < t.Length; i++)
-      {
-        char c = t[i];
-        if (c >= '0' && c <= '9')
-        {
-          sb.Append(c);
-          seenDigit = true;
-          continue;
-        }
-
-        if ((c == '.' || c == ',') && !seenDot)
-        {
-          sb.Append('.');
-          seenDot = true;
-          continue;
-        }
-
-        if ((c == '-' || c == '+') && sb.Length == 0)
-        {
-          sb.Append(c);
-          continue;
-        }
-
-        // хвост единиц: mm, мм, in …
-        if (seenDigit)
-          break;
-      }
-
-      if (!seenDigit)
-        return false;
-
-      if (!double.TryParse(sb.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out value))
-        return false;
-
-      return value > 0;
     }
 
     private static string DescribeCutListPropertyNames(CustomPropertyManager cutCpm)
@@ -949,7 +862,7 @@ namespace Velum.ReactiveCore
       {
         diagnostic = cutListPropertyName + " raw=\"" + TruncateForLog(raw) + "\" res=\"" +
                      TruncateForLog(resolved) + "\"";
-        if (LooksLikeLink(raw))
+        if (VelumBlankSizeLinkRules.LooksLikeLink(raw))
           return raw.Trim();
       }
 
@@ -1258,6 +1171,14 @@ namespace Velum.ReactiveCore
           out string midWidthProp,
           out string maxLengthProp);
 
+      // Ссылка на свойство фичи обязана содержать сегмент конфигурации
+      // ("<свойство>@@@<фича>@@<конфигурация>@<файл>"): без него SolidWorks не резолвит
+      // её даже в главной вкладке документа сборки — поля оставались пустыми
+      // (случай 81, CB3). У детали конфигурация всегда есть в writeConfigs, поэтому
+      // там ссылки подставлялись.
+      string linkConfig =
+          VelumRecipeSolidWorksCustomProperties.ResolveConfigurationKey(modelDoc, "active");
+
       CustomPropertyManager docCpm = TryGetConfigurationPropertyManager(modelDoc, string.Empty);
       if (docCpm == null)
       {
@@ -1276,7 +1197,7 @@ namespace Velum.ReactiveCore
         if (!TryWritePropertyIfNeeded(
                 docCpm,
                 VelumBlankSizeProperties.AssemblyHeight,
-                BuildBoundingBoxLink(minHeightProp, boxName, string.Empty, fileName),
+                BuildBoundingBoxLink(minHeightProp, boxName, linkConfig, fileName),
                 mode,
                 ref anyWritten,
                 ref anyFailed,
@@ -1286,7 +1207,7 @@ namespace Velum.ReactiveCore
         if (!TryWritePropertyIfNeeded(
                 docCpm,
                 VelumBlankSizeProperties.AssemblyWidth,
-                BuildBoundingBoxLink(midWidthProp, boxName, string.Empty, fileName),
+                BuildBoundingBoxLink(midWidthProp, boxName, linkConfig, fileName),
                 mode,
                 ref anyWritten,
                 ref anyFailed,
@@ -1296,7 +1217,7 @@ namespace Velum.ReactiveCore
         TryWritePropertyIfNeeded(
             docCpm,
             VelumBlankSizeProperties.AssemblyLength,
-            BuildBoundingBoxLink(maxLengthProp, boxName, string.Empty, fileName),
+            BuildBoundingBoxLink(maxLengthProp, boxName, linkConfig, fileName),
             mode,
             ref anyWritten,
             ref anyFailed,
@@ -1897,7 +1818,7 @@ namespace Velum.ReactiveCore
       if (!TryReadCutListRawAndResolved(cutCpm, propertyName, out _, out string resolved))
         return false;
 
-      return TryParsePositiveNumber(resolved, out value);
+      return VelumBlankSizeLinkRules.TryParsePositiveNumber(resolved, out value);
     }
 
     private static bool TryReadCutListRawAndResolved(
