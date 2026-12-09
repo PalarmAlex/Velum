@@ -7,6 +7,7 @@ using ISIDA.Gomeostas;
 using ISIDA.Psychic;
 using ISIDA.Reflexes;
 using Velum.Configuration;
+using Velum.ReactiveCore;
 using Velum.SolidHomeostasis;
 using Velum.UI.ProductRegistry;
 using Xarial.XCad.SolidWorks;
@@ -196,6 +197,7 @@ namespace Velum.Isida
       bool dxf = false;
       bool registry = false;
       bool printList = false;
+      bool blankSize = false;
 
       foreach (KeyValuePair<string, float> kv in snap)
       {
@@ -218,10 +220,21 @@ namespace Velum.Isida
         // Пробы *.flist — отдельная семья (рецепт «Файл пакетной печати» сборки). Без ветки
         // FLIST-проба не попадала ни в pdf, ни в dxf, ни в registry → семья = None → среди
         // кандидатов рефлексов стиля «документация» {64,65,73,81} брался Min()=64 (DXF),
-        // и подсказка ложно указывала «Экспорт DXF» вместо «Файл пакетной печати».
+        // и подсказка ложно указала «Экспорт DXF» вместо «Файл пакетной печати».
         if (VelumAssemblyFlistProbe.IsFlistProbeKey(probeKey))
         {
           printList = true;
+          continue;
+        }
+
+        // Пробы габарита заготовки (Velum.Solid.BlankSize.LinksOk) — своя семья. Без ветки
+        // проба не попадала ни в одну категорию → семья = None → запасной путь по типу документа
+        // (деталь/сборка с part-пробой) давал DxfExport → среди кандидатов {64,65,73,81}
+        // сужение по DXF брало Min()=64, и подсказка ложно указывала «Экспорт DXF» вместо
+        // «Вычислить габарит заготовки» (73).
+        if (VelumBlankSizeProperties.IsBlankSizeProbeKey(probeKey))
+        {
+          blankSize = true;
           continue;
         }
 
@@ -231,8 +244,8 @@ namespace Velum.Isida
           dxf = true;
       }
 
-      // Документные пробы важнее host-global (реестр), если обе горят.
-      return VelumOperatorHintRules.ResolvePreferredFamily(pdf, dxf, printList, registry);
+      // Габарит заготовки — предпосылка DXF-экспорта; документные пробы важнее host-global (реестр).
+      return VelumOperatorHintRules.ResolvePreferredFamily(blankSize, pdf, dxf, printList, registry);
     }
 
     private static OperatorHintFamily ClassifyOperatorAction(
