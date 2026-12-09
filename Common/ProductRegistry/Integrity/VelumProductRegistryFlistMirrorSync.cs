@@ -95,6 +95,17 @@ namespace Velum.UI.ProductRegistry
       if (assemblyDoc == null)
         return;
 
+      // Сборка с явным «Нужен чертеж = Нет» не требует пакета чертежей: снимаем зеркала
+      // в состояние «проблемы нет», чтобы флот-сканер не держал FLIST-проблему.
+      if (VelumDrawingPathPropertyHelper.TryReadNeedDrawing(modelDoc, out bool needDrawing) && !needDrawing)
+      {
+        UpsertFlistMirrors(assemblyPath, true, null);
+        Logger.Info(
+            "Velum registry flist mirror: у сборки «Нужен чертеж = Нет» — пакет не требуется: " +
+            assemblyPath);
+        return;
+      }
+
       // Определяем путь flist-файла.
       string flistPath = BuildFlistPath(assemblyPath);
       if (string.IsNullOrEmpty(flistPath))

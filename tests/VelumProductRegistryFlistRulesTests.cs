@@ -46,6 +46,28 @@ namespace Velum.ReactiveCore.Tests
     }
 
     [Fact]
+    public void Classify_NeedDrawingFalse_IgnoresProblem()
+    {
+      // Сборка с «Нужен чертеж = Нет» пакет чертежей не требует: любые зеркала → нет проблемы.
+      Assert.Null(VelumProductRegistryFlistRules.Classify(false, false, null));
+      Assert.Null(VelumProductRegistryFlistRules.Classify(false, false, true));
+      Assert.Null(VelumProductRegistryFlistRules.Classify(false, true, true));
+    }
+
+    [Fact]
+    public void Classify_NeedDrawingTrue_DelegatesToSnapshots()
+    {
+      // «Нужен чертеж = Да» — поведение прежнее (по зеркалам).
+      Assert.Equal(
+          VelumProductRegistryProblemKind.FlistFileMissing,
+          VelumProductRegistryFlistRules.Classify(true, false, null));
+      Assert.Equal(
+          VelumProductRegistryProblemKind.FlistOutdated,
+          VelumProductRegistryFlistRules.Classify(true, true, true));
+      Assert.Null(VelumProductRegistryFlistRules.Classify(true, true, false));
+    }
+
+    [Fact]
     public void BuildSnapshot_FileMissing_OutdatedIsNull()
     {
       (bool fileExists, bool? outdated) = VelumProductRegistryFlistRules.BuildSnapshot(false, diffIsEmpty: false);

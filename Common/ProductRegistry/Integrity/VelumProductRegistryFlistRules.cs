@@ -13,6 +13,23 @@ namespace Velum.UI.ProductRegistry
   internal static class VelumProductRegistryFlistRules
   {
     /// <summary>
+    /// Вид проблемы по зеркалам FLIST с учётом флага «Нужен чертеж» сборки.
+    /// Если сборке чертёж не нужен (<paramref name="needDrawing"/> = false), пакет
+    /// чертежей для неё не требуется — проблему не ставим.
+    /// </summary>
+    /// <param name="needDrawing">Зеркало «Нужен чертеж» сборки (true — пакет требуется).</param>
+    /// <param name="fileExists">Зеркало «файл пакетной печати существует» (null — не проверялось).</param>
+    /// <param name="outdated">Зеркало «состав расходится со сборкой» (null — не проверялось).</param>
+    /// <returns>Вид проблемы либо null.</returns>
+    internal static VelumProductRegistryProblemKind? Classify(bool needDrawing, bool? fileExists, bool? outdated)
+    {
+      // «Нужен чертеж = Нет» — FLIST для этой сборки не собирается, метрику не учитываем.
+      if (!needDrawing)
+        return null;
+      return Classify(fileExists, outdated);
+    }
+
+    /// <summary>
     /// Вид проблемы по зеркалам FLIST или <c>null</c>, если проблемы нет.
     /// Приоритет: отсутствие файла важнее устаревания состава.
     /// </summary>
@@ -37,7 +54,7 @@ namespace Velum.UI.ProductRegistry
     }
 
     /// <summary>Пояснение для формы проблем по зеркалам FLIST.</summary>
-    /// <param name="kind">Вид проблемы (из <see cref="Classify"/>).</param>
+    /// <param name="kind">Вид проблемы (из <c>Classify</c>).</param>
     /// <returns>Текст для столбца «Проблема».</returns>
     internal static string BuildDetail(VelumProductRegistryProblemKind kind)
     {

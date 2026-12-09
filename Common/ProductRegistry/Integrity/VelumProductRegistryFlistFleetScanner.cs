@@ -13,7 +13,8 @@ namespace Velum.UI.ProductRegistry
   /// </para>
   /// <para>
   /// Метрика «Реестр: проблемы FLIST» горит, если хотя бы одна запись имеет
-  /// проблемное зеркало (null — не проверялось, пропускаем).
+  /// проблемное зеркало (null — не проверялось, пропускаем). Записи со свойством
+  /// «Нужен чертеж = Нет» не учитываются: пакет чертежей для них не требуется.
   /// </para>
   /// </summary>
   internal static class VelumProductRegistryFlistFleetScanner
@@ -97,7 +98,7 @@ namespace Velum.UI.ProductRegistry
         return false;
 
       VelumProductRegistryProblemKind? kind = VelumProductRegistryFlistRules.Classify(
-          item.FlistFileExists, item.FlistOutdated);
+          item.NeedDrawing, item.FlistFileExists, item.FlistOutdated);
       if (!kind.HasValue)
         return false;
 
