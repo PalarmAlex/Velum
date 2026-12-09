@@ -606,6 +606,48 @@ namespace Velum.ReactiveCore
       return true;
     }
 
+    /// <summary>
+    /// Пишет ссылку габарита сборки в правильную вкладку: в CPM конфигурации — если свойство там
+    /// объявлено (SolidWorks перекрывает им документ-значение), иначе в CPM основной вкладки.
+    /// </summary>
+    private static bool TryWriteAssemblyLink(
+        CustomPropertyManager docCpm,
+        CustomPropertyManager configCpm,
+        string propertyName,
+        string linkValue,
+        string mode,
+        ref bool anyWritten,
+        ref bool anyFailed,
+        StringBuilder log)
+    {
+      bool toConfig = AssemblyLinkTargetsConfiguration(configCpm, propertyName);
+      log.Append(propertyName).Append(toConfig ? "->config " : "->doc ");
+      return TryWritePropertyIfNeeded(
+          toConfig ? configCpm : docCpm,
+          propertyName,
+          linkValue,
+          mode,
+          ref anyWritten,
+          ref anyFailed,
+          log);
+    }
+
+    /// <summary>
+    /// Резолвит, в какую вкладку писать/откуда читать ссылку сборки: решение принимает чистое
+    /// правило <see cref="VelumAssemblyBlankSizeLinkTargetRules"/> по признаку наличия свойства
+    /// в CPM конфигурации (<c>GetNames</c>). Тот же критерий используется при валидации, чтобы
+    /// метрика оценивала то значение, которое реально отдаёт SolidWorks.
+    /// </summary>
+    private static bool AssemblyLinkTargetsConfiguration(
+        CustomPropertyManager configCpm,
+        string propertyName)
+    {
+      return VelumAssemblyBlankSizeLinkTargetRules.UseConfigurationTab(
+          configCpm != null,
+          configCpm != null
+              && VelumRecipeSolidWorksCustomProperties.TryPropertyExists(configCpm, propertyName));
+    }
+
     private static bool ShouldWriteProperty(
         CustomPropertyManager cpm,
         string propertyName,
@@ -1191,16 +1233,23 @@ namespace Velum.ReactiveCore
         return EnsureStatus.Failed;
       }
 
+      // CPM активной конфигурации — целевая вкладка, если свойство уже объявлено на вкладке
+      // «Конфигурация» (SolidWorks перекрывает им document-значение → в отчётах было бы пусто).
+      CustomPropertyManager configCpm = string.IsNullOrEmpty(linkConfig)
+          ? null
+          : TryGetConfigurationPropertyManager(modelDoc, linkConfig);
+
       bool anyWritten = false;
       bool anyFailed = false;
       var log = new StringBuilder();
 
       VelumExportDocumentationGeometryStampHelper.RunWithGeometryPendingStampSyncSuppressed(() =>
       {
-        log.Append("[document] ");
+        log.Append("[assembly] ");
 
-        if (!TryWritePropertyIfNeeded(
+        if (!TryWriteAssemblyLink(
                 docCpm,
+                configCpm,
                 VelumBlankSizeProperties.AssemblyHeight,
                 BuildBoundingBoxLink(minHeightProp, boxName, linkConfig, fileName),
                 mode,
@@ -1209,8 +1258,9 @@ namespace Velum.ReactiveCore
                 log))
           return;
 
-        if (!TryWritePropertyIfNeeded(
+        if (!TryWriteAssemblyLink(
                 docCpm,
+                configCpm,
                 VelumBlankSizeProperties.AssemblyWidth,
                 BuildBoundingBoxLink(midWidthProp, boxName, linkConfig, fileName),
                 mode,
@@ -1219,8 +1269,9 @@ namespace Velum.ReactiveCore
                 log))
           return;
 
-        TryWritePropertyIfNeeded(
+        TryWriteAssemblyLink(
             docCpm,
+            configCpm,
             VelumBlankSizeProperties.AssemblyLength,
             BuildBoundingBoxLink(maxLengthProp, boxName, linkConfig, fileName),
             mode,
@@ -1334,12 +1385,33 @@ namespace Velum.ReactiveCore
         return false;
       }
 
+      // Читаем из той же вкладки, куда пишется ссылка (случай записи в конфигурацию): если
+      // свойство объявлено на вкладке конфигурации — SolidWorks отдаёт её значение, и метрика
+      // должна оценивать именно его, иначе «LinksOk» залипнет (document заполнен, config пуст).
+      string activeConfig =
+          VelumRecipeSolidWorksCustomProperties.ResolveConfigurationKey(assemblyModel, "active");
+      CustomPropertyManager configCpm = string.IsNullOrEmpty(activeConfig)
+          ? null
+          : TryGetConfigurationPropertyManager(assemblyModel, activeConfig);
+
       var problems = new List<string>();
-      if (!IsPropertyLinkValid(docCpm, VelumBlankSizeProperties.AssemblyHeight, out string hProblem))
+      if (!IsPropertyLinkValid(
+              AssemblyLinkTargetsConfiguration(configCpm, VelumBlankSizeProperties.AssemblyHeight)
+                  ? configCpm : docCpm,
+              VelumBlankSizeProperties.AssemblyHeight,
+              out string hProblem))
         problems.Add(hProblem);
-      if (!IsPropertyLinkValid(docCpm, VelumBlankSizeProperties.AssemblyWidth, out string wProblem))
+      if (!IsPropertyLinkValid(
+              AssemblyLinkTargetsConfiguration(configCpm, VelumBlankSizeProperties.AssemblyWidth)
+                  ? configCpm : docCpm,
+              VelumBlankSizeProperties.AssemblyWidth,
+              out string wProblem))
         problems.Add(wProblem);
-      if (!IsPropertyLinkValid(docCpm, VelumBlankSizeProperties.AssemblyLength, out string lProblem))
+      if (!IsPropertyLinkValid(
+              AssemblyLinkTargetsConfiguration(configCpm, VelumBlankSizeProperties.AssemblyLength)
+                  ? configCpm : docCpm,
+              VelumBlankSizeProperties.AssemblyLength,
+              out string lProblem))
         problems.Add(lProblem);
 
       if (problems.Count > 0)

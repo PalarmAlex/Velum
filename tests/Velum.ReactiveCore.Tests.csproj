@@ -35,6 +35,7 @@
     <Compile Include="..\ReactiveCore\Export\VelumDxfQuantityToken.cs" Link="src\VelumDxfQuantityToken.cs" />
     <Compile Include="..\ReactiveCore\Export\VelumDxfBlankSizeEnsureRules.cs" Link="src\VelumDxfBlankSizeEnsureRules.cs" />
     <Compile Include="..\ReactiveCore\VelumBlankSizeLinkRules.cs" Link="src\VelumBlankSizeLinkRules.cs" />
+    <Compile Include="..\ReactiveCore\VelumAssemblyBlankSizeLinkTargetRules.cs" Link="src\VelumAssemblyBlankSizeLinkTargetRules.cs" />
     <Compile Include="..\ReactiveCore\VelumBlankSizeProperties.cs" Link="src\VelumBlankSizeProperties.cs" />
     <Compile Include="..\ReactiveCore\RecipeDispatchEpisodeTracker.cs" Link="src\RecipeDispatchEpisodeTracker.cs" />
     <Compile Include="..\ReactiveCore\Export\VelumDxfArtifactNameRules.cs" Link="src\VelumDxfArtifactNameRules.cs" />
@@ -113,6 +114,7 @@
     <Compile Include="VelumDxfQuantityTokenTests.cs" />
     <Compile Include="VelumDxfBlankSizeEnsureRulesTests.cs" />
     <Compile Include="VelumBlankSizeLinkRulesTests.cs" />
+    <Compile Include="VelumAssemblyBlankSizeLinkTargetRulesTests.cs" />
     <Compile Include="VelumBlankSizePropertiesTests.cs" />
     <Compile Include="RecipeDispatchEpisodeTrackerTests.cs" />
     <Compile Include="VelumDxfArtifactNameRulesTests.cs" />
