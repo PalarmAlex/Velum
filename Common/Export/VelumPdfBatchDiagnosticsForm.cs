@@ -79,7 +79,7 @@ namespace Velum.UI
     private void InitializeRuntime()
     {
       Icon icon = TryLoadVelumWindowIcon();
-      if (icon != null)
+      if (icon != null && Icon == null)
         Icon = icon;
 
       if (!_bomMode)

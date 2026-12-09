@@ -84,7 +84,7 @@ namespace Velum.UI
     private void InitializeRuntime()
     {
       Icon icon = TryLoadFormIcon();
-      if (icon != null)
+      if (icon != null && Icon == null)
         Icon = icon;
 
       InitializeMaterialTree();

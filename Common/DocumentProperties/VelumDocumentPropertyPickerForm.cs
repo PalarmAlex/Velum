@@ -27,7 +27,7 @@ namespace Velum.UI
         : this()
     {
       Icon icon = TryLoadVelumWindowIcon();
-      if (icon != null)
+      if (icon != null && Icon == null)
         Icon = icon;
 
       var tip = new ToolTip();

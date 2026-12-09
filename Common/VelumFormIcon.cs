@@ -38,10 +38,13 @@ namespace Velum.UI
       return null;
     }
 
-    /// <summary>Назначает иконку форме, если файл найден.</summary>
+    /// <summary>
+    /// Назначает иконку форме, если файл найден и в конструкторе формы иконка не задана.
+    /// Иконка, назначенная в дизайнере (<c>InitializeComponent</c>), имеет приоритет.
+    /// </summary>
     internal static void Apply(Form form)
     {
-      if (form == null)
+      if (form == null || form.Icon != null)
         return;
       Icon icon = TryLoad();
       if (icon != null)

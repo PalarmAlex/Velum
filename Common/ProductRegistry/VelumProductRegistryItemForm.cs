@@ -56,7 +56,7 @@ namespace Velum.UI
       _folderId = item.FolderId;
 
       Icon icon = TryLoadFormIcon();
-      if (icon != null)
+      if (icon != null && Icon == null)
         Icon = icon;
 
       Text = isNew ? "Новое изделие" : "Редактирование изделия";

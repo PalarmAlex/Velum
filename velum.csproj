@@ -628,6 +628,9 @@
     <EmbeddedResource Include="Common\AssemblyRegistry\VelumBomTrackedPropertiesEditForm.resx">
       <DependentUpon>VelumBomTrackedPropertiesEditForm.cs</DependentUpon>
     </EmbeddedResource>
+    <EmbeddedResource Include="Common\DocumentTemplates\VelumTemplateFolderPickerForm.resx">
+      <DependentUpon>VelumTemplateFolderPickerForm.cs</DependentUpon>
+    </EmbeddedResource>
     <EmbeddedResource Include="Common\DocumentTemplates\VelumTemplateSelectorForm.resx">
       <DependentUpon>VelumTemplateSelectorForm.cs</DependentUpon>
     </EmbeddedResource>
@@ -762,6 +765,12 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
     <Content Include="icons\Diam.png">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <Content Include="icons\doc_templates.ico">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <Content Include="icons\doc_templates.png">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
     <Content Include="icons\Down.png">

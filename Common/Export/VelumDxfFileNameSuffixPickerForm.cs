@@ -38,7 +38,7 @@ namespace Velum.UI
     private void InitializeRuntime(ModelDoc2 modelDoc)
     {
       Icon icon = TryLoadVelumWindowIcon();
-      if (icon != null)
+      if (icon != null && Icon == null)
         Icon = icon;
 
       var tip = new ToolTip();

@@ -24,7 +24,7 @@ namespace Velum.UI
       _txt.Text = body ?? string.Empty;
 
       Icon icon = TryLoadVelumWindowIcon();
-      if (icon != null)
+      if (icon != null && Icon == null)
         Icon = icon;
 
       var tip = new ToolTip();

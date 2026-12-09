@@ -37,7 +37,7 @@ namespace Velum.UI
       InitializeComponent();
       VelumFormHelp.Bind(this, VelumHelpTopics.AssemblyReports);
       Icon icon = TryLoadFormIcon();
-      if (icon != null)
+      if (icon != null && Icon == null)
         Icon = icon;
       SetupContextMenu();
       var tip = new ToolTip();

@@ -47,7 +47,7 @@ namespace Velum.UI.Logs
         : this()
     {
       Icon icon = VelumFormIcon.TryLoad();
-      if (icon != null)
+      if (icon != null && Icon == null)
         Icon = icon;
 
       var tip = new ToolTip();

@@ -43,7 +43,7 @@ namespace Velum.UI
       InitializeComponent();
       VelumFormHelp.Bind(this, VelumHelpTopics.ProductProblems);
       Icon icon = TryLoadFormIcon();
-      if (icon != null)
+      if (icon != null && Icon == null)
         Icon = icon;
       _list.ColumnClick += OnListColumnClick;
       SetupContextMenu();

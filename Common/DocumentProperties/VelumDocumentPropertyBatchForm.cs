@@ -71,7 +71,7 @@ namespace Velum.UI
     private void InitializeRuntime(IReadOnlyList<VelumDocumentPropertyBatchRow> seedRows)
     {
       Icon icon = TryLoadFormIcon();
-      if (icon != null)
+      if (icon != null && Icon == null)
         Icon = icon;
 
       KeyPreview = true;

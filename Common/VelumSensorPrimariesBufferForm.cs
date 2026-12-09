@@ -52,7 +52,7 @@ namespace Velum.UI
     private void TryApplyWindowIcon()
     {
       Icon icon = TryLoadVelumWindowIcon();
-      if (icon != null)
+      if (icon != null && Icon == null)
         Icon = icon;
     }
 

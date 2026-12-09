@@ -47,7 +47,7 @@ namespace Velum.UI
       Font = SystemFonts.MessageBoxFont;
 
       Icon icon = TryLoadFormIcon();
-      if (icon != null)
+      if (icon != null && Icon == null)
         Icon = icon;
 
       var toolbar = new FlowLayoutPanel

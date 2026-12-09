@@ -20,7 +20,7 @@ namespace Velum.UI
         : this()
     {
       Icon icon = TryLoadFormIcon();
-      if (icon != null)
+      if (icon != null && Icon == null)
         Icon = icon;
 
       Text = "Описание каталога";

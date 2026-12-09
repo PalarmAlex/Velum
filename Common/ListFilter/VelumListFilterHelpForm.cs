@@ -14,7 +14,7 @@ namespace Velum.UI
     {
       InitializeComponent();
       Icon icon = TryLoadFormIcon();
-      if (icon != null)
+      if (icon != null && Icon == null)
         Icon = icon;
       _txtHelp.Text = BuildHelpText();
       _txtHelp.SelectionStart = 0;
