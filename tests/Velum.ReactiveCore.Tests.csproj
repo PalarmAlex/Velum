@@ -157,6 +157,7 @@
     <Compile Include="VelumMetricReleaseRulesTests.cs" />
     <Compile Include="VelumSolidProbeRefreshRulesTests.cs" />
     <Compile Include="VelumSolidProbeContextGateRulesTests.cs" />
+    <Compile Include="VelumHelpNavTests.cs" />
   </ItemGroup>
 
 </Project>

@@ -662,14 +662,22 @@ namespace Velum.ReactiveCore
         return false;
       }
 
-      if (string.Equals(mode, "always", StringComparison.OrdinalIgnoreCase))
-        return true;
-
       bool exists = VelumRecipeSolidWorksCustomProperties.TryGetRawAndResolved(
           cpm,
           propertyName,
           out string raw,
           out string resolved);
+
+      // Явная заглушка «не применимо» — осознанный выбор пользователя (случай 88, CB3):
+      // не перезаписываем её ссылкой ни в одном режиме, включая always.
+      if (exists && VelumBlankSizeLinkRules.HasNotApplicablePlaceholder(raw, resolved))
+      {
+        skipReason = "not_applicable_skip";
+        return false;
+      }
+
+      if (string.Equals(mode, "always", StringComparison.OrdinalIgnoreCase))
+        return true;
 
       bool empty = !exists ||
           VelumBlankSizeLinkRules.IsEffectivelyEmpty(raw) &&

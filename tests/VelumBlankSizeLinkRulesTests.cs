@@ -38,8 +38,33 @@ namespace Velum.ReactiveCore.Tests
     public void EmptyValues_AreInvalid()
     {
       Assert.False(VelumBlankSizeLinkRules.IsValidLinkValue("", ""));
-      Assert.False(VelumBlankSizeLinkRules.IsValidLinkValue("-", "—"));
       Assert.False(VelumBlankSizeLinkRules.IsValidLinkValue("   ", "   "));
+    }
+
+    [Theory]
+    [InlineData("-", "-")]
+    [InlineData("—", "—")]
+    [InlineData("–", "–")]
+    [InlineData("н/д", "н/д")]
+    [InlineData("N/A", "n/a")]
+    [InlineData("-", "")]
+    [InlineData("", "-")]
+    public void NotApplicablePlaceholder_IsValid(string raw, string resolved)
+    {
+      // Случай 88 (CB3): у трубы нет «Ширины» — заглушка означает «не применимо»,
+      // метрика габарита не должна давить.
+      Assert.True(VelumBlankSizeLinkRules.HasNotApplicablePlaceholder(raw, resolved));
+      Assert.True(VelumBlankSizeLinkRules.IsValidLinkValue(raw, resolved));
+    }
+
+    [Theory]
+    [InlineData("", "")]
+    [InlineData("10", "10")]
+    [InlineData("нет", "нет")]
+    [InlineData("-5", "-5")]
+    public void NotApplicablePlaceholder_RejectsOtherValues(string raw, string resolved)
+    {
+      Assert.False(VelumBlankSizeLinkRules.HasNotApplicablePlaceholder(raw, resolved));
     }
 
     [Fact]

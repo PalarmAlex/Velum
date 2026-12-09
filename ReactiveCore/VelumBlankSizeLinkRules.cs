@@ -20,17 +20,61 @@ namespace Velum.ReactiveCore
   /// «похоже на ссылку», поэтому ручные числа считались невалидными и метрика
   /// габарита не отпускала, пока не создана «Граничная рамка».
   /// </para>
+  /// <para>
+  /// Случай 88 (CB3): у деталей вроде трубы параметр габарита может отсутствовать
+  /// (у трубы 60×3 нет «Ширины»). Явная заглушка «-» (или «—», «н/д», «n/a»)
+  /// означает «не применимо»: метрика считает такое поле заполненным, а запись
+  /// ссылок не перезаписывает его даже в режиме <c>always</c>.
+  /// </para>
   /// </summary>
   public static class VelumBlankSizeLinkRules
   {
+    /// <summary>Каноническая заглушка «параметр не применим».</summary>
+    public const string NotApplicablePlaceholder = "-";
+
+    /// <summary>
+    /// Является ли значение заглушкой «не применимо» (<c>-</c>, <c>—</c>, <c>–</c>,
+    /// <c>н/д</c>, <c>n/a</c>). Такое поле не считается незаполненным и не перезаписывается.
+    /// </summary>
+    /// <param name="value">Значение свойства (сырое или вычисленное).</param>
+    /// <returns><c>true</c>, если это явная заглушка.</returns>
+    public static bool IsNotApplicablePlaceholder(string value)
+    {
+      string t = (value ?? string.Empty).Trim();
+      if (t.Length == 0)
+        return false;
+
+      return string.Equals(t, "-", StringComparison.Ordinal)
+          || string.Equals(t, "—", StringComparison.Ordinal)
+          || string.Equals(t, "–", StringComparison.Ordinal)
+          || string.Equals(t, "н/д", StringComparison.OrdinalIgnoreCase)
+          || string.Equals(t, "n/a", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// Есть ли заглушка «не применимо» в сыром или вычисленном значении свойства.
+    /// Запись ссылок обязана пропускать такое поле при любой политике overwrite.
+    /// </summary>
+    /// <param name="raw">Сырое значение свойства.</param>
+    /// <param name="resolved">Вычисленное значение свойства.</param>
+    /// <returns><c>true</c>, если поле помечено как «не применимо».</returns>
+    public static bool HasNotApplicablePlaceholder(string raw, string resolved)
+    {
+      return IsNotApplicablePlaceholder(raw) || IsNotApplicablePlaceholder(resolved);
+    }
+
     /// <summary>
     /// Валидно ли значение свойства габарита заготовки.
     /// </summary>
     /// <param name="raw">Сырое значение свойства (живая ссылка или ручной ввод).</param>
     /// <param name="resolved">Вычисленное значение свойства (результат SolidWorks).</param>
-    /// <returns><c>true</c>, если поле содержит положительное число.</returns>
+    /// <returns><c>true</c>, если поле содержит положительное число или заглушку «не применимо».</returns>
     public static bool IsValidLinkValue(string raw, string resolved)
     {
+      // Явная заглушка «не применимо» — поле заполнено осознанно (случай 88, CB3).
+      if (HasNotApplicablePlaceholder(raw, resolved))
+        return true;
+
       // Главный критерий — вычисленное значение: битая ссылка даёт пусто/текст,
       // живая ссылка и ручной ввод — число.
       if (!TryParsePositiveNumber(resolved, out _))
@@ -50,6 +94,11 @@ namespace Velum.ReactiveCore
     }
 
     /// <summary>Пустое ли значение (пробелы, «-», «—»).</summary>
+    /// <remarks>
+    /// Это общая проверка «поле не задано»; заглушка «не применимо» — отдельное,
+    /// более сильное суждение (<see cref="IsNotApplicablePlaceholder"/>), которое
+    /// отменяет перезапись поля (случай 88, CB3).
+    /// </remarks>
     /// <param name="value">Проверяемое значение свойства.</param>
     /// <returns><c>true</c>, если значение не задано.</returns>
     public static bool IsEffectivelyEmpty(string value)

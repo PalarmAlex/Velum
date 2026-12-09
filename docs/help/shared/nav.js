@@ -62,7 +62,8 @@
         { t: "Проблемы реестра", h: "forms/product-problems.html" },
         { t: "Тех. требования", h: "forms/tech-requirements.html" },
         { t: "Материалы пакет", h: "forms/material-batch.html" },
-        { t: "Свойства пакет", h: "forms/document-properties.html" }
+        { t: "Свойства пакет", h: "forms/document-properties.html" },
+        { t: "Шаблоны документов", h: "forms/copy-template.html" }
       ]},
       { title: "Экспорт", items: [
         { t: "DXF пакет", h: "forms/dxf-batch.html" },
@@ -70,6 +71,7 @@
         { t: "Суффиксы DXF", h: "forms/dxf-suffixes.html" },
         { t: "PDF пакет", h: "forms/pdf-batch.html" },
         { t: "Экспорт PDF", h: "forms/pdf-export.html" },
+        { t: "Геометрические штампы", h: "forms/geometry-stamps.html" },
         { t: "Файл пакетной печати", h: "forms/print-list.html" },
         { t: "Экспорт BOM в 1С", h: "forms/bom-exchange.html" },
         { t: "Поля выгрузки BOM", h: "forms/bom-exchange-layout.html" },
@@ -80,6 +82,7 @@
         { t: "Логи агента", h: "forms/logs.html" },
         { t: "Метрики среды", h: "forms/environment-metrics.html" },
         { t: "Воздействия оператора", h: "forms/operator-influences.html" },
+        { t: "Диалоговые рецепты", h: "forms/dialog-recipes.html" },
         { t: "Буфер команд", h: "forms/sensor-buffer.html" }
       ]}
     ];
