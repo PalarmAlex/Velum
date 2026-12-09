@@ -84,6 +84,8 @@
     <Compile Include="..\Common\ProductRegistry\Integrity\VelumProductRegistryProblemCache.cs" Link="src\VelumProductRegistryProblemCache.cs" />
     <Compile Include="..\SolidHomeostasis\VelumSolidEnvironmentGate.cs" Link="src\VelumSolidEnvironmentGate.cs" />
     <Compile Include="..\SolidHomeostasis\VelumMetricReleaseRules.cs" Link="src\VelumMetricReleaseRules.cs" />
+    <Compile Include="..\SolidHomeostasis\MetricProbes\VelumSolidProbeCategory.cs" Link="src\VelumSolidProbeCategory.cs" />
+    <Compile Include="..\SolidHomeostasis\MetricProbes\VelumSolidProbeRefreshRules.cs" Link="src\VelumSolidProbeRefreshRules.cs" />
     <Compile Include="..\Common\ProductRegistry\Integrity\VelumProductRegistryIntegrityProbes.cs" Link="src\VelumProductRegistryIntegrityProbes.cs" />
   </ItemGroup>
 
@@ -150,6 +152,7 @@
     <Compile Include="VelumProductRegistryExtensionRulesTests.cs" />
     <Compile Include="VelumOperatorHintRulesTests.cs" />
     <Compile Include="VelumMetricReleaseRulesTests.cs" />
+    <Compile Include="VelumSolidProbeRefreshRulesTests.cs" />
   </ItemGroup>
 
 </Project>

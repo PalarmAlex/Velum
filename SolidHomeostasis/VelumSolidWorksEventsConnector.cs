@@ -66,9 +66,13 @@ namespace Velum.SolidHomeostasis
     private static readonly VelumSolidProbeCategory RegenStaleCategories =
         VelumSolidProbeCategory.PartMaterial;
 
+    // BlankSize в Modify: правка пользовательских свойств (Толщина/Ширина/Длина) поднимает
+    // ModifyNotify, но не меняет UpdateStamp — без этой категории метрика LinksOk
+    // не пересобиралась на пульсе (случай 82, CB3). Опрос дешёвый (чтение CPM).
     private static readonly VelumSolidProbeCategory ModifyStaleCategories =
         VelumSolidProbeCategory.PartMaterial |
-        VelumSolidProbeCategory.ExportDocumentation;
+        VelumSolidProbeCategory.ExportDocumentation |
+        VelumSolidProbeCategory.BlankSize;
 
     private static readonly VelumSolidProbeCategory DrawingChangeStaleCategories =
         VelumSolidProbeCategory.ExportDocumentation;
@@ -76,7 +80,8 @@ namespace Velum.SolidHomeostasis
     private static readonly VelumSolidProbeCategory SaveStaleCategories =
         VelumSolidProbeCategory.Document |
         VelumSolidProbeCategory.PartMaterial |
-        VelumSolidProbeCategory.ExportDocumentation;
+        VelumSolidProbeCategory.ExportDocumentation |
+        VelumSolidProbeCategory.BlankSize;
 
     /// <summary>true, если повешена подписка на события приложения.</summary>
     internal static bool IsEventSubscriptionActive => _sw != null;

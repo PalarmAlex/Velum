@@ -210,6 +210,7 @@
     <Compile Include="SolidHomeostasis\MetricProbes\VelumSolidDocumentEditContext.cs" />
     <Compile Include="SolidHomeostasis\MetricProbes\VelumSolidDocumentEditContextResolver.cs" />
     <Compile Include="SolidHomeostasis\MetricProbes\VelumSolidProbeRefreshPlanner.cs" />
+    <Compile Include="SolidHomeostasis\MetricProbes\VelumSolidProbeRefreshRules.cs" />
     <Compile Include="SolidHomeostasis\VelumSolidEnvironmentBridge.cs" />
     <Compile Include="SolidHomeostasis\VelumSolidEnvironmentGate.cs" />
     <Compile Include="SolidHomeostasis\VelumCadDegradedModeSync.cs" />

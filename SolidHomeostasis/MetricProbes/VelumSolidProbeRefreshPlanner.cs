@@ -278,32 +278,14 @@ namespace Velum.SolidHomeostasis
 
           // clean → dirty после Save: пересобрать метрики. Pending PDF не пишем —
           // Rebuild от Save детали тоже ставит dirty, это не правка листа.
-          if (!_lastObservedSaveFlag && saveFlag)
+          // BlankSize обязателен: правка свойств Толщина/Ширина/Длина не меняет
+          // UpdateStamp, и без этой категории LinksOk залипал до смены документа
+          // (случай 82, CB3).
+          if (!_lastObservedSaveFlag && saveFlag || _lastObservedSaveFlag && !saveFlag)
           {
-            _pendingCategories |= VelumSolidProbeCategory.Document;
-            if (editContext != null && editContext.IsDrawingDocument)
-            {
-              _pendingCategories |= VelumSolidProbeCategory.ExportDocumentation;
-            }
-            else if (editContext != null && editContext.HasPartLevelProbeTarget)
-            {
-              _pendingCategories |= VelumSolidProbeCategory.PartMaterial |
-                                    VelumSolidProbeCategory.ExportDocumentation;
-            }
-          }
-
-          if (_lastObservedSaveFlag && !saveFlag)
-          {
-            _pendingCategories |= VelumSolidProbeCategory.Document;
-            if (editContext != null && editContext.HasPartLevelProbeTarget)
-            {
-              _pendingCategories |= VelumSolidProbeCategory.PartMaterial |
-                                    VelumSolidProbeCategory.ExportDocumentation;
-            }
-            else if (editContext != null && editContext.IsDrawingDocument)
-            {
-              _pendingCategories |= VelumSolidProbeCategory.ExportDocumentation;
-            }
+            _pendingCategories |= VelumSolidProbeRefreshRules.ResolveCategoriesForSaveFlagTransition(
+                editContext != null && editContext.IsDrawingDocument,
+                editContext != null && editContext.HasPartLevelProbeTarget);
           }
 
           _lastObservedSaveFlag = saveFlag;

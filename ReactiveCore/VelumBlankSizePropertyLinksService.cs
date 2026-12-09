@@ -251,6 +251,9 @@ namespace Velum.ReactiveCore
       if (anyWritten)
       {
         VelumSolidProbeRefreshPlanner.MarkExportDocumentationStale();
+        // Свойства изменены — проба LinksOk должна пересобраться на ближайшем пульсе,
+        // а не только после смены документа (случай 82, CB3).
+        VelumSolidProbeRefreshPlanner.MarkStale(VelumSolidProbeCategory.BlankSize);
         message = log.Length > 0 ? log.ToString() : "applied";
         return EnsureStatus.Applied;
       }
@@ -1107,6 +1110,8 @@ namespace Velum.ReactiveCore
 
       if (anyWritten)
       {
+        // Свойства изменены — проба LinksOk пересоберётся на ближайшем пульсе (случай 82, CB3).
+        VelumSolidProbeRefreshPlanner.MarkStale(VelumSolidProbeCategory.BlankSize);
         message = log.Length > 0 ? log.ToString() : "applied";
         return EnsureStatus.Applied;
       }
@@ -1236,6 +1241,8 @@ namespace Velum.ReactiveCore
 
       if (anyWritten)
       {
+        // Свойства изменены — проба LinksOk пересоберётся на ближайшем пульсе (случай 82, CB3).
+        VelumSolidProbeRefreshPlanner.MarkStale(VelumSolidProbeCategory.BlankSize);
         message = log.Length > 0 ? log.ToString() : "applied";
         return EnsureStatus.Applied;
       }
