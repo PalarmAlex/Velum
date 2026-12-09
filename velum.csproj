@@ -208,6 +208,7 @@
     <Compile Include="SolidHomeostasis\VelumSolidMetricPressureHostWrites.cs" />
     <Compile Include="SolidHomeostasis\MetricProbes\VelumSolidProbeCategory.cs" />
     <Compile Include="SolidHomeostasis\MetricProbes\VelumSolidProbeCategoryPolicy.cs" />
+    <Compile Include="SolidHomeostasis\MetricProbes\VelumSolidProbeContextGateRules.cs" />
     <Compile Include="SolidHomeostasis\MetricProbes\VelumSolidDocumentEditContext.cs" />
     <Compile Include="SolidHomeostasis\MetricProbes\VelumSolidDocumentEditContextResolver.cs" />
     <Compile Include="SolidHomeostasis\MetricProbes\VelumSolidProbeRefreshPlanner.cs" />

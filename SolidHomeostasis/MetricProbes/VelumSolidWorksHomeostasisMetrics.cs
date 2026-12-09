@@ -142,65 +142,22 @@ namespace Velum.SolidHomeostasis
       return IsProbeAllowedInContext(key, category, editContext);
     }
 
+    // Логика гейта вынесена в VelumSolidProbeContextGateRules (чистое ядро без COM, тестируется).
     private static bool IsProbeAllowedInContext(
         string key,
         VelumSolidProbeCategory category,
         VelumSolidDocumentEditContext editContext)
     {
-      if (category == VelumSolidProbeCategory.HostGlobal)
-        return true;
-
-      // Без активного документа SW допустимы только host-global пробы (реестр и т.п.).
-      if (editContext == null || editContext.ActiveDocument == null)
-        return false;
-
-      // Пробы *.flist — только для активной сборки; на чертеже/детали не опрашиваются,
-      // и оркестратор отпускает P10 (FLIST — единственный влияющий на P10 в этом контексте).
-      if (category == VelumSolidProbeCategory.AssemblyPrintList)
-        return editContext.IsAssemblyDocument;
-
-      if (editContext.IsDrawingDocument)
-      {
-        if (category == VelumSolidProbeCategory.PartMaterial)
-          return false;
-
-        if (category == VelumSolidProbeCategory.ExportDocumentation)
-          return VelumSolidExportDocumentationProbe.IsPdfProbeKey(key);
-
-        return true;
-      }
-
-      if (category == VelumSolidProbeCategory.PartMaterial)
-        return editContext.HasPartLevelProbeTarget;
-
-      // Габарит заготовки — на детали (свой конфигурации) и на сборке (свой document CPM);
-      // при edit-in-context сборки опрашивается редактируемая деталь (см. TrySampleSingleProbe).
-      // На чертеже габарита нет — проба неприменима.
-      if (category == VelumSolidProbeCategory.BlankSize)
-        return editContext.IsPartDocument || editContext.IsAssemblyDocument;
-
-      if (category == VelumSolidProbeCategory.ExportDocumentation)
-      {
-        // Путь чертежа — и на детали/сборке (свойство источника), и при edit-target.
-        if (VelumSolidExportDocumentationProbe.IsDrawingPathProbeKey(key))
-        {
-          // На сборке без edit-target проба не может быть опросена (нет модели-источника) —
-          // не считаем влияющей, иначе release P10 блокируется из-за snapshotCompleteForParam=false.
-          if (editContext.IsAssemblyDocument && !editContext.HasPartLevelProbeTarget)
-            return false;
-
-          return editContext.IsPartDocument ||
-                 editContext.IsAssemblyDocument ||
-                 editContext.HasPartLevelProbeTarget;
-        }
-
-        if (!editContext.HasPartLevelProbeTarget)
-          return false;
-
-        return VelumSolidExportDocumentationProbe.IsDxfProbeKey(key);
-      }
-
-      return true;
+      return VelumSolidProbeContextGateRules.IsProbeAllowedOnDocument(
+          category,
+          editContext != null && editContext.ActiveDocument != null,
+          editContext != null && editContext.IsDrawingDocument,
+          editContext != null && editContext.IsPartDocument,
+          editContext != null && editContext.IsAssemblyDocument,
+          editContext != null && editContext.HasPartLevelProbeTarget,
+          VelumSolidExportDocumentationProbe.IsPdfProbeKey(key),
+          VelumSolidExportDocumentationProbe.IsDxfProbeKey(key),
+          VelumSolidExportDocumentationProbe.IsDrawingPathProbeKey(key));
     }
 
     /// <summary>
