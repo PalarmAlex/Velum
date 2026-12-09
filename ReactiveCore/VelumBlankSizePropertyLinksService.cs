@@ -1282,6 +1282,13 @@ namespace Velum.ReactiveCore
         // Rebuild внутри suppress: иначе GetUpdateStamp/pending → ложный DXF IsOutdated.
         if (anyWritten && !anyFailed)
           TryForceRebuild(modelDoc);
+
+        // Случай 86: служебный rebuild поднял GetUpdateStamp и пометил компоненты грязными
+        // (regen-каскад) без правки их геометрии. Фиксируем отпечатки геометрии компонентов,
+        // чтобы Save сборки не писал им DXF-pending (иначе чертежи деталей ложно устаревают).
+        if (anyWritten && !anyFailed)
+          VelumExportDocumentationGeometryStampHelper.CaptureAssemblyComponentFingerprintsAfterServiceRebuild(
+              modelDoc as AssemblyDoc);
       });
 
       if (anyFailed)
@@ -1294,6 +1301,11 @@ namespace Velum.ReactiveCore
       {
         // Свойства изменены — проба LinksOk пересоберётся на ближайшем пульсе (случай 82, CB3).
         VelumSolidProbeRefreshPlanner.MarkStale(VelumSolidProbeCategory.BlankSize);
+        // Расчёт габарита поднял GetUpdateStamp сборки — иначе чертёж сборки ложно помечался бы
+        // устаревшим по модели. Переснимаем ModelGeometryStamp сборки и PdfModelStampAtExport
+        // связанного чертежа сборки (вне suppression-контура: это правка реестра, не COM-событие).
+        Velum.UI.ProductRegistry.VelumProductRegistryExportMetaSync
+            .TryResyncAssemblyDrawingPdfStampAfterBlankSize(modelDoc);
         message = log.Length > 0 ? log.ToString() : "applied";
         return EnsureStatus.Applied;
       }

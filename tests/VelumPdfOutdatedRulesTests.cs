@@ -11,6 +11,9 @@ namespace Velum.ReactiveCore.Tests
   /// <item>Баг 2: regen-всплеск <c>ModelGeometryStamp</c> (пакетный DXF/работа со сборкой)
   /// при актуальном DXF-штампе и без висящего DXF-pending не устаревает PDF; genuine-правка
   /// листовой детали без переэкспорта DXF (pending &gt; export) — устаревает.</item>
+  /// <item>Баг (каскад): regen-каскад сборки не устаревает чертежи деталей без DXF-экспорта
+  /// (нет DXF-штампов и нет геометрийного pending); genuine-правка такой детали (pending &gt; 0)
+  /// — устаревает.</item>
   /// </list>
   /// </summary>
   public class VelumPdfOutdatedRulesTests
@@ -166,6 +169,62 @@ namespace Velum.ReactiveCore.Tests
           partIsSldprt: true,
           pdfModelStampAtExport: null,
           pdfGeometryUpdateStamp: 20));
+    }
+
+    // --- Деталь без DXF-экспорта: regen-каскад сборки vs genuine-правка ---
+
+    [Fact]
+    public void PartNoDxf_RegenBump_NoPending_NotOutdated()
+    {
+      // Regen-каскад сборки поднял GetUpdateStamp детали без DXF-экспорта (нет DXF-штампов,
+      // нет pending) — чертёж детали НЕ должен устаревать (баг: каскад устаревания чертежей
+      // деталей при работе/габарите сборки).
+      Assert.False(VelumPdfOutdatedRules.IsPdfOutdatedByModelGeometry(
+          modelGeometryStamp: 50,
+          configs: System.Array.Empty<VelumPdfOutdatedRules.DxfConfigStamps>(),
+          partIsSldprt: true,
+          pdfModelStampAtExport: 20,
+          pdfGeometryUpdateStamp: null));
+    }
+
+    [Fact]
+    public void PartNoDxf_GenuinePending_IsOutdated()
+    {
+      // Genuine-правка детали без DXF-экспорта пишет геометрийный pending (export-штамп пуст):
+      // pending 50 > 0 → genuine-сигнал → чертёж устаревает по ModelGeometryStamp.
+      Assert.True(VelumPdfOutdatedRules.IsPdfOutdatedByModelGeometry(
+          modelGeometryStamp: 50,
+          configs: Cfg(update: null, pending: 50),
+          partIsSldprt: true,
+          pdfModelStampAtExport: 20,
+          pdfGeometryUpdateStamp: null));
+    }
+
+    // --- Случай 86: fallback по GetUpdateStamp чертежа при открытии ---
+
+    [Fact]
+    public void Fallback_Skip_WhenDrawingInRegistryWithExportStamp()
+    {
+      // Чертёж в реестре и экспорт зафиксирован → надёжная база есть, GetUpdateStamp-фолбэк
+      // не применяем (иначе regen чертежа после граничной рамки сборки ложно устаревает).
+      Assert.False(VelumPdfOutdatedRules.ShouldFallbackToDrawingUpdateStamp(
+          drawingInRegistry: true, hasPdfModelStampAtExport: true));
+    }
+
+    [Fact]
+    public void Fallback_Use_WhenDrawingNotInRegistry()
+    {
+      // Чертежа нет в реестре — полагаемся на GetUpdateStamp чертежа (legacy/вне реестра).
+      Assert.True(VelumPdfOutdatedRules.ShouldFallbackToDrawingUpdateStamp(
+          drawingInRegistry: false, hasPdfModelStampAtExport: true));
+    }
+
+    [Fact]
+    public void Fallback_Use_WhenExportStampMissing()
+    {
+      // Чертёж в реестре, но экспорт не зафиксирован (нет PdfModelStampAtExport) — fallback нужен.
+      Assert.True(VelumPdfOutdatedRules.ShouldFallbackToDrawingUpdateStamp(
+          drawingInRegistry: true, hasPdfModelStampAtExport: false));
     }
   }
 }

@@ -39,11 +39,14 @@ namespace Velum.ReactiveCore
     }
 
     /// <summary>
-    /// true — хотя бы у одной конфигурации pending больше export: геометрия DXF реально менялась
-    /// (genuine-правка), DXF ещё не переэкспортирован. Regen-всплеск (E38) такого не даёт.
+    /// true — хотя бы у одной конфигурации pending больше export: геометрия модели реально
+    /// менялась (genuine-правка), экспорт ещё не переэкспортирован. Regen-всплеск (E38) такого
+    /// не даёт. Pending сравнивается с export, принятым за 0, когда export-штамп отсутствует:
+    /// genuine-правка детали без DXF-экспорта пишет pending (GetUpdateStamp) при пустом
+    /// export-штампе — такой pending тоже genuine (фикс каскада regen сборки на чертежи деталей).
     /// </summary>
     /// <param name="configs">DXF-штампы конфигураций детали (может быть пустым/null).</param>
-    /// <returns>true, если есть висящий DXF-pending.</returns>
+    /// <returns>true, если есть висящий геометрийный pending.</returns>
     internal static bool HasDxfGeometryPending(DxfConfigStamps[] configs)
     {
       if (configs == null)
@@ -52,8 +55,8 @@ namespace Velum.ReactiveCore
       for (int i = 0; i < configs.Length; i++)
       {
         DxfConfigStamps cfg = configs[i];
-        if (cfg.PendingStamp.HasValue && cfg.UpdateStamp.HasValue &&
-            cfg.PendingStamp.Value > cfg.UpdateStamp.Value)
+        if (cfg.PendingStamp.HasValue &&
+            cfg.PendingStamp.Value > (cfg.UpdateStamp ?? 0))
           return true;
       }
 
@@ -128,6 +131,17 @@ namespace Velum.ReactiveCore
         int? pdfModelStampAtExport,
         int? pdfGeometryUpdateStamp)
     {
+      // Regen-гейт для детали без DXF-экспорта (фикс каскада regen сборки на чертежи деталей).
+      // У детали без DXF-экспорта нет DXF-защиты (maxDxfStamp=0), поэтому единственным
+      // genuine-сигналом правки геометрии остаётся геометрийный pending (пишется
+      // NotifyPartGeometryModified только при genuine-правке, regen-каскад сборки его не пишет).
+      // Нет pending → всплеск ModelGeometryStamp это regen/служебная правка, не устаревание.
+      // Сборку (partIsSldprt=false) гейт не трогает: у неё нет собственного геометрийного
+      // pending, genuine-устаревание чертежа сборки идёт по ModelGeometryStamp (баг габарита
+      // снимается resync-штампа, а не этим гейтом).
+      if (partIsSldprt && MaxDxfUpdateStamp(configs) == 0 && !HasDxfGeometryPending(configs))
+        return false;
+
       int? effective = ComputeEffectiveModelStamp(modelGeometryStamp, configs);
       if (!effective.HasValue)
         return false;
@@ -142,6 +156,31 @@ namespace Velum.ReactiveCore
         return effective.Value > pdfGeometryUpdateStamp.Value;
 
       return false;
+    }
+
+    /// <summary>
+    /// Применять ли при открытии чертежа fallback по <c>GetUpdateStamp</c> самого чертежа.
+    /// <para>
+    /// Fallback сравнивает <c>GetUpdateStamp</c> чертежа с его экспортным штампом и не различает
+    /// genuine-правку листа и regen чертежа (перестройку видов из-за regen связанной модели/сборки).
+    /// Когда чертёж есть в реестре и у него зафиксирован <c>PdfModelStampAtExport</c>, у нас есть
+    /// надёжная база — genuine-устаревание идёт по геометрии модели
+    /// (<see cref="IsPdfOutdatedByModelGeometry"/>), а правка самого листа ловится live-контуром
+    /// чертежа; fallback по <c>GetUpdateStamp</c> только порождает ложное устаревание на regen
+    /// (случай 86: граничная рамка сборки regen-ит чертёж → «устарел»). Fallback остаётся лишь
+    /// для чертежей вне реестра либо без зафиксированного <c>PdfModelStampAtExport</c>.
+    /// </para>
+    /// </summary>
+    /// <param name="drawingInRegistry">Чертёж найден в реестре (есть запись).</param>
+    /// <param name="hasPdfModelStampAtExport">У записи чертежа зафиксирован <c>PdfModelStampAtExport</c>.</param>
+    /// <returns>true — применять fallback по <c>GetUpdateStamp</c> чертежа; false — полагаться только на реестр.</returns>
+    internal static bool ShouldFallbackToDrawingUpdateStamp(
+        bool drawingInRegistry,
+        bool hasPdfModelStampAtExport)
+    {
+      if (!drawingInRegistry)
+        return true;
+      return !hasPdfModelStampAtExport;
     }
 
     /// <summary>

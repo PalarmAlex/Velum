@@ -120,6 +120,17 @@ namespace Velum.ReactiveCore
     private static long _partGeometryFingerprintCached;
 
     /// <summary>
+    /// Baseline отпечатка геометрии компонентов сборки по ключу документа (Случай 86).
+    /// Снимается сразу после служебного rebuild (расчёт габарита сборки), чтобы при
+    /// последующем Save сборки <see cref="StampDirtyAssemblyComponents"/> не писал DXF-pending
+    /// компонентам, чья геометрия не менялась: regen-каскад служебного rebuild делает детали
+    /// грязными (<c>GetSaveFlag</c>), но геометрию не трогает — отпечаток равен baseline.
+    /// Genuine-правка детали после rebuild отпечаток меняет → pending пишется как раньше.
+    /// </summary>
+    private static readonly Dictionary<string, long> _assemblyComponentFingerprintBaselineByDoc =
+        new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
     /// После записи свойств DXF-экспорта документ dirty: не считать Save/Regen «правкой»,
     /// пока не будет реальной смены геометрии (не fold/unfold развёртки).
     /// </summary>
@@ -477,6 +488,73 @@ namespace Velum.ReactiveCore
     }
 
     /// <summary>
+    /// Снимает baseline отпечатка геометрии всех компонентов сборки (Случай 86). Вызывается
+    /// сразу после служебного rebuild, поднимающего <c>GetUpdateStamp</c> без правки геометрии
+    /// (расчёт габарита сборки через «Граничную рамку»): последующий Save сборки не должен
+    /// писать DXF-pending компонентам, чей отпечаток не изменился (regen-каскад). Genuine-правка
+    /// детали после rebuild отпечаток меняет — pending запишется. Дёргает COM по каждому
+    /// компоненту, поэтому вызывается только по явной служебной команде, не на пульсе (E10).
+    /// </summary>
+    /// <param name="assy">Сборка, компоненты которой нужно зафиксировать как baseline.</param>
+    internal static void CaptureAssemblyComponentFingerprintsAfterServiceRebuild(AssemblyDoc assy)
+    {
+      if (assy == null)
+        return;
+
+      object[] components;
+      try
+      {
+        components = assy.GetComponents(true) as object[];
+      }
+      catch
+      {
+        return;
+      }
+
+      if (components == null || components.Length == 0)
+        return;
+
+      var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+      for (int i = 0; i < components.Length; i++)
+      {
+        if (!(components[i] is Component2 comp))
+          continue;
+
+        ModelDoc2 part;
+        try
+        {
+          part = comp.GetModelDoc2() as ModelDoc2;
+        }
+        catch
+        {
+          continue;
+        }
+
+        if (part == null)
+          continue;
+
+        try
+        {
+          if (part.GetType() != (int)swDocumentTypes_e.swDocPART)
+            continue;
+
+          string path = part.GetPathName();
+          if (!string.IsNullOrWhiteSpace(path) && !seen.Add(path))
+            continue;
+
+          string key = TryGetDocumentKey(part);
+          if (string.IsNullOrEmpty(key) || string.Equals(key, "no_doc", StringComparison.Ordinal))
+            continue;
+
+          _assemblyComponentFingerprintBaselineByDoc[key] = ComputePartGeometryFingerprint(part);
+        }
+        catch
+        {
+        }
+      }
+    }
+
+    /// <summary>
     /// Save / «Обновить» сборки: дожимает DXF pending-штамп в компонентах, реально изменённых
     /// (<c>GetSaveFlag</c> — тот же признак, что значок «светофор» в дереве построения).
     /// Правка детали в контексте сборки порождает Modify/Regen на САМОЙ сборке, а
@@ -537,12 +615,30 @@ namespace Velum.ReactiveCore
           if (!string.IsNullOrWhiteSpace(path) && !seen.Add(path))
             continue;
 
+          // Случай 86: не писать pending компоненту, чья геометрия не менялась с момента
+          // служебного rebuild (расчёт габарита сборки). Regen-каскад делает деталь грязной,
+          // но геометрию не меняет — отпечаток равен baseline, pending не пишем. Genuine-правка
+          // детали отпечаток меняет → pending пишется. Baseline снимает
+          // CaptureAssemblyComponentFingerprintsAfterServiceRebuild; если его нет (обычный Save
+          // без служебного rebuild) — поведение прежнее (пишем по GetSaveFlag).
+          string partKey = TryGetDocumentKey(part);
+          long currentFingerprint = ComputePartGeometryFingerprint(part);
+          if (_assemblyComponentFingerprintBaselineByDoc.TryGetValue(partKey, out long baseline) &&
+              baseline == currentFingerprint)
+          {
+            // Грязь от regen служебного rebuild — не genuine-правка.
+            continue;
+          }
+
           // DXF-конфигурация резолвится как при правке (E37), иначе pending уйдёт в развёртку.
           string configName = VelumDxfArtifactResolver.TryResolveDefaultExportConfigurationName(part);
 
           // Запись свойства поднимает ModifyNotify на сборке — подавляем рекурсивный pending.
           RunWithGeometryPendingStampSyncSuppressed(() =>
               TrySyncPendingGeometryStamp(part, configName, out _));
+
+          // После записи pending отпечаток актуален как новый baseline.
+          _assemblyComponentFingerprintBaselineByDoc[partKey] = currentFingerprint;
 
           stamped.Add(part);
         }
@@ -1026,8 +1122,21 @@ VelumProductItem drawingItem = store.FindItemByFilePath(normalizedDrawingPath);
             return true;
           }
 
-          // Запись есть, но без PdfModelStampAtExport (не зафиксирован экспорт) —
-          // переходим к fallback по GetUpdateStamp чертежа ниже.
+          // Случай 86: чертёж в реестре и экспорт зафиксирован (есть PdfModelStampAtExport) —
+          // надёжная база есть, genuine-устаревание идёт по геометрии модели, а правка листа —
+          // live-контуром. НЕ проваливаемся в fallback по GetUpdateStamp чертежа: regen чертежа
+          // (перестройка видов после regen связанной модели/сборки) поднимает GetUpdateStamp
+          // без правки листа → ложное устаревание. Fallback — только для чертежей вне реестра
+          // либо без зафиксированного PdfModelStampAtExport.
+          if (!VelumPdfOutdatedRules.ShouldFallbackToDrawingUpdateStamp(
+                  drawingInRegistry: true,
+                  hasPdfModelStampAtExport: drawingItem.PdfModelStampAtExport.HasValue))
+          {
+            Logger.Info(
+                "Velum PDF pending: drawing not outdated by model geometry (registry basis), " +
+                "skip GetUpdateStamp fallback on open: " + drawingPath);
+            return false;
+          }
         }
       }
       catch (Exception ex)

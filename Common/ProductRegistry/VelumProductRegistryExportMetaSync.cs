@@ -475,6 +475,118 @@ namespace Velum.UI.ProductRegistry
       }
     }
 
+    /// <summary>
+    /// После расчёта габарита сборки («Граничная рамка»): служебная правка сборки подняла
+    /// <c>GetUpdateStamp</c>, что иначе дало бы ложное устаревание PDF чертежа сборки по
+    /// <c>ModelGeometryStamp &gt; PdfModelStampAtExport</c>. Переснимает <c>ModelGeometryStamp</c>
+    /// сборки на текущий штамп и подтягивает <c>PdfModelStampAtExport</c> связанного чертежа
+    /// сборки к нему — чертёж сборки перестаёт считаться устаревшим из-за самого расчёта габарита.
+    /// Genuine-правка сборки после этого снова поднимет штамп выше и корректно зажжёт устаревание.
+    /// </summary>
+    /// <param name="assemblyDoc">Сборка, для которой только что записаны ссылки габарита.</param>
+    internal static void TryResyncAssemblyDrawingPdfStampAfterBlankSize(ModelDoc2 assemblyDoc)
+    {
+      if (assemblyDoc == null)
+        return;
+
+      string assemblyPath;
+      try
+      {
+        assemblyPath = VelumProductRegistryStore.NormalizeFilePathKey(assemblyDoc.GetPathName());
+      }
+      catch
+      {
+        return;
+      }
+
+      if (string.IsNullOrEmpty(assemblyPath))
+        return;
+
+      if (!string.Equals(
+              VelumProductRegistryStore.GetDocumentTypeKey(assemblyPath),
+              ".sldasm",
+              StringComparison.OrdinalIgnoreCase))
+        return;
+
+      // Текущий штамп геометрии сборки (после rebuild в контуре расчёта габарита).
+      if (!VelumExportDocumentationGeometryStampHelper.TryGetCurrentUpdateStamp(
+              assemblyDoc, out int stamp) || stamp <= 0)
+        return;
+
+      string assemblyBaseName = Path.GetFileNameWithoutExtension(assemblyPath).ToLowerInvariant();
+
+      lock (DiskSyncGate)
+      {
+        try
+        {
+          var store = new VelumProductRegistryStore();
+          store.Load();
+
+          bool changed = false;
+
+          // 1) Запись сборки: ModelGeometryStamp = текущий штамп (иначе genuine-устаревание
+          //    чертежа сборки опиралось бы на устаревший штамп реестра).
+          VelumProductItem assemblyItem = store.FindItemByFilePath(assemblyPath);
+          if (assemblyItem != null && assemblyItem.ModelGeometryStamp != stamp)
+          {
+            assemblyItem.ModelGeometryStamp = stamp;
+            store.UpdateItem(assemblyItem, persist: false);
+            changed = true;
+          }
+
+          // 2) Чертёж сборки: PdfModelStampAtExport = текущий штамп. Ищем запись чертежа,
+          //    связанную со сборкой (по DrawingPath или базовому имени — тот же heuristic,
+          //    что при резолвинге связанной модели в предикте устаревания).
+          foreach (VelumProductItem item in store.GetAllItems())
+          {
+            if (item == null || item.FilePath == null)
+              continue;
+            if (!string.Equals(
+                    VelumProductRegistryStore.GetDocumentTypeKey(item.FilePath),
+                    ".slddrw",
+                    StringComparison.OrdinalIgnoreCase))
+              continue;
+
+            string drawingModelPath = (item.DrawingPath ?? string.Empty).Trim();
+            bool linkedByPath = !string.IsNullOrEmpty(drawingModelPath) &&
+                string.Equals(
+                    VelumProductRegistryStore.NormalizeFilePathKey(drawingModelPath),
+                    assemblyPath,
+                    StringComparison.OrdinalIgnoreCase);
+            bool linkedByBaseName = !linkedByPath &&
+                string.Equals(
+                    Path.GetFileNameWithoutExtension(item.FilePath).ToLowerInvariant(),
+                    assemblyBaseName,
+                    StringComparison.OrdinalIgnoreCase);
+
+            if (!linkedByPath && !linkedByBaseName)
+              continue;
+
+            if (item.PdfModelStampAtExport == stamp)
+              break;
+
+            item.PdfModelStampAtExport = stamp;
+            store.UpdateItem(item, persist: false);
+            changed = true;
+            break;
+          }
+
+          if (!changed)
+            return;
+
+          store.Save();
+          VelumProductRegistryIntegrityScheduler.NotifyRegistryChanged();
+          Logger.Info(
+              "Velum registry export-meta: assembly drawing PDF stamp resynced after blank-size: " +
+              assemblyPath + " stamp=" + stamp);
+        }
+        catch (Exception ex)
+        {
+          Logger.Warning("Velum registry blank-size assembly stamp resync: " + ex.Message);
+        }
+      }
+    }
+
     private static bool TryReadSnapshot(
         ModelDoc2 modelDoc,
         string path,
