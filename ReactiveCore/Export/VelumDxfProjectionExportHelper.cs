@@ -62,8 +62,9 @@ namespace Velum.ReactiveCore.Export
 
       var partDoc = (PartDoc)modelDoc;
 
-      // Скрываем все эскизы — чтобы они не попадали в DXF.
-      HideAllSketches(modelDoc);
+      // Скрываем эскизы только в текущей (экспортируемой) конфигурации — чтобы они не попадали
+      // в DXF и при этом не затрагивать дерево построения остальных конфигураций.
+      List<Feature> hiddenSketches = HideAllSketches(modelDoc);
 
       try
       {
@@ -76,8 +77,9 @@ namespace Velum.ReactiveCore.Export
       }
       finally
       {
-        // Восстанавливаем видимость эскизов.
-        ShowAllSketches(modelDoc);
+        // Восстанавливаем видимость только тех эскизов, что погасили сами: изначально
+        // погашенные эскизы должны остаться погашенными.
+        ShowAllSketches(modelDoc, hiddenSketches);
       }
 
 
@@ -111,19 +113,22 @@ namespace Velum.ReactiveCore.Export
 
 
     /// <summary>
-    /// Временно подавляет все эскизы детали, чтобы они не попали в экспорт DXF.
+    /// Временно подавляет видимые эскизы детали в текущей (экспортируемой) конфигурации, чтобы
+    /// они не попали в экспорт DXF. Возвращает список реально погашенных фич — восстановить нужно
+    /// только их, чтобы не активировать изначально погашенные эскизы.
     /// </summary>
-    private static void HideAllSketches(ModelDoc2 modelDoc)
+    private static List<Feature> HideAllSketches(ModelDoc2 modelDoc)
     {
+      var suppressed = new List<Feature>();
       if (modelDoc == null)
-        return;
+        return suppressed;
 
       try
       {
         Feature feat = modelDoc.FirstFeature() as Feature;
         while (feat != null)
         {
-          SuppressSketchFeature(modelDoc, feat);
+          SuppressSketchFeature(feat, suppressed);
           feat = feat.GetNextFeature() as Feature;
         }
         modelDoc.GraphicsRedraw2();
@@ -132,24 +137,24 @@ namespace Velum.ReactiveCore.Export
       {
         Logger.Warning("Velum DXF HideAllSketches ex: " + ex.Message);
       }
+
+      return suppressed;
     }
 
     /// <summary>
-    /// Восстанавливает все подавленные эскизы после экспорта DXF.
+    /// Восстанавливает видимость эскизов, погашенных перед экспортом DXF. Обрабатываются только
+    /// фичи из <paramref name="suppressedSketches"/> — изначально погашенные эскизы остаются
+    /// погашенными.
     /// </summary>
-    private static void ShowAllSketches(ModelDoc2 modelDoc)
+    private static void ShowAllSketches(ModelDoc2 modelDoc, List<Feature> suppressedSketches)
     {
-      if (modelDoc == null)
+      if (modelDoc == null || suppressedSketches == null)
         return;
 
       try
       {
-        Feature feat = modelDoc.FirstFeature() as Feature;
-        while (feat != null)
-        {
-          ResumeSketchFeature(modelDoc, feat);
-          feat = feat.GetNextFeature() as Feature;
-        }
+        for (int i = 0; i < suppressedSketches.Count; i++)
+          ResumeSketchFeature(suppressedSketches[i]);
         modelDoc.GraphicsRedraw2();
       }
       catch (Exception ex)
@@ -159,22 +164,25 @@ namespace Velum.ReactiveCore.Export
     }
 
     /// <summary>
-    /// Рекурсивно подавляет эскиз (и вложенные эскизы) внутри feature.
+    /// Рекурсивно подавляет эскиз (и вложенные эскизы) внутри feature. Подавление выполняется
+    /// только в текущей (экспортируемой) конфигурации, чтобы не менять дерево построения
+    /// остальных конфигураций. Уже погашенные эскизы пропускаются — их состояние сохраняется.
     /// </summary>
-    private static void SuppressSketchFeature(ModelDoc2 modelDoc, Feature feature)
+    private static void SuppressSketchFeature(Feature feature, List<Feature> suppressed)
     {
       if (feature == null)
         return;
 
       try
       {
-        object spec = feature.GetSpecificFeature2();
-        if (spec is Sketch sketch)
+        if (feature.GetSpecificFeature2() is Sketch &&
+            !IsSuppressedInCurrentConfiguration(feature) &&
+            feature.SetSuppression2(
+                (int)swFeatureSuppressionAction_e.swSuppressFeature,
+                (int)swInConfigurationOpts_e.swThisConfiguration,
+                null))
         {
-          feature.SetSuppression2(
-              (int)swFeatureSuppressionAction_e.swSuppressFeature,
-              (int)swInConfigurationOpts_e.swSpecifyConfiguration,
-              null);
+          suppressed.Add(feature);
         }
       }
       catch
@@ -186,41 +194,59 @@ namespace Velum.ReactiveCore.Export
       Feature sub = feature.GetFirstSubFeature() as Feature;
       while (sub != null)
       {
-        SuppressSketchFeature(modelDoc, sub);
+        SuppressSketchFeature(sub, suppressed);
         sub = sub.GetNextSubFeature() as Feature;
       }
     }
 
     /// <summary>
-    /// Рекурсивно восстанавливает эскиз (и вложенные эскизы) внутри feature.
+    /// Восстанавливает (снимает подавление) эскиз в текущей конфигурации после экспорта DXF.
     /// </summary>
-    private static void ResumeSketchFeature(ModelDoc2 modelDoc, Feature feature)
+    private static void ResumeSketchFeature(Feature feature)
     {
       if (feature == null)
         return;
 
       try
       {
-        object spec = feature.GetSpecificFeature2();
-        if (spec is Sketch sketch)
-        {
-          feature.SetSuppression2(
-              (int)swFeatureSuppressionAction_e.swUnSuppressFeature,
-              (int)swInConfigurationOpts_e.swSpecifyConfiguration,
-              null);
-        }
+        feature.SetSuppression2(
+            (int)swFeatureSuppressionAction_e.swUnSuppressFeature,
+            (int)swInConfigurationOpts_e.swThisConfiguration,
+            null);
       }
       catch
       {
         // Игнорируем ошибки для отдельных feature
       }
+    }
 
-      // Рекурсивно обрабатываем вложенные feature
-      Feature sub = feature.GetFirstSubFeature() as Feature;
-      while (sub != null)
+    /// <summary>
+    /// Проверяет, погашен ли feature в текущей (активной) конфигурации.
+    /// </summary>
+    private static bool IsSuppressedInCurrentConfiguration(Feature feature)
+    {
+      if (feature == null)
+        return true;
+
+      try
       {
-        ResumeSketchFeature(modelDoc, sub);
-        sub = sub.GetNextSubFeature() as Feature;
+        object raw = feature.IsSuppressed2(
+            (int)swInConfigurationOpts_e.swThisConfiguration,
+            null);
+        if (raw is bool[] flags && flags.Length > 0)
+          return flags[0];
+      }
+      catch
+      {
+      }
+
+      try
+      {
+        return feature.IsSuppressed();
+      }
+      catch
+      {
+        return true;
       }
     }
 
