@@ -164,14 +164,12 @@ namespace Velum.ReactiveCore.Export
             return;
           }
 
-          // Разворачиваем FlatPattern ТОЛЬКО в текущей (экспортируемой) конфигурации.
-          // Разворот в остальных (в т.ч. нелистовых) конфигурациях расподавливает зависимые
-          // погашенные листовые фичи и портит их дерево построения.
-          string activeConfig = VelumDxfArtifactResolver.TryGetActiveConfigurationName(modelDoc);
-          IReadOnlyList<string> unfoldConfigs = string.IsNullOrWhiteSpace(activeConfig)
-              ? TryGetParentConfigurationNames(modelDoc)
-              : new[] { activeConfig };
-          TrySetFlatPatternSuppression(flatPattern, suppress: false, unfoldConfigs);
+          // Только текущая/родительская конфига: swAllConfiguration гасит и SM-FLAT-PATTERN,
+          // а она нужна развёрнутой для чертежа.
+          IReadOnlyList<string> parentConfigs = TryGetParentConfigurationNames(modelDoc);
+          if (parentConfigs.Count == 0)
+            parentConfigs = VelumDxfArtifactResolver.TryGetConfigurationNames(modelDoc);
+          TrySetFlatPatternSuppression(flatPattern, suppress: false, parentConfigs);
           TryForceRebuild(modelDoc);
 
           Feature fresh = TryFindFlatPatternByName(modelDoc, flatPattern.Name) ?? flatPattern;
@@ -232,15 +230,12 @@ namespace Velum.ReactiveCore.Export
         if (!string.IsNullOrWhiteSpace(target))
           VelumDxfFileNameHelper.TryActivateConfiguration(modelDoc, target);
 
-        // Сворачиваем FlatPattern ТОЛЬКО в целевой (экспортируемой) конфигурации.
-        // Остальные конфигурации и служебные SM-FLAT-PATTERN не трогаем: их состояние
-        // погашено/активно принадлежит пользователю (иначе теряются настройки дерева).
-        IReadOnlyList<string> foldConfigs = string.IsNullOrWhiteSpace(target)
-            ? TryGetParentConfigurationNames(modelDoc)
-            : new[] { target };
-        IReadOnlyList<string> flatPatternConfigs = Array.Empty<string>();
+        IReadOnlyList<string> parentConfigs = TryGetParentConfigurationNames(modelDoc);
+        if (parentConfigs.Count == 0)
+          parentConfigs = VelumDxfArtifactResolver.TryGetConfigurationNames(modelDoc);
+        IReadOnlyList<string> flatPatternConfigs = TryGetSheetMetalFlatPatternConfigurationNames(modelDoc);
         IReadOnlyList<Feature> flatPatterns = CollectFlatPatternFeatures(modelDoc);
-        ApplyFoldedDisplayToFeatures(flatPatterns, foldConfigs, flatPatternConfigs, selectFirst: false);
+        ApplyFoldedDisplayToFeatures(flatPatterns, parentConfigs, flatPatternConfigs, selectFirst: false);
         TryForceRebuild(modelDoc);
 
         // Повтор, если SW оставил feature развёрнутой в родительской конфиге
@@ -248,7 +243,7 @@ namespace Velum.ReactiveCore.Export
         flatPatterns = CollectFlatPatternFeatures(modelDoc);
         if (IsAnyFlatPatternUnsuppressedInThisConfiguration(flatPatterns))
         {
-          ApplyFoldedDisplayToFeatures(flatPatterns, foldConfigs, flatPatternConfigs, selectFirst: true);
+          ApplyFoldedDisplayToFeatures(flatPatterns, parentConfigs, flatPatternConfigs, selectFirst: true);
           if (!string.IsNullOrWhiteSpace(target))
             VelumDxfFileNameHelper.TryActivateConfiguration(modelDoc, target);
           TryForceRebuild(modelDoc);
