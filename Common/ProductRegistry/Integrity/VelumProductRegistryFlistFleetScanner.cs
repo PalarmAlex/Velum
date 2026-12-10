@@ -98,7 +98,7 @@ namespace Velum.UI.ProductRegistry
         return false;
 
       VelumProductRegistryProblemKind? kind = VelumProductRegistryFlistRules.Classify(
-          item.NeedDrawing, item.FlistFileExists, item.FlistOutdated);
+          item.NeedDrawing, item.BatchPrint, item.FlistFileExists, item.FlistOutdated);
       if (!kind.HasValue)
         return false;
 

@@ -62,6 +62,12 @@ namespace Velum.UI.ProductRegistry
     /// </summary>
     public bool NeedDrawing { get; set; } = true;
 
+    /// <summary>
+    /// Зеркало CPM «Пакетная печать» (сборка). По умолчанию true;
+    /// если false — метрики FLIST игнорируют эту сборку.
+    /// </summary>
+    public bool BatchPrint { get; set; } = true;
+
     // --- Зеркала CPM (только чтение в UI реестра) ---
 
     /// <summary>«Нужен dxf» (деталь): OR по конфигурациям. null — ещё не синхронизировано.</summary>

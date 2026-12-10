@@ -58,6 +58,27 @@ namespace Velum.ReactiveCore.Export
     }
 
     /// <summary>
+    /// Читает свойство «Пакетная печать» у сборки.
+    /// </summary>
+    internal static bool TryReadBatchPrint(ModelDoc2 modelDoc, out bool batchPrint)
+    {
+      batchPrint = false;
+      CustomPropertyManager cpm =
+          VelumRecipeSolidWorksCustomProperties.TryGetManager(modelDoc, "document");
+      if (cpm == null)
+        return false;
+
+      if (!VelumRecipeSolidWorksCustomProperties.TryGetBooleanValue(
+              cpm,
+              VelumExportDocumentationProperties.BatchPrint,
+              out bool? flag))
+        return false;
+
+      batchPrint = flag ?? false;
+      return true;
+    }
+
+    /// <summary>
     /// Пишет «Нужен чертеж»: если свойство есть — обновляет значение;
     /// если нет — создаёт логическое Yes/No.
     /// </summary>

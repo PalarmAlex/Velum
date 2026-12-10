@@ -49,22 +49,31 @@ namespace Velum.ReactiveCore.Tests
     public void Classify_NeedDrawingFalse_IgnoresProblem()
     {
       // Сборка с «Нужен чертеж = Нет» пакет чертежей не требует: любые зеркала → нет проблемы.
-      Assert.Null(VelumProductRegistryFlistRules.Classify(false, false, null));
-      Assert.Null(VelumProductRegistryFlistRules.Classify(false, false, true));
-      Assert.Null(VelumProductRegistryFlistRules.Classify(false, true, true));
+      Assert.Null(VelumProductRegistryFlistRules.Classify(false, true, false, null));
+      Assert.Null(VelumProductRegistryFlistRules.Classify(false, true, false, true));
+      Assert.Null(VelumProductRegistryFlistRules.Classify(false, true, true, true));
     }
 
     [Fact]
-    public void Classify_NeedDrawingTrue_DelegatesToSnapshots()
+    public void Classify_BatchPrintFalse_IgnoresProblem()
     {
-      // «Нужен чертеж = Да» — поведение прежнее (по зеркалам).
+      // Сборка с «Пакетная печать = Нет» исключена из пакета: любые зеркала → нет проблемы.
+      Assert.Null(VelumProductRegistryFlistRules.Classify(true, false, false, null));
+      Assert.Null(VelumProductRegistryFlistRules.Classify(true, false, false, true));
+      Assert.Null(VelumProductRegistryFlistRules.Classify(true, false, true, true));
+    }
+
+    [Fact]
+    public void Classify_FlagsTrue_DelegatesToSnapshots()
+    {
+      // «Нужен чертеж = Да» и «Пакетная печать = Да» — поведение прежнее (по зеркалам).
       Assert.Equal(
           VelumProductRegistryProblemKind.FlistFileMissing,
-          VelumProductRegistryFlistRules.Classify(true, false, null));
+          VelumProductRegistryFlistRules.Classify(true, true, false, null));
       Assert.Equal(
           VelumProductRegistryProblemKind.FlistOutdated,
-          VelumProductRegistryFlistRules.Classify(true, true, true));
-      Assert.Null(VelumProductRegistryFlistRules.Classify(true, true, false));
+          VelumProductRegistryFlistRules.Classify(true, true, true, true));
+      Assert.Null(VelumProductRegistryFlistRules.Classify(true, true, true, false));
     }
 
     [Fact]

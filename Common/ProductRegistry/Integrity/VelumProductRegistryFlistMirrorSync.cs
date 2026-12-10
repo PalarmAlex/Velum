@@ -106,6 +106,17 @@ namespace Velum.UI.ProductRegistry
         return;
       }
 
+      // Сборка с явным «Пакетная печать = Нет» исключена из пакетной печати: снимаем зеркала
+      // в состояние «проблемы нет», чтобы флот-сканер не держал FLIST-проблему.
+      if (VelumDrawingPathPropertyHelper.TryReadBatchPrint(modelDoc, out bool batchPrint) && !batchPrint)
+      {
+        UpsertFlistMirrors(assemblyPath, true, null);
+        Logger.Info(
+            "Velum registry flist mirror: у сборки «Пакетная печать = Нет» — пакет не требуется: " +
+            assemblyPath);
+        return;
+      }
+
       // Определяем путь flist-файла.
       string flistPath = BuildFlistPath(assemblyPath);
       if (string.IsNullOrEmpty(flistPath))

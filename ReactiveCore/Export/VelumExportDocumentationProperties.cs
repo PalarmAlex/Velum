@@ -17,6 +17,9 @@ namespace Velum.ReactiveCore
     /// <summary>Свойство детали/сборки: нужен связанный чертёж.</summary>
     public const string NeedDrawing = "Нужен чертеж";
 
+    /// <summary>Свойство сборки: участвовать ли в пакетной печати (файл *.flist).</summary>
+    public const string BatchPrint = "Пакетная печать";
+
     /// <summary>Путь к сопроводительному PDF (заполняется после экспорта).</summary>
     public const string PdfPath = "Путь pdf";
 

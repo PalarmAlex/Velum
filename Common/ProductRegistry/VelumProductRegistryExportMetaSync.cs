@@ -608,7 +608,7 @@ namespace Velum.UI.ProductRegistry
 
       if (isPart || isAsm)
       {
-        EnsureDefaultNeedFlags(modelDoc, isPart);
+        EnsureDefaultNeedFlags(modelDoc, isPart, isAsm);
 
         if (isPart)
         {
@@ -637,6 +637,15 @@ namespace Velum.UI.ProductRegistry
           snap.NeedDrawing = needDrawing;
         else
           snap.NeedDrawing = true;
+
+        // «Пакетная печать» — только у сборки; отсутствие свойства = требуется (Yes).
+        if (isAsm)
+        {
+          if (VelumDrawingPathPropertyHelper.TryReadBatchPrint(modelDoc, out bool batchPrint))
+            snap.BatchPrint = batchPrint;
+          else
+            snap.BatchPrint = true;
+        }
 
 snap.DrawingPath = NormalizeOptionalPath(VelumDrawingPathPropertyHelper.TryRead(modelDoc));
 
@@ -674,7 +683,7 @@ snap.DrawingPath = NormalizeOptionalPath(VelumDrawingPathPropertyHelper.TryRead(
       return true;
     }
 
-    private static void EnsureDefaultNeedFlags(ModelDoc2 modelDoc, bool isPart)
+    private static void EnsureDefaultNeedFlags(ModelDoc2 modelDoc, bool isPart, bool isAsm)
     {
       if (isPart)
       {
@@ -700,6 +709,27 @@ snap.DrawingPath = NormalizeOptionalPath(VelumDrawingPathPropertyHelper.TryRead(
       catch (Exception ex)
       {
         Logger.Warning("Velum registry export-meta ensure NeedDrawing: " + ex.Message);
+      }
+
+      if (isAsm)
+      {
+        try
+        {
+          if (!VelumYesOrNoCustomPropertyWriter.Ensure(
+                  modelDoc,
+                  VelumExportDocumentationProperties.BatchPrint,
+                  true,
+                  out string message) &&
+              !string.IsNullOrWhiteSpace(message) &&
+              !string.Equals(message, "already_exists", StringComparison.OrdinalIgnoreCase))
+          {
+            Logger.Warning("Velum registry export-meta ensure BatchPrint: " + message);
+          }
+        }
+        catch (Exception ex)
+        {
+          Logger.Warning("Velum registry export-meta ensure BatchPrint: " + ex.Message);
+        }
       }
     }
 
@@ -784,6 +814,8 @@ snap.DrawingPath = NormalizeOptionalPath(VelumDrawingPathPropertyHelper.TryRead(
     {
       public bool? NeedDxf;
       public bool? NeedDrawing;
+      /// <summary>Зеркало «Пакетная печать» (только сборка). null — не синхронизировано.</summary>
+      public bool? BatchPrint;
       public string DrawingPath = string.Empty;
       public string DxfPath = string.Empty;
       public bool? NeedPdf;
@@ -798,6 +830,7 @@ public int? PdfGeometryUpdateStamp;
       {
 var sb = new System.Text.StringBuilder();
         sb.Append(NeedDxf).Append('|').Append(NeedDrawing).Append('|')
+            .Append(BatchPrint).Append('|')
             .Append(DrawingPath).Append('|').Append(DxfPath).Append('|')
             .Append(NeedPdf).Append('|').Append(PdfPath).Append('|')
             .Append(PdfGeometryUpdateStamp).Append('|').Append(PdfGeometryPendingStamp)
@@ -826,6 +859,8 @@ var sb = new System.Text.StringBuilder();
         if (ApplyDxfMeta && item.NeedDxf != NeedDxf)
           return true;
         if (NeedDrawing.HasValue && item.NeedDrawing != NeedDrawing.Value)
+          return true;
+        if (BatchPrint.HasValue && item.BatchPrint != BatchPrint.Value)
           return true;
         // null в реестре = зеркало ещё не писали — нужно сохранить даже пустую строку,
         // иначе MissingDrawing/DXF/PDF-сканеры вечно пропускают запись (DrawingPath == null /
@@ -899,6 +934,8 @@ if (item.PdfGeometryUpdateStamp != PdfGeometryUpdateStamp)
 
         if (NeedDrawing.HasValue)
           item.NeedDrawing = NeedDrawing.Value;
+        if (BatchPrint.HasValue)
+          item.BatchPrint = BatchPrint.Value;
         item.DrawingPath = DrawingPath ?? string.Empty;
         item.NeedPdf = NeedPdf;
         item.PdfPath = PdfPath ?? string.Empty;

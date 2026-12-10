@@ -49,6 +49,8 @@
 | 87 | Метрика «FLIST: наличие файла» (и «Реестр: проблемы FLIST») горит у сборки со свойством «Нужен чертеж = Нет», хотя пакет чертежей для неё не требуется | Проба активной сборки `VelumAssemblyFlistProbe`, зеркала `VelumProductRegistryFlistMirrorSync.TrySyncAssembly`, флот-сканер `VelumProductRegistryFlistFleetScanner.TryEvaluate` + `VelumProductRegistryFlistRules.Classify(needDrawing, …)` | исправлено (нужна живая проверка) |
 | 88 | У детали не применим один габарит (у трубы 60×3 нет «Ширины»): пустое поле держит метрику `LinksOk`, а удалённое свойство расчёт габарита создаёт заново | Валидность/запись габарита: `VelumBlankSizeLinkRules` (заглушка «не применимо»), `VelumBlankSizePropertyLinksService.ShouldWriteProperty` | исправлено (нужна живая проверка) |
 | 89 | На страницах справки BOM нет левого меню; «Шаблоны документов», «Геометрические штампы», «Диалоговые рецепты» и «Логи агента» недоступны из меню/оглавления | Справка: `docs\help\shared\nav.js` (`build()`), `docs\help\index.html`, три страницы `forms\bom-*.html` без `<script src="../shared/nav.js">`; новый `tests\VelumHelpNavTests` | исправлено (тест зелёный) |
+| 90 | Метрики «FLIST: наличие файла», «FLIST: устарел» и «Реестр: проблемы FLIST» горят у сборки, которую намеренно не печатают пакетом (нужен отдельный служебный флаг «Пакетная печать») | Служебный флаг «Пакетная печать» (Yes/No): `VelumExportDocumentationProperties.BatchPrint`, создание при Save `VelumNeedDrawingOnSaveCoordinator.TryEnsureBatchPrintFlagIfAssembly`, зеркало `VelumProductItem.BatchPrint` + `VelumProductRegistryExportMetaSync`, `VelumProductRegistryFlistRules.Classify(needDrawing, batchPrint, …)`, `VelumProductRegistryFlistFleetScanner.TryEvaluate`, `VelumProductRegistryFlistMirrorSync.TrySyncAssembly`, `VelumAssemblyFlistProbe.TrySample` | исправлено (нужна живая проверка) |
+| 91 | В файл пакетной печати `*.flist` попадают PDF чертежей компонентов суб-сборок; нужны только PDF чертежей узлов верхнего уровня | Сканер состава `VelumPrintListAssemblyScanner.TryScan`/`VisitComponent` (рекурсивный обход `GetChildren()` по суб-сборкам) | исправлено (нужна живая проверка) |
 
 ---
 
@@ -395,3 +397,48 @@
 ## Эвристики (случай 89)
 
 - **E144. Единое меню справки строится рантаймом по ручному массиву `build()` — значит «страница существует» ≠ «страница в меню»; нужен тест-сверка «файлы на диске ↔ пункты меню ↔ оглавление», а не ручной просмотр.** Два независимых класса поломок: (а) страница без `<script src="…/shared/nav.js">` — контейнер `#velum-nav` есть, меню пустое (поиск по `grep "nav.js"` сразу выдаёт сироту); (б) страница на диске, не внесённая в `build()` — пункта нет ни на одной странице, и подсветка `current` не работает. Оглавление `index.html` — третий ручной список, он рассинхронизируется отдельно (у нас потерялся `logs.html`). Правило: при добавлении/удалении страницы справки править **три места** — сам файл (скрипт меню), `build()` в `nav.js`, оглавление `index.html`; проверять регресс-тестом `VelumHelpNavTests` (обход `docs\help\**\*.html` против `h:` из `nav.js` и `href` из `index.html`). Признак-маркер: «на одной странице меню есть, на другой нет» либо «страница открывается, но в меню её нет». Случай 89 **[A]** (статическая сверка файлов покрыта тестом; визуальная проверка в WebBrowser не выполнялась — браузер инструмента не открывает `file:`).
+
+---
+
+## Случай 90. Метрики FLIST горят у сборки, исключённой из пакетной печати (новый флаг «Пакетная печать»)
+
+- **Дата / сборка:** 2026-12-10 / Debug (после случая 87 — «Нужен чертеж = Нет»).
+- **Симптом:** у сборки, которую намеренно не печатают пакетом (`*.flist`), горят метрики «FLIST: наличие файла», «FLIST: устарел» и «Реестр: проблемы FLIST». Требование собрать файл пакетной печати бессмысленно: сборка исключена из пакета. Аналогично случаю 87, но по другой причине: «Нужен чертеж = Да» (чертёж нужен), но печать не нужна.
+- **Область:** `ReactiveCore\Export\VelumExportDocumentationProperties` (константа `BatchPrint`), `SolidHomeostasis\VelumNeedDrawingOnSaveCoordinator.TryEnsureBatchPrintFlagIfAssembly`, `ReactiveCore\Export\VelumDrawingPathPropertyHelper.TryReadBatchPrint`, `Common\ProductRegistry\VelumProductRegistryModels` (`VelumProductItem.BatchPrint`), `Common\ProductRegistry\VelumProductRegistryExportMetaSync`, `Common\ProductRegistry\Integrity\VelumProductRegistryFlistRules.Classify`, `VelumProductRegistryFlistFleetScanner.TryEvaluate`, `VelumProductRegistryFlistMirrorSync.TrySyncAssembly`, `SolidHomeostasis\MetricProbes\VelumAssemblyFlistProbe.TrySample`.
+- **Гипотезы и проверки:**
+  1. *Достаточно флага «Нужен чертеж»* — **опровергнуто**: он описывает потребность в чертеже, а не в пакетной печати; сборка может иметь чертёж (`Нужен чертеж = Да`), но не участвовать в печати.
+  2. *Заводить отдельный флаг и фильтровать только в пробе активной сборки* — **опровергнуто (неполно)**: метрика реестра считается по зеркалам, фильтр только в пробе оставил бы её горящей (та же ловушка, что случай 87, E142).
+- **Корень:** у сборки не было собственного служебного флага «участвовать ли в пакетной печати»; все три контура метрики FLIST требовали файл безусловно (кроме уже закрытого «Нужен чертеж = Нет»).
+- **Исправление:**
+  1. `VelumExportDocumentationProperties`: константа `BatchPrint = "Пакетная печать"`.
+  2. `VelumNeedDrawingOnSaveCoordinator`: на сборке при Save создаётся логическое свойство «Пакетная печать = Yes», если его ещё нет (через `VelumYesOrNoCustomPropertyWriter.Ensure`, идемпотентно).
+  3. `VelumDrawingPathPropertyHelper.TryReadBatchPrint`: чтение свойства (отсутствие ≠ «No» — как у `TryReadNeedDrawing`).
+  4. `VelumProductItem.BatchPrint` (bool, по умолчанию `true`) + `VelumProductRegistryExportMetaSync`: Ensure при sync, чтение в снимок (только сборка), `ComputeCompareKey`/`HasChangesAgainst`/`ApplyTo`.
+  5. `VelumProductRegistryFlistRules.Classify(needDrawing, batchPrint, fileExists, outdated)`: при `!needDrawing || !batchPrint` → `null`. `VelumProductRegistryFlistFleetScanner.TryEvaluate` передаёт `item.BatchPrint`.
+  6. `VelumProductRegistryFlistMirrorSync.TrySyncAssembly` и `VelumAssemblyFlistProbe.TrySample`: при явном «Пакетная печать = Нет» — зеркала в «проблемы нет» / проба возвращает «хорошо» с пояснением.
+  7. Справка: `docs\help\forms\environment-metrics.html`, `product-registry.html`, `print-list.html`; описания проб `docs\adapter-package\schema\metric-probes.json`.
+- **Проверка:** `dotnet test tests\Velum.ReactiveCore.Tests.csproj` → **813** зелёные (+`Classify_BatchPrintFalse_IgnoresProblem`, обновлён `Classify_FlagsTrue_DelegatesToSnapshots`); `tools\Build-Velum.ps1 Debug` → EXIT=0. Живая проверка ожидается: на сборке с «Пакетная печать = Нет» удалить `*.flist` и сохранить — плашка FLIST и метрика реестра не горят; при «Yes» поведение прежнее.
+- **Эвристики:** → E145.
+
+## Эвристики (случай 90)
+
+- **E145. Служебный флаг «исключить объект из метрики» — отдельное свойство документа, а не производный от других флагов признак; и заводится он там же, где соседние флаги (событие Save + sync), по образцу E142.** «Нужен чертеж» и «Пакетная печать» — независимые решения пользователя: чертёж может быть нужен без печати и наоборот, поэтому один флаг не переиспользуется. Правило: новый служебный флаг оформляется полным циклом — (а) константа имени в `VelumExportDocumentationProperties`; (б) идемпотентное создание Yes по умолчанию на событии Save (`VelumNeedDrawingOnSaveCoordinator` / `ExportMetaSync.EnsureDefaultNeedFlags`), чтобы свойство появилось в свойствах файла автоматически; (в) зеркало в `VelumProductItem` + чтение/sync в `ExportMetaSync`; (г) фильтр во ВСЕХ контурах метрики (проба активной сборки, post-save синхронизатор зеркал, чистые правила классификации) по E142. Отсутствие флага ≠ «No» (дефолт «Да»); «явное No» определяется по возврату `TryRead*`. Признак-маркер: метрика требует действия над объектом, который пользователь сознательно вывел из процесса, не закрыв соседним флагом. Случай 90 **[A]** (чистое ядро `Classify` покрыто тестом; COM- и реестровый маршруты — ручная проверка).
+
+---
+
+## Случай 91. В файл пакетной печати попадают компоненты суб-сборок
+
+- **Дата / сборка:** 2026-12-10 / Debug (после случая 90 — флаг «Пакетная печать»).
+- **Симптом:** в файл `*.flist` пакетной печати включаются PDF чертежей компонентов суб-сборок (вся глубина дерева). Требуется только PDF чертежей узлов **верхнего уровня** дерева построения.
+- **Область:** `ReactiveCore\Export\VelumPrintListAssemblyScanner.cs` — `TryScan` (обход `GetComponents(true)`) и `VisitComponent` (рекурсивный спуск по `GetChildren()`).
+- **Гипотезы и проверки:**
+  1. *Сканер уже работает по верхнему уровню* — **опровергнуто**: `TryScan` берёт верхний уровень, но `VisitComponent` при встрече суб-сборки (`swDocASSEMBLY`) вызывает `comp.GetChildren()` и рекурсивно обходит всех потомков, добавляя их чертежи.
+  2. *Достаточно фильтровать при записи в файл* — **опровергнуто (неполно)**: список PDF (`scan.PdfPaths`) используется ещё и пробой «FLIST: устарел» (`VelumAssemblyFlistProbe`) и post-save синхронизатором зеркал (`VelumProductRegistryFlistMirrorSync`) для сравнения состава. Фильтр только на записи дал бы рассинхрон: файл без суб-сборок, а проба сравнивает с полным составом → ложное «устарел».
+- **Корень:** `VisitComponent` рекурсивно обходил `GetChildren()` у компонентов-субсборок. Состав «сборка → PDF» включал всю глубину дерева.
+- **Исправление:** из `VisitComponent` удалён рекурсивный обход `GetChildren()`; компонент-субсборка обрабатывается как один узел (её собственный чертёж/PDF при «Нужен чертеж = Yes»), но её дочерние компоненты в пакет не попадают. Комментарии класса/методов обновлены. Единый источник состава (сканер) обслуживает и запись файла, и пробу «устарел», и зеркала — поэтому правка в одном месте синхронно меняет все три контура.
+- **Проверка:** `tools\Build-Velum.ps1 Debug` → EXIT=0; `dotnet test tests\Velum.ReactiveCore.Tests.csproj` → **813/813** зелёные. Регресс-тест не добавлен: логика завязана на COM (`GetComponents`/`GetChildren`/`Component2`), чистого ядра для выноса в `*Rules` нет (как в случаях 79/86/90). Живая проверка ожидается: на сборке с суб-сборкой создать `*.flist` — в файл должны попасть только PDF чертежей компонентов первой вложенности и самой сборки, без потомков суб-сборок.
+- **Эвристики:** → E146.
+
+## Эвристики (случай 91)
+
+- **E146. Состав производного артефакта (список в файле, набор к проверке) вычисляется в ОДНОМ сканере, который переиспользуют все контуры (запись файла, проба «устарел», синхронизатор зеркал); глубина обхода дерева — свойство этого сканера, а не отдельной записи.** Фильтровать «что попадает в файл» на этапе записи — ловушка: тот же `ScanResult.PdfPaths` сравнивается пробой «устарел» и зеркалами, поэтому фильтр на выходе рассинхронизирует «файл без потомков ↔ проверка по полному составу» → ложное «устарел». Правило: глубину/фильтр состава менять в самом сканере (единая точка), а не в потребителях. Признак-маркер: пользователь просит «не включать X в артефакт», а X-состав используется ещё где-то для сверки. Случай 91 **[B]** (правка по коду; COM-маршрут обхода дерева — ручная проверка, чистого ядра нет).

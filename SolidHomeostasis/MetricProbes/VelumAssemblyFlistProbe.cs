@@ -81,6 +81,15 @@ namespace Velum.SolidHomeostasis
         return true;
       }
 
+      // Явный «Пакетная печать = Нет» у сборки — она исключена из пакетной печати,
+      // файл *.flist для неё не требуется. Не учитываем сборку в метрике (не давим).
+      if (VelumDrawingPathPropertyHelper.TryReadBatchPrint(modelDoc, out bool batchPrint) && !batchPrint)
+      {
+        detail = "FLIST:" + System.Environment.NewLine +
+                 "У сборки «Пакетная печать = Нет» — пакет не требуется.";
+        return true;
+      }
+
       string assemblyPath = SafePathName(modelDoc);
       if (string.IsNullOrWhiteSpace(assemblyPath))
       {

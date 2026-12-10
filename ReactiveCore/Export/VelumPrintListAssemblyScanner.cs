@@ -10,11 +10,15 @@ using SolidWorks.Interop.swconst;
 namespace Velum.ReactiveCore.Export
 {
   /// <summary>
-  /// Сканирует компоненты активной сборки (Part/Assembly) до уровня деталей:
+  /// Сканирует компоненты активной сборки верхнего уровня (Part/Assembly):
   /// читает флаги «Нужен чертеж», пути к чертежам и ищет одноимённые PDF рядом
   /// с чертежами. Массовые проверки путей выполняются пакетно по каталогам
   /// (<c>EnumerateFiles</c> + <see cref="HashSet{T}"/> с таймаутом), чтобы не вешать
   /// UI-поток SolidWorks на сетевых томах.
+  /// <para>
+  /// Рекурсивный обход суб-сборок отключён: в файл пакетной печати включаются только
+  /// PDF чертежей узлов верхнего уровня (компоненты первой вложенности и сама сборка).
+  /// </para>
   /// </summary>
   internal static class VelumPrintListAssemblyScanner
   {
@@ -108,8 +112,10 @@ namespace Velum.ReactiveCore.Export
     }
 
     /// <summary>
-    /// Сканирует активную сборку: собирает пути PDF компонентов и активной сборки
-    /// с флагом «Нужен чертеж = Yes». Вызывать после решения lightweight-компонентов.
+    /// Сканирует активную сборку: собирает пути PDF компонентов верхнего уровня
+    /// и активной сборки с флагом «Нужен чертеж = Yes». Рекурсивный обход суб-сборок
+    /// отключён — в пакет включаются только узлы первой вложенности. Вызывать после
+    /// решения lightweight-компонентов.
     /// </summary>
     /// <param name="activeDoc">Активная сборка.</param>
     /// <param name="result">Результат сканирования.</param>
@@ -160,6 +166,11 @@ namespace Velum.ReactiveCore.Export
       return true;
     }
 
+    /// <summary>
+    /// Обрабатывает компонент верхнего уровня: читает флаг «Нужен чертеж» и путь к чертежу,
+    /// добавляет чертёж в очередь поиска PDF. Рекурсивный обход суб-сборок не выполняется —
+    /// в пакет печати включаются только узлы первой вложенности.
+    /// </summary>
     private static void VisitComponent(
         Component2 comp,
         HashSet<string> seen,
@@ -219,24 +230,9 @@ namespace Velum.ReactiveCore.Export
 
       CollectModel(model, pending, notFound);
 
-      if (type == (int)swDocumentTypes_e.swDocASSEMBLY)
-      {
-        object[] children = null;
-        try
-        {
-          children = comp.GetChildren() as object[];
-        }
-        catch
-        {
-          children = null;
-        }
-
-        if (children != null)
-        {
-          foreach (object child in children)
-            VisitComponent(child as Component2, seen, pending, notFound);
-        }
-      }
+      // Рекурсивный обход суб-сборок отключён: в файл пакетной печати включаются
+      // только PDF чертежей узлов верхнего уровня (компоненты первой вложенности).
+      // Компоненты суб-сборок не добавляются в пакет печати.
     }
 
     /// <summary>

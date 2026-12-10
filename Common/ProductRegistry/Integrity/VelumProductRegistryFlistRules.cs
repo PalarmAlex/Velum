@@ -13,18 +13,22 @@ namespace Velum.UI.ProductRegistry
   internal static class VelumProductRegistryFlistRules
   {
     /// <summary>
-    /// Вид проблемы по зеркалам FLIST с учётом флага «Нужен чертеж» сборки.
-    /// Если сборке чертёж не нужен (<paramref name="needDrawing"/> = false), пакет
-    /// чертежей для неё не требуется — проблему не ставим.
+    /// Вид проблемы по зеркалам FLIST с учётом флагов «Нужен чертеж» и «Пакетная печать» сборки.
+    /// Если сборке чертёж не нужен (<paramref name="needDrawing"/> = false) или она исключена
+    /// из пакетной печати (<paramref name="batchPrint"/> = false), пакет чертежей для неё
+    /// не требуется — проблему не ставим.
     /// </summary>
     /// <param name="needDrawing">Зеркало «Нужен чертеж» сборки (true — пакет требуется).</param>
+    /// <param name="batchPrint">Зеркало «Пакетная печать» сборки (true — участвует в пакете).</param>
     /// <param name="fileExists">Зеркало «файл пакетной печати существует» (null — не проверялось).</param>
     /// <param name="outdated">Зеркало «состав расходится со сборкой» (null — не проверялось).</param>
     /// <returns>Вид проблемы либо null.</returns>
-    internal static VelumProductRegistryProblemKind? Classify(bool needDrawing, bool? fileExists, bool? outdated)
+    internal static VelumProductRegistryProblemKind? Classify(
+        bool needDrawing, bool batchPrint, bool? fileExists, bool? outdated)
     {
-      // «Нужен чертеж = Нет» — FLIST для этой сборки не собирается, метрику не учитываем.
-      if (!needDrawing)
+      // «Нужен чертеж = Нет» или «Пакетная печать = Нет» — FLIST для этой сборки
+      // не собирается, метрику не учитываем.
+      if (!needDrawing || !batchPrint)
         return null;
       return Classify(fileExists, outdated);
     }
