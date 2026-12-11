@@ -427,6 +427,25 @@ public sealed class VelumTemplateCatalogRulesTests
   }
 
   /// <summary>
+  /// Случай 93: автоназначенное имя КБ важнее имени шаблона; пустые варианты
+  /// пропускаются по цепочке, полностью пустой набор даёт «Компонент».
+  /// </summary>
+  [Theory]
+  [InlineData("Вал-7", "Пластина", "2", "Вал-7")]
+  [InlineData(null, "Пластина", "2", "Пластина")]
+  [InlineData("", "Пластина", "2", "Пластина")]
+  [InlineData(null, null, "2", "2")]
+  [InlineData(null, "", "", "Компонент")]
+  [InlineData("Вал/7", "Пластина", "2", "Вал_7")]
+  public void ИмяКомпонента_АвтоИмяВажнееШаблона(
+      string autoName, string displayName, string templateId, string expected)
+  {
+    Assert.Equal(
+        expected,
+        VelumTemplateCatalogRules.ResolveVirtualComponentBaseName(autoName, displayName, templateId));
+  }
+
+  /// <summary>
   /// Случай 72: базовый идентификатор шаблона строится из имени файла, а не из имени записи;
   /// двойное расширение шаблона (.prtdot) и папки отбрасываются.
   /// </summary>
@@ -527,5 +546,27 @@ public sealed class VelumTemplateCatalogRulesTests
       Assert.Equal(expectedProperty, prop);
       Assert.Equal(expectedFeature, feat);
     }
+  }
+
+  /// <summary>
+  /// Случай 92: путь временного файла детали-шаблона (<c>&lt;temp&gt;\VelumTemplates\&lt;id&gt;_&lt;guid&gt;.sldprt</c>)
+  /// распознаётся, чтобы ExternalId не записывался для виртуального компонента.
+  /// </summary>
+  [Theory]
+  [InlineData(@"C:\Users\test\AppData\Local\Temp\VelumTemplates\2_ef7086b601d14dfca9e148c06570fb9b.sldprt",
+      @"C:\Users\test\AppData\Local\Temp\", true)]
+  [InlineData(@"C:\Users\test\AppData\Local\Temp\VelumTemplates\2_ef7086b601d14dfca9e148c06570fb9b.SLDPRT",
+      @"C:\Users\test\AppData\Local\Temp", true)]
+  [InlineData(@"C:\Work\Parts\detail.sldprt", @"C:\Users\test\AppData\Local\Temp\", false)]
+  [InlineData(@"C:\Users\test\AppData\Local\Temp\Other\detail.sldprt",
+      @"C:\Users\test\AppData\Local\Temp\", false)]
+  [InlineData(@"C:\Users\test\AppData\Local\Temp\VelumTemplates\detail.sldasm",
+      @"C:\Users\test\AppData\Local\Temp\", false)]
+  [InlineData("", @"C:\Users\test\AppData\Local\Temp\", false)]
+  [InlineData(null, @"C:\Users\test\AppData\Local\Temp\", false)]
+  public void IsTemporaryTemplatePartPath_РаспознаётВременныйФайлШаблона(
+      string path, string tempRoot, bool expected)
+  {
+    Assert.Equal(expected, VelumTemplateCatalogRules.IsTemporaryTemplatePartPath(path, tempRoot));
   }
 }

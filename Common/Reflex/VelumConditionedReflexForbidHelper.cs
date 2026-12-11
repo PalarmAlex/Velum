@@ -254,9 +254,14 @@ namespace Velum.UI
         if (raw == null)
           return null;
 
+        // Возвращаемый тип — ValueTuple<(bool Success, string Message)>: у ValueTuple
+        // элементы являются публичными ПОЛЯМИ Item1/Item2 (имена Success/Message существуют
+        // только во время компиляции). GetProperty здесь всегда вернёт null, и успешный
+        // штраф ошибочно читался как провал («Не удалось понизить готовность связи»).
+        // Читаем поле, для совместимости — свойство.
         Type tupleType = raw.GetType();
-        bool success = tupleType.GetProperty("Item1")?.GetValue(raw) is bool s && s;
-        string message = tupleType.GetProperty("Item2")?.GetValue(raw) as string;
+        bool success = ReadTupleValue(tupleType, raw, "Item1") is bool s && s;
+        string message = ReadTupleValue(tupleType, raw, "Item2") as string;
         return (success, message);
       }
       catch (TargetInvocationException ex) when (ex.InnerException != null)
@@ -267,6 +272,34 @@ namespace Velum.UI
       {
         return null;
       }
+    }
+
+    /// <summary>
+    /// Читает элемент ValueTuple по имени (<c>Item1</c>/<c>Item2</c>): сначала как поле
+    /// (у ValueTuple элементы — публичные поля), затем как свойство (совместимость).
+    /// </summary>
+    /// <param name="tupleType">Тип кортежа.</param>
+    /// <param name="value">Экземпляр кортежа.</param>
+    /// <param name="memberName">Имя элемента (<c>Item1</c> или <c>Item2</c>).</param>
+    /// <returns>Значение элемента или null.</returns>
+    private static object ReadTupleValue(Type tupleType, object value, string memberName)
+    {
+      try
+      {
+        FieldInfo field = tupleType.GetField(memberName, BindingFlags.Public | BindingFlags.Instance);
+        if (field != null)
+          return field.GetValue(value);
+
+        PropertyInfo property = tupleType.GetProperty(
+            memberName, BindingFlags.Public | BindingFlags.Instance);
+        if (property != null)
+          return property.GetValue(value, null);
+      }
+      catch
+      {
+      }
+
+      return null;
     }
 
     /// <summary>

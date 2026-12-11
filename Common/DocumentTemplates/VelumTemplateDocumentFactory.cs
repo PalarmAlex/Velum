@@ -7,7 +7,9 @@ using System.Security;
 using ISIDA.Common;
 using SolidWorks.Interop.sldworks;
 using SolidWorks.Interop.swconst;
+using Velum.ReactiveCore;
 using Velum.ReactiveCore.Export;
+using Velum.SolidHomeostasis;
 
 namespace Velum.UI.DocumentTemplates
 {
@@ -88,6 +90,10 @@ namespace Velum.UI.DocumentTemplates
 
       int applied = ApplyParameters(newDoc, entry, paramValues);
 
+      // Автоназначение имени КБ (шаг рецепта save_file_name) — сразу при создании
+      // документа: иначе остаётся служебное имя шаблона («Деталь1»).
+      TryApplyAutoNameToNewDocument(newDoc, sw);
+
       Logger.Info("Velum template: документ создан из шаблона " + entry?.TemplateIdTrimmed + " ("
           + docName + "), применено параметров: " + applied);
       return true;
@@ -164,6 +170,10 @@ namespace Velum.UI.DocumentTemplates
 
         ApplyParameters(partDoc, entry, paramValues);
 
+        // Имя будущего компонента: автоназначение КБ важнее имени шаблона. Подбираем
+        // до сохранения во временный файл, чтобы автоимя не попало в имя tmp-файла.
+        string autoComponentName = TryResolveAutoBaseName(partDoc);
+
         // 2. Сохраняем деталь во временный файл — AddComponent5 работает с файлом.
         int saveErrors = 0;
         int saveWarnings = 0;
@@ -230,8 +240,9 @@ namespace Velum.UI.DocumentTemplates
         // 5. SolidWorks при MakeVirtual2 сам переименовывает компонент в
         //    «Копия <имя временного файла>», а во временном имени сидит Guid
         //    (см. BuildTempPartPath) — дерево сборки засоряется. Возвращаем
-        //    читаемое имя шаблона через IComponent2.Name2 (случай 69).
-        RenameVirtualComponent(asmDoc, component, entry);
+        //    читаемое имя: автоназначение КБ, если оно определилось, иначе имя
+        //    шаблона, через IComponent2.Name2 (случай 69).
+        RenameVirtualComponent(asmDoc, component, entry, autoComponentName);
 
         Logger.Info("Velum template: деталь " + entry?.TemplateIdTrimmed + " вставлена в сборку " + assemblyTitle);
         return true;
@@ -542,6 +553,94 @@ namespace Velum.UI.DocumentTemplates
       }
     }
 
+    /// <summary>
+    /// Назначает новому документу по шаблону автоимя из обученной последовательности КБ
+    /// (<see cref="VelumFileNameSequenceState"/>), чтобы документ не остался с именем
+    /// шаблона. Для чертежей и при необученной последовательности ничего не делает.
+    /// </summary>
+    /// <param name="doc">Только что созданный документ.</param>
+    /// <param name="sw">COM-объект SolidWorks (запасной путь <c>SetPromptFilename2</c>).</param>
+    private static void TryApplyAutoNameToNewDocument(ModelDoc2 doc, SldWorks sw)
+    {
+      if (doc == null)
+        return;
+
+      try
+      {
+        VelumSolidDocumentKind kind = VelumFileNameSequenceState.ClassifyDocumentKind(doc);
+        if (kind != VelumSolidDocumentKind.Part && kind != VelumSolidDocumentKind.Assembly)
+          return;
+        if (!VelumFileNameSequenceState.IsReadyForDocumentKind(kind))
+          return;
+        if (VelumFileNameSequenceState.WasAutoNameAppliedToDocument(doc))
+          return;
+
+        string baseName;
+        string suffix;
+        if (!VelumFileNameSequenceState.TryResolveNextBaseName(kind, out baseName, out suffix)
+            || string.IsNullOrWhiteSpace(baseName))
+          return;
+
+        if (VelumFileNameSequenceState.DocumentBaseNameMatches(doc, baseName))
+        {
+          VelumFileNameSequenceState.CommitSuffix(kind, suffix);
+          VelumFileNameSequenceState.MarkAutoNameAppliedToDocument(doc);
+          return;
+        }
+
+        string extension = VelumSolidWorksSaveFileNameHelper.TryGetDefaultExtension(doc);
+        if (!VelumSolidWorksSaveFileNameHelper.TrySetSuggestedSaveFileName(doc, sw, baseName, extension))
+        {
+          Logger.Warning("Velum template: не удалось назначить автоимя «" + baseName + "» новому документу");
+          return;
+        }
+
+        VelumFileNameSequenceState.CommitSuffix(kind, suffix);
+        VelumFileNameSequenceState.MarkAutoNameAppliedToDocument(doc);
+        Logger.Info("Velum template: новому документу назначено автоимя «" + baseName + "»");
+      }
+      catch (Exception ex)
+      {
+        Logger.Warning("Velum template: автоназначение имени документа — " + ex.Message);
+      }
+    }
+
+    /// <summary>
+    /// Подбирает автоназначенное имя новой детали/сборки по обученной последовательности КБ
+    /// и фиксирует израсходованный суффикс.
+    /// </summary>
+    /// <param name="doc">Созданный из шаблона документ (определяет тип документа).</param>
+    /// <returns>Базовое имя без расширения либо null, если автоназначение недоступно.</returns>
+    private static string TryResolveAutoBaseName(ModelDoc2 doc)
+    {
+      if (doc == null)
+        return null;
+
+      try
+      {
+        VelumSolidDocumentKind kind = VelumFileNameSequenceState.ClassifyDocumentKind(doc);
+        if (kind != VelumSolidDocumentKind.Part && kind != VelumSolidDocumentKind.Assembly)
+          return null;
+        if (!VelumFileNameSequenceState.IsReadyForDocumentKind(kind))
+          return null;
+
+        string baseName;
+        string suffix;
+        if (!VelumFileNameSequenceState.TryResolveNextBaseName(kind, out baseName, out suffix)
+            || string.IsNullOrWhiteSpace(baseName))
+          return null;
+
+        VelumFileNameSequenceState.CommitSuffix(kind, suffix);
+        Logger.Info("Velum template: автоимя новой детали «" + baseName + "»");
+        return baseName;
+      }
+      catch (Exception ex)
+      {
+        Logger.Warning("Velum template: автоназначение имени детали — " + ex.Message);
+        return null;
+      }
+    }
+
     /// <summary>Путь временного файла детали (уникальный на вставку).</summary>
     private static string BuildTempPartPath(VelumDocumentTemplateEntry entry)
     {
@@ -556,24 +655,28 @@ namespace Velum.UI.DocumentTemplates
     }
 
     /// <summary>
-    /// Переименовывает виртуальный компонент в читаемое имя шаблона.
+    /// Переименовывает виртуальный компонент в читаемое имя.
     /// SolidWorks при <c>MakeVirtual2</c> ставит имя «Копия
     /// &lt;имя временного файла&gt;», а во временном имени сидит Guid
     /// (см. <see cref="BuildTempPartPath">BuildTempPartPath</see>) — дерево
-    /// сборки засоряется. Имя берётся из отображаемого имени записи каталога,
-    /// при коллизии получает суффикс «-2», «-3» … Ошибка переименования
-    /// не отменяет вставку.
+    /// сборки засоряется. Имя берётся из автоназначения КБ (если оно определилось),
+    /// иначе из отображаемого имени записи каталога; при коллизии получает суффикс
+    /// «-2», «-3» … Ошибка переименования не отменяет вставку.
     /// </summary>
+    /// <param name="asmDoc">Активная сборка.</param>
+    /// <param name="component">Вставленный компонент.</param>
+    /// <param name="entry">Запись каталога шаблонов (запасное имя).</param>
+    /// <param name="autoBaseName">Автоназначенное имя новой детали или null.</param>
     private static void RenameVirtualComponent(
-        IAssemblyDoc asmDoc, Component2 component, VelumDocumentTemplateEntry entry)
+        IAssemblyDoc asmDoc,
+        Component2 component,
+        VelumDocumentTemplateEntry entry,
+        string autoBaseName)
     {
       try
       {
-        string baseName = VelumTemplateCatalogRules.SanitizeVirtualComponentName(entry?.DisplayNameTrimmed);
-        if (baseName.Length == 0)
-          baseName = VelumTemplateCatalogRules.SanitizeVirtualComponentName(entry?.TemplateIdTrimmed);
-        if (baseName.Length == 0)
-          baseName = "Компонент";
+        string baseName = VelumTemplateCatalogRules.ResolveVirtualComponentBaseName(
+            autoBaseName, entry?.DisplayNameTrimmed, entry?.TemplateIdTrimmed);
 
         var taken = new List<string>();
         try

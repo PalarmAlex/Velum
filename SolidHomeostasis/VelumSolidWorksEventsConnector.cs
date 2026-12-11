@@ -949,11 +949,25 @@ namespace Velum.SolidHomeostasis
           if (nativeExtension != null &&
               VelumSolidWorksSaveFileNameHelper.IsNativeSavePath(fileName, nativeExtension))
           {
-            Velum.UI.AssemblyRegistry.VelumAssemblyBomMirrorCoordinator.EnsureExternalIdProperty(modelDoc);
-            // ExternalId = финальное имя сохранённого файла, если поле пустое.
-            // После записи файла на диск: предложенное автопоиском имя оператор мог изменить.
-            Velum.UI.AssemblyRegistry.VelumAssemblyBomMirrorCoordinator
-                .FillExternalIdWithFileNameIfEmpty(modelDoc, fileName);
+            // Временный файл детали-шаблона (вставка в сборку как виртуальной) — не пишем
+            // ExternalId: имя временного файла — случайный GUID и не должно «залипать»
+            // в виртуальном компоненте. Нормальный ExternalId запишется при сохранении
+            // под обычным именем.
+            if (docType == (int)swDocumentTypes_e.swDocPART &&
+                Velum.UI.DocumentTemplates.VelumTemplateCatalogRules.IsTemporaryTemplatePartPath(
+                    fileName, System.IO.Path.GetTempPath()))
+            {
+              Logger.Info(
+                  "Velum bomMirror: ExternalId пропущен для временного файла шаблона \"" + fileName + "\"");
+            }
+            else
+            {
+              Velum.UI.AssemblyRegistry.VelumAssemblyBomMirrorCoordinator.EnsureExternalIdProperty(modelDoc);
+              // ExternalId = финальное имя сохранённого файла, если поле пустое.
+              // После записи файла на диск: предложенное автопоиском имя оператор мог изменить.
+              Velum.UI.AssemblyRegistry.VelumAssemblyBomMirrorCoordinator
+                  .FillExternalIdWithFileNameIfEmpty(modelDoc, fileName);
+            }
           }
         }
         catch

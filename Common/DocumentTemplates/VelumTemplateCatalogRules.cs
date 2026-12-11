@@ -730,6 +730,30 @@ namespace Velum.UI.DocumentTemplates
     }
 
     /// <summary>
+    /// Выбирает базовое имя нового компонента сборки: автоназначенное имя КБ важнее
+    /// отображаемого имени шаблона (документ по шаблону не должен оставаться с именем
+    /// шаблона, если автоназначение определилось). Пустые варианты пропускаются.
+    /// </summary>
+    /// <param name="autoBaseName">Автоназначенное имя новой детали (может быть null).</param>
+    /// <param name="displayName">Отображаемое имя записи каталога шаблонов.</param>
+    /// <param name="templateId">Идентификатор записи каталога (запасной вариант).</param>
+    /// <returns>Санитизированное имя; «Компонент», если все варианты пусты.</returns>
+    internal static string ResolveVirtualComponentBaseName(
+        string autoBaseName, string displayName, string templateId)
+    {
+      string name = SanitizeVirtualComponentName(autoBaseName);
+      if (name.Length > 0)
+        return name;
+
+      name = SanitizeVirtualComponentName(displayName);
+      if (name.Length > 0)
+        return name;
+
+      name = SanitizeVirtualComponentName(templateId);
+      return name.Length > 0 ? name : "Компонент";
+    }
+
+    /// <summary>
     /// Строит уникальное имя компонента для дерева сборки: базовое имя, а если оно
     /// занято — суффиксы <c>-2</c>, <c>-3</c> … (сравнение без учёта регистра).
     /// SolidWorks при коллизии <c>Name2</c> может переименовать компонент сам
@@ -765,6 +789,70 @@ namespace Velum.UI.DocumentTemplates
       }
 
       return baseValue + "-" + Guid.NewGuid().ToString("N").Substring(0, 8);
+    }
+
+    /// <summary>
+    /// Имя временного каталога, в который <c>VelumTemplateDocumentFactory</c> сохраняет
+    /// деталь-шаблон перед вставкой в сборку как виртуальной.
+    /// </summary>
+    internal const string TemporaryTemplateFolderName = "VelumTemplates";
+
+    /// <summary>
+    /// true — путь указывает на временный файл детали-шаблона
+    /// (<c>&lt;tempRoot&gt;\VelumTemplates\&lt;id&gt;_&lt;guid&gt;.sldprt</c>), который создаётся
+    /// только для вставки в сборку и удаляется сразу после <c>MakeVirtual2</c>.
+    /// Для таких файлов служебные свойства (ExternalId) не записываются: имя временного
+    /// файла — случайный GUID, и оно не должно «залипать» в виртуальном компоненте
+    /// (настоящий ExternalId запишется при сохранении под нормальным именем).
+    /// </summary>
+    /// <param name="path">Путь сохранения документа (из события сохранения).</param>
+    /// <param name="tempRoot">Корень временного каталога (<c>Path.GetTempPath()</c>).</param>
+    /// <returns>true — это временный файл детали-шаблона.</returns>
+    internal static bool IsTemporaryTemplatePartPath(string path, string tempRoot)
+    {
+      string file = (path ?? string.Empty).Trim();
+      if (file.Length == 0)
+        return false;
+
+      if (!string.Equals(Path.GetExtension(file), ".sldprt", StringComparison.OrdinalIgnoreCase))
+        return false;
+
+      string dir;
+      try
+      {
+        dir = Path.GetDirectoryName(file);
+      }
+      catch
+      {
+        return false;
+      }
+
+      if (string.IsNullOrWhiteSpace(dir))
+        return false;
+
+      string root = (tempRoot ?? string.Empty).Trim();
+      if (root.Length == 0)
+        return false;
+
+      string expectedDir = Path.Combine(root, TemporaryTemplateFolderName);
+      return string.Equals(
+          NormalizeDir(dir),
+          NormalizeDir(expectedDir),
+          StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Убирает завершающий разделитель каталога для корректного сравнения путей.</summary>
+    private static string NormalizeDir(string dir)
+    {
+      string value = (dir ?? string.Empty).Trim();
+      while (value.Length > 0 &&
+             (value[value.Length - 1] == Path.DirectorySeparatorChar ||
+              value[value.Length - 1] == Path.AltDirectorySeparatorChar))
+      {
+        value = value.Substring(0, value.Length - 1);
+      }
+
+      return value;
     }
   }
 }
