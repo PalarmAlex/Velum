@@ -647,6 +647,12 @@ namespace Velum.UI.ProductRegistry
             snap.BatchPrint = true;
         }
 
+        // «Расчет габарита» — деталь и сборка; отсутствие свойства = расчёт нужен (Yes).
+        if (VelumDrawingPathPropertyHelper.TryReadBlankSizeCalc(modelDoc, out bool blankSizeCalc))
+          snap.BlankSizeCalc = blankSizeCalc;
+        else
+          snap.BlankSizeCalc = true;
+
 snap.DrawingPath = NormalizeOptionalPath(VelumDrawingPathPropertyHelper.TryRead(modelDoc));
 
         // Штамп геометрии модели: хранится в реестре как единая база для определения
@@ -730,6 +736,25 @@ snap.DrawingPath = NormalizeOptionalPath(VelumDrawingPathPropertyHelper.TryRead(
         {
           Logger.Warning("Velum registry export-meta ensure BatchPrint: " + ex.Message);
         }
+      }
+
+      // «Расчет габарита» — деталь и сборка (метод вызывается только для них).
+      try
+      {
+        if (!VelumYesOrNoCustomPropertyWriter.Ensure(
+                modelDoc,
+                VelumExportDocumentationProperties.BlankSizeCalc,
+                true,
+                out string message) &&
+            !string.IsNullOrWhiteSpace(message) &&
+            !string.Equals(message, "already_exists", StringComparison.OrdinalIgnoreCase))
+        {
+          Logger.Warning("Velum registry export-meta ensure BlankSizeCalc: " + message);
+        }
+      }
+      catch (Exception ex)
+      {
+        Logger.Warning("Velum registry export-meta ensure BlankSizeCalc: " + ex.Message);
       }
     }
 
@@ -816,6 +841,8 @@ snap.DrawingPath = NormalizeOptionalPath(VelumDrawingPathPropertyHelper.TryRead(
       public bool? NeedDrawing;
       /// <summary>Зеркало «Пакетная печать» (только сборка). null — не синхронизировано.</summary>
       public bool? BatchPrint;
+      /// <summary>Зеркало «Расчет габарита» (деталь/сборка). null — не синхронизировано.</summary>
+      public bool? BlankSizeCalc;
       public string DrawingPath = string.Empty;
       public string DxfPath = string.Empty;
       public bool? NeedPdf;
@@ -831,6 +858,7 @@ public int? PdfGeometryUpdateStamp;
 var sb = new System.Text.StringBuilder();
         sb.Append(NeedDxf).Append('|').Append(NeedDrawing).Append('|')
             .Append(BatchPrint).Append('|')
+            .Append(BlankSizeCalc).Append('|')
             .Append(DrawingPath).Append('|').Append(DxfPath).Append('|')
             .Append(NeedPdf).Append('|').Append(PdfPath).Append('|')
             .Append(PdfGeometryUpdateStamp).Append('|').Append(PdfGeometryPendingStamp)
@@ -861,6 +889,8 @@ var sb = new System.Text.StringBuilder();
         if (NeedDrawing.HasValue && item.NeedDrawing != NeedDrawing.Value)
           return true;
         if (BatchPrint.HasValue && item.BatchPrint != BatchPrint.Value)
+          return true;
+        if (BlankSizeCalc.HasValue && item.BlankSizeCalc != BlankSizeCalc.Value)
           return true;
         // null в реестре = зеркало ещё не писали — нужно сохранить даже пустую строку,
         // иначе MissingDrawing/DXF/PDF-сканеры вечно пропускают запись (DrawingPath == null /
@@ -936,6 +966,8 @@ if (item.PdfGeometryUpdateStamp != PdfGeometryUpdateStamp)
           item.NeedDrawing = NeedDrawing.Value;
         if (BatchPrint.HasValue)
           item.BatchPrint = BatchPrint.Value;
+        if (BlankSizeCalc.HasValue)
+          item.BlankSizeCalc = BlankSizeCalc.Value;
         item.DrawingPath = DrawingPath ?? string.Empty;
         item.NeedPdf = NeedPdf;
         item.PdfPath = PdfPath ?? string.Empty;

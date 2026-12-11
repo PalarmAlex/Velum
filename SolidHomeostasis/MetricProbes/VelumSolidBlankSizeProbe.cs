@@ -12,6 +12,10 @@ namespace Velum.SolidHomeostasis
   /// (габариты нужны не только для DXF, но и для спецификаций).
   /// Листовая — дополнительно проверяется Прокат=Лист; нелистовая — только ссылки на граничную рамку.
   /// Сборка — ссылки Высота/Ширина/Длина на главной вкладке документа (граничная рамка сборки).
+  /// <para>
+  /// Документ со свойством «Расчет габарита = Нет» в метрике не учитывается: расчёт габарита
+  /// для него не требуется, проба возвращает «хорошо» (отсутствие свойства = «Да»).
+  /// </para>
   /// </summary>
   internal static class VelumSolidBlankSizeProbe
   {
@@ -22,6 +26,15 @@ namespace Velum.SolidHomeostasis
       {
         detail = "Габарит заготовки:" + System.Environment.NewLine +
                  "Нет активного документа — проверка не требуется";
+        return VelumSolidWorksHomeostasisMetrics.MaterialCompleteScore;
+      }
+
+      // Явный «Расчет габарита = Нет» у детали/сборки — расчёт габарита для документа
+      // отключён. Не учитываем документ в метрике (не давим).
+      if (VelumDrawingPathPropertyHelper.TryReadBlankSizeCalc(modelDoc, out bool blankSizeCalc) && !blankSizeCalc)
+      {
+        detail = "Габарит заготовки:" + System.Environment.NewLine +
+                 "«Расчет габарита = Нет» — метрика не учитывается.";
         return VelumSolidWorksHomeostasisMetrics.MaterialCompleteScore;
       }
 

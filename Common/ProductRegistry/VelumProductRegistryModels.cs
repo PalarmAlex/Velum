@@ -68,6 +68,12 @@ namespace Velum.UI.ProductRegistry
     /// </summary>
     public bool BatchPrint { get; set; } = true;
 
+    /// <summary>
+    /// Зеркало CPM «Расчет габарита» (деталь/сборка). По умолчанию true;
+    /// если false — метрика «Габарит заготовки: ссылки» игнорирует этот документ.
+    /// </summary>
+    public bool BlankSizeCalc { get; set; } = true;
+
     // --- Зеркала CPM (только чтение в UI реестра) ---
 
     /// <summary>«Нужен dxf» (деталь): OR по конфигурациям. null — ещё не синхронизировано.</summary>

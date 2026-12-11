@@ -11,6 +11,7 @@ namespace Velum.SolidHomeostasis
   /// При Save детали/сборки создаёт «Нужен чертеж = Yes», если свойства ещё нет.
   /// На детали также создаёт «Нужен dxf = No», если свойства ещё нет.
   /// На сборке также создаёт «Пакетная печать = Yes», если свойства ещё нет.
+  /// На детали/сборке также создаёт «Расчет габарита = Yes», если свойства ещё нет.
   /// </summary>
   internal static class VelumNeedDrawingOnSaveCoordinator
   {
@@ -37,6 +38,7 @@ namespace Velum.SolidHomeostasis
         {
           VelumDxfBatchDocumentHelper.TryEnsureNeedDxfDefaultIfPart(modelDoc);
           TryEnsureBatchPrintFlagIfAssembly(modelDoc);
+          TryEnsureBlankSizeCalcFlag(modelDoc);
           return;
         }
 
@@ -53,6 +55,7 @@ namespace Velum.SolidHomeostasis
 
       VelumDxfBatchDocumentHelper.TryEnsureNeedDxfDefaultIfPart(modelDoc);
       TryEnsureBatchPrintFlagIfAssembly(modelDoc);
+      TryEnsureBlankSizeCalcFlag(modelDoc);
     }
 
     /// <summary>
@@ -80,6 +83,30 @@ namespace Velum.SolidHomeostasis
       catch (Exception ex)
       {
         Logger.Warning("Velum BatchPrint ensure before save: " + ex.Message);
+      }
+    }
+
+    /// <summary>
+    /// На детали/сборке создаёт «Расчет габарита = Yes», если свойства ещё нет.
+    /// </summary>
+    private static void TryEnsureBlankSizeCalcFlag(ModelDoc2 modelDoc)
+    {
+      try
+      {
+        if (!VelumYesOrNoCustomPropertyWriter.Ensure(
+                modelDoc,
+                VelumExportDocumentationProperties.BlankSizeCalc,
+                true,
+                out string message) &&
+            !string.IsNullOrWhiteSpace(message) &&
+            !string.Equals(message, "already_exists", StringComparison.OrdinalIgnoreCase))
+        {
+          Logger.Warning("Velum BlankSizeCalc ensure before save: " + message);
+        }
+      }
+      catch (Exception ex)
+      {
+        Logger.Warning("Velum BlankSizeCalc ensure before save: " + ex.Message);
       }
     }
   }

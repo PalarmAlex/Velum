@@ -20,6 +20,9 @@ namespace Velum.ReactiveCore
     /// <summary>Свойство сборки: участвовать ли в пакетной печати (файл *.flist).</summary>
     public const string BatchPrint = "Пакетная печать";
 
+    /// <summary>Свойство детали/сборки: считать ли габарит заготовки (метрика «Габарит заготовки: ссылки»).</summary>
+    public const string BlankSizeCalc = "Расчет габарита";
+
     /// <summary>Путь к сопроводительному PDF (заполняется после экспорта).</summary>
     public const string PdfPath = "Путь pdf";
 

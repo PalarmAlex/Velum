@@ -79,6 +79,29 @@ namespace Velum.ReactiveCore.Export
     }
 
     /// <summary>
+    /// Читает свойство «Расчет габарита» у детали/сборки.
+    /// Отсутствие свойства ≠ «No»: false возвращается только при сбое чтения;
+    /// дефолт «Да» определяет вызывающий код (как у <see cref="TryReadNeedDrawing"/>).
+    /// </summary>
+    internal static bool TryReadBlankSizeCalc(ModelDoc2 modelDoc, out bool blankSizeCalc)
+    {
+      blankSizeCalc = false;
+      CustomPropertyManager cpm =
+          VelumRecipeSolidWorksCustomProperties.TryGetManager(modelDoc, "document");
+      if (cpm == null)
+        return false;
+
+      if (!VelumRecipeSolidWorksCustomProperties.TryGetBooleanValue(
+              cpm,
+              VelumExportDocumentationProperties.BlankSizeCalc,
+              out bool? flag))
+        return false;
+
+      blankSizeCalc = flag ?? false;
+      return true;
+    }
+
+    /// <summary>
     /// Пишет «Нужен чертеж»: если свойство есть — обновляет значение;
     /// если нет — создаёт логическое Yes/No.
     /// </summary>
