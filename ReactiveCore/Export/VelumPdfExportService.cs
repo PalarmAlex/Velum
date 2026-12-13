@@ -158,6 +158,19 @@ namespace Velum.ReactiveCore.Export
           result.Message += System.Environment.NewLine +
               "ExportedNotDelivered: канонический PDF сохранён, копия не доставлена: " + deliveryError;
         Logger.Info("Velum PDF export OK: " + outputPath);
+
+        // PDF создан этим же экспортом — сбрасываем закешированный «нет файла», иначе
+        // ближайшая проба «PDF: наличие файла» прочтёт stale-отрицание (TTL 5 с локально /
+        // 20 с UNC) и плашка не отпустит после успешного экспорта (корень случая 78).
+        VelumPathExists.Invalidate(false, outputPath);
+        if (result.Delivered && !string.IsNullOrEmpty(deliveryPath))
+          VelumPathExists.Invalidate(false, deliveryPath);
+
+        // Успешный экспорт гарантирует, что чертёж сохранён на диске — фиксируем
+        // «путь чертежа» в показанных им моделях (тот же пропагатор, что при нативном
+        // сохранении), иначе метрика «PDF: путь к чертежу» не отпустит без ручного «Сохранить».
+        PropagateDrawingPathAfterExport(modelDoc);
+
         VelumSolidProbeRefreshPlanner.MarkExportDocumentationStale();
         Velum.UI.ProductRegistry.VelumProductRegistryExportMetaSync.TrySyncOpenDocumentFromDisk(modelDoc);
         Velum.UI.ProductRegistry.VelumProductRegistryExportMetaSync.TrySyncPdfModelStampAtExport(modelDoc);
@@ -168,6 +181,38 @@ namespace Velum.ReactiveCore.Export
         result.Message = ex.Message;
         Logger.Warning("Velum PDF export exception: " + ex.Message);
         return result;
+      }
+    }
+
+    /// <summary>
+    /// После успешного экспорта PDF фиксирует «путь чертежа» в показанных моделях чертежа
+    /// (идемпотентно: пишет только при отсутствии или изменении пути). Сбой записи не влияет
+    /// на результат экспорта — только логируется.
+    /// </summary>
+    private static void PropagateDrawingPathAfterExport(ModelDoc2 modelDoc)
+    {
+      try
+      {
+        Xarial.XCad.SolidWorks.ISwApplication xcadApp =
+            VelumSolidEnvironmentBridge.TryGetSolidWorksApplication();
+        SldWorks swApp = xcadApp?.Sw as SldWorks;
+        if (swApp == null)
+          return;
+
+        VelumDrawingPathSavePropagator.PropagationResult propagation =
+            VelumDrawingPathSavePropagator.TryPropagateFromSavedDrawing(swApp, modelDoc);
+        if (propagation.Written > 0)
+          Logger.Info(
+              "Velum PDF export: путь чертежа записан в источники: written=" + propagation.Written +
+              " skipped=" + propagation.Skipped + " failed=" + propagation.Failed);
+        else if (propagation.Failed > 0)
+          Logger.Warning(
+              "Velum PDF export: путь чертежа не записан: written=" + propagation.Written +
+              " failed=" + propagation.Failed);
+      }
+      catch (Exception ex)
+      {
+        Logger.Warning("Velum PDF export: запись пути чертежа после экспорта: " + ex.Message);
       }
     }
 
