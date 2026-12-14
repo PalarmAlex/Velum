@@ -120,8 +120,7 @@ namespace Velum.ReactiveCore
       // итогом — это выглядело как ложное «файл не обнаружен» непосредственно перед
       // «Создан файл пакетной печати». Счётчик пропущенных добавляется в финальное
       // success-сообщение (см. BuildNotFoundSuffix); полный список остаётся в логе.
-      if (scan.NotFound.Count > 0)
-        Logger.Info("Velum build_print_list: PDF not found near drawing count=" + scan.NotFound.Count);
+      LogSkipReasons(scan);
 
       // П.3: если ничего не найдено — прервать.
       if (scan.PdfPaths.Count == 0)
@@ -229,6 +228,38 @@ namespace Velum.ReactiveCore
       NotifyPrintListProbeStale();
       result = new RecipeStepExecutionResult(index, "invoke", true, false, "synced:" + targetPath, true);
       return true;
+    }
+
+    /// <summary>
+    /// Пишет в лог причины, по которым компоненты не попали в файл пакетной печати:
+    /// ненайденные PDF (включая недоступную модель компонента и пустой путь чертежа)
+    /// и осознанно исключённые («Нужен чертеж = Нет»). Раньше в лог шёл только счётчик,
+    /// из-за чего по логу нельзя было установить, почему конкретный чертёж пропущен.
+    /// </summary>
+    private static void LogSkipReasons(VelumPrintListAssemblyScanner.ScanResult scan)
+    {
+      try
+      {
+        if (scan.NotFound.Count > 0)
+        {
+          Logger.Info("Velum build_print_list: PDF not found near drawing count=" +
+              scan.NotFound.Count);
+          foreach (string reason in scan.NotFound)
+            Logger.Info("Velum build_print_list: skipped: " + reason);
+        }
+
+        if (scan.Excluded.Count > 0)
+        {
+          Logger.Info("Velum build_print_list: excluded by «Нужен чертеж = Нет» count=" +
+              scan.Excluded.Count);
+          foreach (string reason in scan.Excluded)
+            Logger.Info("Velum build_print_list: excluded: " + reason);
+        }
+      }
+      catch (Exception ex)
+      {
+        Logger.Warning("Velum build_print_list: лог пропусков: " + ex.Message);
+      }
     }
 
     /// <summary>Собирает целевой путь <c>{каталог сборки}\{имя сборки}.flist</c>.</summary>
