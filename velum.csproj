@@ -141,6 +141,7 @@
     <Compile Include="ReactiveCore\Export\VelumDrawingPathSavePropagator.cs" />
     <Compile Include="ReactiveCore\Export\VelumDocumentRootPathRules.cs" />
     <Compile Include="ReactiveCore\Export\VelumRelativePathRules.cs" />
+    <Compile Include="ReactiveCore\Export\VelumDrawingPathCheckRules.cs" />
     <Compile Include="ReactiveCore\Export\VelumReadTextOutcomeModels.cs" />
     <Compile Include="ReactiveCore\Export\VelumReadTextOutcomeRules.cs" />
     <Compile Include="ReactiveCore\Export\VelumRelativeDocumentPathResolver.cs" />
@@ -152,6 +153,7 @@
     <Compile Include="ReactiveCore\Export\VelumPdfExportDialogHost.cs" />
     <Compile Include="ReactiveCore\Export\VelumPrintListFlistRules.cs" />
     <Compile Include="ReactiveCore\Export\VelumPrintListAssemblyScanner.cs" />
+    <Compile Include="ReactiveCore\Export\VelumPrintListSelectionRules.cs" />
     <Compile Include="ReactiveCore\Export\VelumExportDocumentationProperties.cs" />
     <Compile Include="ReactiveCore\Export\VelumDxfGeometryStampRules.cs" />
     <Compile Include="ReactiveCore\VelumNeedDrawingPropertyWriter.cs" />

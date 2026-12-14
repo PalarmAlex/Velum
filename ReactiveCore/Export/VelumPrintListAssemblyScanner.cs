@@ -19,6 +19,13 @@ namespace Velum.ReactiveCore.Export
   /// Рекурсивный обход суб-сборок отключён: в файл пакетной печати включаются только
   /// PDF чертежей узлов верхнего уровня (компоненты первой вложенности и сама сборка).
   /// </para>
+  /// <para>
+  /// Единственное условие попадания чертежа компонента в пакет — наличие одноимённого PDF
+  /// в каталоге его чертежа. Свойство «Нужен чертеж» исключает компонент только при явном
+  /// «Нет»: отсутствие свойства трактуется как «Да» (как в остальных контурах экспортной
+  /// документации — E142/E145). Никакие другие метрики (в частности «Габарит заготовки»)
+  /// на состав пакета не влияют.
+  /// </para>
   /// </summary>
   internal static class VelumPrintListAssemblyScanner
   {
@@ -40,6 +47,12 @@ namespace Velum.ReactiveCore.Export
 
       /// <summary>Описания неудач поиска (что не нашлось и почему).</summary>
       public List<string> NotFound { get; } = new List<string>();
+
+      /// <summary>
+      /// Описания компонентов, осознанно исключённых из пакета (явное «Нужен чертеж = Нет»).
+      /// Это не ошибка: список нужен только для диагностического лога.
+      /// </summary>
+      public List<string> Excluded { get; } = new List<string>();
     }
 
     /// <summary>
@@ -113,9 +126,9 @@ namespace Velum.ReactiveCore.Export
 
     /// <summary>
     /// Сканирует активную сборку: собирает пути PDF компонентов верхнего уровня
-    /// и активной сборки с флагом «Нужен чертеж = Yes». Рекурсивный обход суб-сборок
-    /// отключён — в пакет включаются только узлы первой вложенности. Вызывать после
-    /// решения lightweight-компонентов.
+    /// и активной сборки с флагом «Нужен чертеж = Yes» (отсутствие свойства = «Yes»).
+    /// Рекурсивный обход суб-сборок отключён — в пакет включаются только узлы первой
+    /// вложенности. Вызывать после решения lightweight-компонентов.
     /// </summary>
     /// <param name="activeDoc">Активная сборка.</param>
     /// <param name="result">Результат сканирования.</param>
@@ -156,11 +169,11 @@ namespace Velum.ReactiveCore.Export
       if (topLevel != null)
       {
         foreach (object obj in topLevel)
-          VisitComponent(obj as Component2, seen, pending, result.NotFound);
+          VisitComponent(obj as Component2, seen, pending, result.NotFound, result.Excluded);
       }
 
       // Активная сборка (её собственный чертёж/PDF), если NeedDrawing=Yes.
-      CollectModel(activeDoc, pending, result.NotFound);
+      CollectModel(activeDoc, pending, result.NotFound, result.Excluded);
 
       BuildPdfPaths(pending, result);
       return true;
@@ -175,7 +188,8 @@ namespace Velum.ReactiveCore.Export
         Component2 comp,
         HashSet<string> seen,
         List<PendingDrawing> pending,
-        List<string> notFound)
+        List<string> notFound,
+        List<string> excluded)
     {
       if (comp == null)
         return;
@@ -210,25 +224,33 @@ namespace Velum.ReactiveCore.Export
       }
       catch
       {
+        model = null;
+      }
+
+      if (model == null)
+      {
+        // Модель компонента недоступна (не загружена/не решена): свойства «Нужен чертеж»
+        // и «путь чертежа» прочитать нельзя. Раньше такой компонент пропускался молча —
+        // оператор не видел, почему его чертёж не попал в пакет. Фиксируем причину явно.
+        notFound.Add(DescribeUnavailableComponent(comp, compPath));
         return;
       }
 
       int type;
       try
       {
-        type = model != null ? model.GetType() : 0;
+        type = model.GetType();
       }
       catch
       {
         return;
       }
 
-      if (model == null ||
-          (type != (int)swDocumentTypes_e.swDocPART &&
-           type != (int)swDocumentTypes_e.swDocASSEMBLY))
+      if (type != (int)swDocumentTypes_e.swDocPART &&
+          type != (int)swDocumentTypes_e.swDocASSEMBLY)
         return;
 
-      CollectModel(model, pending, notFound);
+      CollectModel(model, pending, notFound, excluded);
 
       // Рекурсивный обход суб-сборок отключён: в файл пакетной печати включаются
       // только PDF чертежей узлов верхнего уровня (компоненты первой вложенности).
@@ -236,24 +258,68 @@ namespace Velum.ReactiveCore.Export
     }
 
     /// <summary>
-    /// Если у модели «Нужен чертеж = Yes» — добавляет её чертёж в очередь поиска PDF;
-    /// иначе ничего не делает. Пустой путь чертежа фиксируется как неудача.
+    /// Пояснение для компонента, у которого недоступна модель: имя файла вместо заголовка,
+    /// который тоже берётся из модели.
+    /// </summary>
+    private static string DescribeUnavailableComponent(Component2 comp, string compPath)
+    {
+      string name = string.Empty;
+      try
+      {
+        name = (comp.Name2 ?? string.Empty).Trim();
+      }
+      catch
+      {
+      }
+
+      if (string.IsNullOrWhiteSpace(name))
+        name = Path.GetFileNameWithoutExtension(compPath);
+
+      if (string.IsNullOrWhiteSpace(name))
+        name = "Компонент";
+
+      return name + " — модель компонента недоступна (свойства чертежа прочитать нельзя; " +
+             "решите упрощённые компоненты и повторите)";
+    }
+
+    /// <summary>
+    /// Если у модели «Нужен чертеж = Yes» (или свойство не задано — дефолт «Yes») —
+    /// добавляет её чертёж в очередь поиска PDF; иначе фиксирует осознанное исключение.
+    /// Пустой путь чертежа фиксируется как неудача; при его отсутствии берётся конвенция
+    /// «одноимённый .slddrw рядом с моделью» — тогда PDF ищется в каталоге модели.
     /// </summary>
     private static void CollectModel(
         ModelDoc2 model,
         List<PendingDrawing> pending,
-        List<string> notFound)
+        List<string> notFound,
+        List<string> excluded)
     {
-      bool needDrawing;
-      if (!VelumDrawingPathPropertyHelper.TryReadNeedDrawing(model, out needDrawing) || !needDrawing)
+      bool propertyRead = VelumDrawingPathPropertyHelper.TryReadNeedDrawing(
+          model, out bool needDrawing);
+
+      // Отсутствие свойства ≠ «Нет»: дефолт «чертёж нужен» (E142/E145). Пропуск только
+      // при явном «Нужен чертеж = Нет».
+      if (VelumPrintListSelectionRules.Evaluate(propertyRead, needDrawing)
+          == PrintListSelection.SkipNeedDrawingNo)
+      {
+        if (excluded != null)
+          excluded.Add(VelumPrintListSelectionRules.BuildNeedDrawingNoReason(SafeTitle(model)));
         return;
+      }
 
       string drawingPath = VelumDrawingPathPropertyHelper.TryRead(model);
       string title = SafeTitle(model);
 
+      // Свойство «путь чертежа» может быть не заполнено (чертёж создан, но связь не
+      // пропагирована). Единственное условие попадания в пакет — наличие PDF рядом с
+      // чертежом, поэтому берём конвенцию «одноимённый .slddrw рядом с моделью».
+      if (string.IsNullOrWhiteSpace(drawingPath))
+        drawingPath = VelumDrawingPathPropertyHelper.TryFindSiblingDrawingPath(model);
+
       if (string.IsNullOrWhiteSpace(drawingPath))
       {
-        notFound.Add(title + " — «Нужен чертеж = Yes», но путь чертежа не указан");
+        notFound.Add(VelumPrintListSelectionRules.BuildDrawingPathMissingReason(
+            title, propertyRead));
         return;
       }
 

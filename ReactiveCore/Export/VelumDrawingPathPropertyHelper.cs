@@ -304,13 +304,13 @@ namespace Velum.ReactiveCore.Export
       reason = string.Empty;
       if (string.IsNullOrWhiteSpace(storedPath))
       {
-        reason = "empty";
+        reason = VelumDrawingPathCheckRules.ReasonEmpty;
         return false;
       }
 
       if (!VelumPathExists.FileExists(storedPath))
       {
-        reason = "missing_file";
+        reason = VelumDrawingPathCheckRules.ReasonMissingFile;
         return false;
       }
 
@@ -320,7 +320,7 @@ namespace Velum.ReactiveCore.Export
               NormalizePath(expectedDrawingPath),
               StringComparison.OrdinalIgnoreCase))
       {
-        reason = "path_mismatch";
+        reason = VelumDrawingPathCheckRules.ReasonPathMismatch;
         return false;
       }
 

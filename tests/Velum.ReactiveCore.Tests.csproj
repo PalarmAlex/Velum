@@ -41,6 +41,7 @@
     <Compile Include="..\ReactiveCore\Export\VelumDxfArtifactNameRules.cs" Link="src\VelumDxfArtifactNameRules.cs" />
     <Compile Include="..\ReactiveCore\Export\VelumDocumentRootPathRules.cs" Link="src\VelumDocumentRootPathRules.cs" />
     <Compile Include="..\ReactiveCore\Export\VelumRelativePathRules.cs" Link="src\VelumRelativePathRules.cs" />
+    <Compile Include="..\ReactiveCore\Export\VelumDrawingPathCheckRules.cs" Link="src\VelumDrawingPathCheckRules.cs" />
     <Compile Include="..\Common\AssemblyRegistry\VelumBomExchangeLayoutModels.cs" Link="src\VelumBomExchangeLayoutModels.cs" />
     <Compile Include="..\Common\AssemblyRegistry\VelumBomExchangeLayoutRules.cs" Link="src\VelumBomExchangeLayoutRules.cs" />
     <Compile Include="..\Common\AssemblyRegistry\VelumBomChangeModels.cs" Link="src\VelumBomChangeModels.cs" />
@@ -65,6 +66,7 @@
     <Compile Include="..\ReactiveCore\VelumPdfOutdatedRules.cs" Link="src\VelumPdfOutdatedRules.cs" />
     <Compile Include="..\ReactiveCore\Export\VelumDxfGeometryStampRules.cs" Link="src\VelumDxfGeometryStampRules.cs" />
     <Compile Include="..\ReactiveCore\Export\VelumPrintListFlistRules.cs" Link="src\VelumPrintListFlistRules.cs" />
+    <Compile Include="..\ReactiveCore\Export\VelumPrintListSelectionRules.cs" Link="src\VelumPrintListSelectionRules.cs" />
     <Compile Include="..\Isida\VelumOperatorHintRules.cs" Link="src\VelumOperatorHintRules.cs" />
     <Compile Include="..\ReactiveCore\VelumDocumentPropertyTypeDisplayRules.cs" Link="src\VelumDocumentPropertyTypeDisplayRules.cs" />
     <Compile Include="..\Common\DocumentProperties\VelumDocumentPropertyChoiceRules.cs" Link="src\VelumDocumentPropertyChoiceRules.cs" />
@@ -121,6 +123,7 @@
     <Compile Include="VelumDxfArtifactNameRulesTests.cs" />
     <Compile Include="VelumDocumentRootPathRulesTests.cs" />
     <Compile Include="VelumRelativePathRulesTests.cs" />
+    <Compile Include="VelumDrawingPathCheckRulesTests.cs" />
     <Compile Include="VelumBomExchangeLayoutRulesTests.cs" />
     <Compile Include="VelumBomChangeLogRulesTests.cs" />
     <Compile Include="VelumBomExportFilterRulesTests.cs" />
@@ -151,6 +154,7 @@
     <Compile Include="VelumTemplateCatalogRulesTests.cs" />
     <Compile Include="VelumTemplateUnitsRulesTests.cs" />
     <Compile Include="VelumPrintListFlistRulesTests.cs" />
+    <Compile Include="VelumPrintListSelectionRulesTests.cs" />
     <Compile Include="VelumProductRegistryFlistRulesTests.cs" />
     <Compile Include="VelumProductRegistryExtensionRulesTests.cs" />
     <Compile Include="VelumOperatorHintRulesTests.cs" />
