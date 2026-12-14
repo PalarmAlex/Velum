@@ -41,6 +41,7 @@
     <Compile Include="..\ReactiveCore\Export\VelumDxfArtifactNameRules.cs" Link="src\VelumDxfArtifactNameRules.cs" />
     <Compile Include="..\ReactiveCore\Export\VelumDocumentRootPathRules.cs" Link="src\VelumDocumentRootPathRules.cs" />
     <Compile Include="..\ReactiveCore\Export\VelumRelativePathRules.cs" Link="src\VelumRelativePathRules.cs" />
+    <Compile Include="..\ReactiveCore\Export\VelumDrawingPathCheckRules.cs" Link="src\VelumDrawingPathCheckRules.cs" />
     <Compile Include="..\Common\AssemblyRegistry\VelumBomExchangeLayoutModels.cs" Link="src\VelumBomExchangeLayoutModels.cs" />
     <Compile Include="..\Common\AssemblyRegistry\VelumBomExchangeLayoutRules.cs" Link="src\VelumBomExchangeLayoutRules.cs" />
     <Compile Include="..\Common\AssemblyRegistry\VelumBomChangeModels.cs" Link="src\VelumBomChangeModels.cs" />
@@ -121,6 +122,7 @@
     <Compile Include="VelumDxfArtifactNameRulesTests.cs" />
     <Compile Include="VelumDocumentRootPathRulesTests.cs" />
     <Compile Include="VelumRelativePathRulesTests.cs" />
+    <Compile Include="VelumDrawingPathCheckRulesTests.cs" />
     <Compile Include="VelumBomExchangeLayoutRulesTests.cs" />
     <Compile Include="VelumBomChangeLogRulesTests.cs" />
     <Compile Include="VelumBomExportFilterRulesTests.cs" />
