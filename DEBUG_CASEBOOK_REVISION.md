@@ -110,6 +110,14 @@
 - **Как проверить.** Правка текстовая, эмпирика не нужна. Перенумерация запрещена → оставить, при ссылках уточнять часть.
 - **Статус:** зафиксировано здесь; отдельные пометки в заголовках случаев не вносились, чтобы не менять нумерацию и содержательный текст.
 
+### 4.6. Случай 94: гипотеза «`Pdf.IsOutdated` вне снимка блокирует `cumulativeRelease param=10`» (уровень **[D]**)
+
+- **Что оспаривается.** В трассе 2026-12-14 (экспорт PDF чертежа, созданного вне Velum) после закрытия двух установленных корней (`VelumPathExists.Invalidate` + пропагация «пути чертежа») оставался необъяснённым эпизод, когда `cumulativeRelease param=10` не срабатывает сразу. Гипотеза: проба `Velum.Solid.Pdf.IsOutdated` не учитывается в расчёте (`VelumSolidExportDocumentationProbe.IsProbeApplicableForPressureEvaluation` — prerequisite `Pdf.FileExists` обязан быть явно good в снимке), из-за чего `presentCount < influencingCount` → `snapshotCompleteForParam=false` → `VelumMetricReleaseRules.ShouldReleaseParam` возвращает `false` → release не делается. **Не подтверждено: правки в код не вносились.**
+- **Почему спорно.** Иерархия FileExists → IsOutdated (`RemoveInapplicableOutdatedFromSnapshot`, `IsOutdatedProbeApplicableInSnapshot`) намеренно убирает IsOutdated из снимка при отсутствии файла, и по коду такая проба не должна попадать в `influencingCount`. Если гипотеза верна — это **третий** корень залипания 94, общий для всех параметров; если нет — утверждение о нём ложно и запись надлежит удалить.
+- **Риск.** Запись уровня **[D]**: агент может принять её за установленный корень и «чинить» гейт полноты снимка, сломав кардинальное правило случая 75 («Плохо» не залипает, когда все метрики параметра отпустили).
+- **Как проверить (ручной сценарий + лог).** На живой SolidWorks: экспорт PDF чертежа, созданного вне Velum; в логе такта пульсации зафиксировать для param=10 значения `influencingCount`, `presentCount`, `allExplicitGood`, `snapshotCompleteForParam` и наличие/отсутствие строки `MetricPressure cumulativeRelease param=10`. Гипотеза подтверждается, если при `pressureDelta=0` release не сделан и в логе видно `presentCount < influencingCount` именно из-за `IsOutdated`.
+- **Вариант закрытия:** подтверждение → новый случай (третий корень 94) + отдельное решение по гейту (исключать неприменимые `IsOutdated` из `influencingCount`); опровержение → запись удалить, уровень доверия к правилу `ShouldReleaseParam` остаётся [A].
+
 ---
 
 ## 5. Журнал ревизий
@@ -612,6 +620,7 @@
 4. **Коллизий номеров нет:** случай 94 и E150 остаются с единственным определением (в `e345f94`); новый случай не заводился — по правилу ведения это **дополнение** существующего.
 5. **Якоря живы:** `VelumPdfExportService.TryExport` (`VelumPathExists.Invalidate(false, outputPath)` + путь доставки, `PropagateDrawingPathAfterExport`), `RecipeExecutorHandlersPrintList.cs` (`Invalidate` — случай 78), `OnDrawingFileSavePostNotify`, `write_drawing_path`.
 6. **«Трёх заплаток на одну дыру» — нет:** два корня (кэш путей / отсутствие пропагации) → две точечные правки в одном `TryExport`; новая проверка не третий механизм, а вынос существующей логики в тестируемую форму.
+7. **Восстановлен утерянный спорный случай 4.6.** Раздел был записан в отброшенном при сведении коммите и пропал вместе с ним; возвращён как **[D]** — гипотеза про `Pdf.IsOutdated`/гейт полноты снимка, **не** подтверждённая логом, правок в код она не влечёт.
 
 **Сборка/тесты:** `MSBuild velum.csproj -t:Build -p:Configuration=Debug` (VS 18 Professional; путь из AGENTS.md «VS 2022 Professional» на этой машине неактуален — фактический `C:\Program Files\Microsoft Visual Studio\18\Professional\MSBuild\Current\Bin\MSBuild.exe`) → EXIT=0; `dotnet restore` + `dotnet test tests\Velum.ReactiveCore.Tests.csproj --no-restore` → **837/837** зелёные (+11 фактов `VelumDrawingPathCheckRulesTests`).
 
