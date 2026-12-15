@@ -31,6 +31,13 @@ namespace Velum.ReactiveCore
     /// </summary>
     internal const string RefPlaneTypeName = "RefPlane";
 
+    /// <summary>
+    /// <c>GetTypeName2()</c> эскиза в дереве фич (<c>ProfileFeature</c>). Свободный эскиз
+    /// на верхнем уровне дерева имеет этот тип; поглощённый признаком эскиз в обход
+    /// <c>FirstFeature</c>/<c>GetNextFeature</c> не попадает (он <c>SubFeature</c> признака).
+    /// </summary>
+    internal const string SketchTypeName = "ProfileFeature";
+
     /// <summary>Тип выбираемого объекта в <c>SelectByID2</c> (имя опорной плоскости).</summary>
     internal const string PlaneSelectionType = "PLANE";
 
@@ -401,6 +408,53 @@ namespace Velum.ReactiveCore
     internal static bool IsOppositeDirection(string dir)
     {
       return string.Equals(dir, "opposite", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// Значение параметра <c>Dir</c> для <c>FeatureExtrusion2</c> (бобышка): реверс
+    /// дефолтного направления, если в логе <c>opposite</c>.
+    /// </summary>
+    /// <remarks>
+    /// Дефолт <c>FeatureExtrusion2</c> — вдоль нормали эскиза, поэтому <c>dir:normal</c>
+    /// даёт <c>Dir=false</c>.
+    /// </remarks>
+    /// <param name="dir">Значение поля <c>dir</c> лога.</param>
+    internal static bool ResolveBossDirection(string dir)
+    {
+      return IsOppositeDirection(dir);
+    }
+
+    /// <summary>
+    /// Значение параметра <c>Dir</c> для <c>FeatureCut3</c> (вырез): реверс дефолтного
+    /// направления, если в логе <c>normal</c>.
+    /// </summary>
+    /// <remarks>
+    /// Дефолт направления у выреза и бобышки **противоположен** (SolidWorks API, Remarks
+    /// <c>FeatureCut3</c>: «The default direction for cut operations is opposite the sketch
+    /// normal»). Поэтому <c>dir:normal</c> для выреза требует <c>Dir=true</c>. Без этого
+    /// вырез уходил в пустое пространство и <c>FeatureCut3</c> возвращала <c>null</c>
+    /// (случай 104, <c>DEBUG_CASEBOOK_3.md</c>).
+    /// </remarks>
+    /// <param name="dir">Значение поля <c>dir</c> лога.</param>
+    internal static bool ResolveCutDirection(string dir)
+    {
+      return !IsOppositeDirection(dir);
+    }
+
+    /// <summary>
+    /// Значение параметра <c>Flip</c> (<c>FeatureExtrusion2</c>/<c>FeatureCut3</c>).
+    /// </summary>
+    /// <remarks>
+    /// Для бобышки <c>Flip</c> — «обратное направление» (в записи SolidWorks 2019 для
+    /// <c>FeatureExtrusion2</c> он описан как «Not used», направление задаёт <c>Dir</c>).
+    /// Для выреза <c>Flip</c> означает «снимать материал <b>снаружи</b> профиля»
+    /// (<c>FeatureCut3</c>) и направлением НЕ является. В обоих случаях реплей задаёт
+    /// <c>false</c>: направление определяется только <c>Dir</c>.
+    /// </remarks>
+    /// <param name="dir">Значение поля <c>dir</c> лога.</param>
+    internal static bool ResolveFeatureFlip(string dir)
+    {
+      return false;
     }
 
     /// <summary>

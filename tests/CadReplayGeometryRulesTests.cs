@@ -231,11 +231,24 @@ namespace Velum.ReactiveCore.Tests
       Assert.Equal(3, CadReplayGeometryRules.FullyConstrainedStatus);
       Assert.Equal("PLANE", CadReplayGeometryRules.PlaneSelectionType);
       Assert.Equal("RefPlane", CadReplayGeometryRules.RefPlaneTypeName);
+      Assert.Equal("ProfileFeature", CadReplayGeometryRules.SketchTypeName);
       Assert.Equal("sgHORIZONTAL2D", CadReplayGeometryRules.HorizontalConstraintCommand);
       Assert.Equal("sgVERTICAL2D", CadReplayGeometryRules.VerticalConstraintCommand);
       Assert.Equal(10, CadReplayGeometryRules.InputDimensionValueOnCreateToggle);
       Assert.Equal(0.005, CadReplayGeometryRules.DimensionPlacementOffsetMeters);
       Assert.Equal(1e-9, CadReplayGeometryRules.DegenerateSegmentToleranceMeters);
+    }
+
+    [Theory]
+    [InlineData("normal", false, true)]
+    [InlineData("opposite", true, false)]
+    public void ResolveDirection_CutIsMirrorOfBoss(string dir, bool expectedBossDir, bool expectedCutDir)
+    {
+      // Случай 104: дефолт направления у выреза противоположен нормали эскиза,
+      // у бобышки — совпадает, поэтому бит Dir для feature.cut инверсен.
+      Assert.Equal(expectedBossDir, CadReplayGeometryRules.ResolveBossDirection(dir));
+      Assert.Equal(expectedCutDir, CadReplayGeometryRules.ResolveCutDirection(dir));
+      Assert.False(CadReplayGeometryRules.ResolveFeatureFlip(dir));
     }
 
     [Fact]

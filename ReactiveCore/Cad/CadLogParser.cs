@@ -605,12 +605,25 @@ namespace Velum.ReactiveCore
       return token != null && int.TryParse(token.ToString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out value) ? value : 0;
     }
 
-    /// <summary>Читает вещественное значение токена (инвариантная культура).</summary>
+    /// <summary>
+    /// Читает вещественное значение токена (инвариантная культура).
+    /// </summary>
     /// <param name="token">Токен JSON.</param>
     /// <returns>Число или 0 для нечислового значения.</returns>
+    /// <remarks>
+    /// Числовые токены разбираются по значению, а не через <c>ToString()</c>: у
+    /// <c>JValue</c> он culture-зависим, и при русской локали <c>7.5</c> превращается
+    /// в <c>"7,5"</c>, которое инвариантный парсер читает как <c>0</c> (случай 102).
+    /// </remarks>
     private static double ReadDouble(JToken token)
     {
-      return token == null ? 0d : ReadDoubleInvariant(token.ToString());
+      if (token == null || token.Type == JTokenType.Null)
+        return 0d;
+
+      if (token.Type == JTokenType.Float || token.Type == JTokenType.Integer)
+        return token.Value<double>();
+
+      return ReadDoubleInvariant(token.ToString());
     }
 
     /// <summary>Читает число из строки в инвариантной культуре (запятая как разделитель — не разделитель разряда).</summary>

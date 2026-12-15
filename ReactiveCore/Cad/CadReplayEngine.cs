@@ -1019,16 +1019,19 @@ namespace Velum.ReactiveCore
     /// <returns>Признак либо <c>null</c>.</returns>
     private static Feature TryExtrude(ModelDoc2 doc, double depthMm, string dir)
     {
-      if (!TrySelectLastSketch(doc))
+      if (!TrySelectLastSketch(doc, out string selectionError))
+      {
+        Logger.Warning("CadReplay: FeatureExtrusion2 — профиль не выделен: " + selectionError);
         return null;
+      }
 
-      bool flip = CadReplayGeometryRules.IsOppositeDirection(dir);
+      bool dirReverse = CadReplayGeometryRules.ResolveBossDirection(dir);
       double depthMeters = CadReplayGeometryRules.ToMeters(depthMm);
 
       return doc.FeatureManager.FeatureExtrusion2(
           true,                                           // Sd — в одну сторону
-          flip,                                           // Flip — обратное направление
-          false,                                          // Dir
+          false,                                          // Flip — направление задаёт Dir
+          dirReverse,                                     // Dir — реверс дефолта (нормаль эскиза)
           CadReplayGeometryRules.BlindEndCondition,       // T1 — на заданную глубину
           0,                                              // T2
           depthMeters,                                    // D1
@@ -1048,22 +1051,39 @@ namespace Velum.ReactiveCore
     /// Вырезает последним построенным эскизом на заданную глубину
     /// (<c>FeatureCut3</c>, 26 параметров).
     /// </summary>
+    /// <remarks>
+    /// Эскиз реплея создаётся на опорной плоскости, а не на грани существующего тела,
+    /// поэтому «автоматического» выбора профиля у <c>FeatureCut3</c> нет: профиль обязан
+    /// быть выделен заранее (<see cref="TrySelectLastSketch"/>) и передаётся явным
+    /// параметром <c>UseFeatScope=false</c>.
+    /// <para>
+    /// Направление задаёт <c>Dir</c>, а не <c>Flip</c>: у выреза дефолт **противо положению
+    /// нормали эскиза**, у бобышки — по нормали, поэтому бит <c>Dir</c> для выреза инверсен
+    /// (<see cref="CadReplayGeometryRules.ResolveCutDirection"/>). <c>Flip</c> у <c>FeatureCut3</c>
+    /// означает «снимать материал снаружи профиля» и направлением не является. Без этой
+    /// инверсии вырез уходил в пустое пространство и API возвращала <c>null</c> при
+    /// неизменном объёме (случай 104, <c>DEBUG_CASEBOOK_3.md</c>).
+    /// </para>
+    /// </remarks>
     /// <param name="doc">Документ детали.</param>
     /// <param name="depthMm">Глубина в миллиметрах.</param>
     /// <param name="dir">Направление (<c>normal</c>/<c>opposite</c>).</param>
     /// <returns>Признак либо <c>null</c>.</returns>
     private static Feature TryCut(ModelDoc2 doc, double depthMm, string dir)
     {
-      if (!TrySelectLastSketch(doc))
+      if (!TrySelectLastSketch(doc, out string selectionError))
+      {
+        Logger.Warning("CadReplay: FeatureCut3 — профиль не выделен: " + selectionError);
         return null;
+      }
 
-      bool flip = CadReplayGeometryRules.IsOppositeDirection(dir);
+      bool dirReverse = CadReplayGeometryRules.ResolveCutDirection(dir);
       double depthMeters = CadReplayGeometryRules.ToMeters(depthMm);
 
-      return doc.FeatureManager.FeatureCut3(
+      Feature feature = doc.FeatureManager.FeatureCut3(
           true,                                           // Sd — в одну сторону
-          flip,                                           // Flip — обратное направление
-          false,                                          // Dir
+          false,                                          // Flip — не «снаружи профиля»
+          dirReverse,                                     // Dir — реверс дефолта выреза
           CadReplayGeometryRules.BlindEndCondition,       // T1 — на заданную глубину
           0,                                              // T2
           depthMeters,                                    // D1
@@ -1080,20 +1100,93 @@ namespace Velum.ReactiveCore
           0,                                              // T0
           0d,                                             // StartOffset
           false) as Feature;                              // FlipStartOffset
+
+      if (feature == null)
+        Logger.Warning(
+            "CadReplay: FeatureCut3 вернул null (dir=" + dirReverse.ToString()
+            + ", depth=" + depthMeters.ToString(System.Globalization.CultureInfo.InvariantCulture)
+            + "; профиль: " + selectionError + ")");
+
+      return feature;
     }
 
-    /// <summary>Выделяет последний признак документа (построенный эскиз) как профиль.</summary>
+    /// <summary>
+    /// Выделяет профиль операции — последний построенный эскиз в дереве фич.
+    /// </summary>
+    /// <remarks>
+    /// <c>FeatureByPositionReverse(0)</c> возвращает хвост дерева, а после появления тела
+    /// в хвосте оказывается папка тел (<c>SolidBodyFolder</c>) или иной служебный элемент,
+    /// а не эскиз: для второго признака (<c>feature.cut</c>) профиль выделялся неверно
+    /// и <c>FeatureCut3</c> возвращал <c>null</c> (случай 103). Поэтому выполняется обход
+    /// дерева <c>FirstFeature</c>/<c>GetNextFeature</c> и берётся последняя фича с типом
+    /// <see cref="CadReplayGeometryRules.SketchTypeName"/>. Поглощённый бобышкой эскиз
+    /// имеет тип <c>ProfileFeature</c> и не выбирается.
+    /// </remarks>
     /// <param name="doc">Документ детали.</param>
-    /// <returns><c>true</c>, если признак выделен.</returns>
-    private static bool TrySelectLastSketch(ModelDoc2 doc)
+    /// <param name="selectionError">Описание состояния дерева/выделения для диагностики.</param>
+    /// <returns><c>true</c>, если профиль выделен.</returns>
+    private static bool TrySelectLastSketch(ModelDoc2 doc, out string selectionError)
     {
+      selectionError = null;
       doc.ClearSelection2(true);
-      var feature = doc.FeatureByPositionReverse(0) as Feature;
-      if (feature == null)
-        return false;
 
-      feature.Select2(false, 0);
-      return true;
+      Feature lastSketch = null;
+      string lastSketchName = null;
+      string tailName = null;
+      string tailType = null;
+
+      try
+      {
+        Feature feature = doc.FirstFeature() as Feature;
+        while (feature != null)
+        {
+          string typeName = null;
+          string name = null;
+          try
+          {
+            typeName = feature.GetTypeName2();
+            name = feature.Name;
+          }
+          catch
+          {
+            typeName = null;
+            name = null;
+          }
+
+          if (string.Equals(
+                  typeName,
+                  CadReplayGeometryRules.SketchTypeName,
+                  StringComparison.OrdinalIgnoreCase))
+          {
+            lastSketch = feature;
+            lastSketchName = name;
+          }
+
+          tailName = name;
+          tailType = typeName;
+          feature = feature.GetNextFeature() as Feature;
+        }
+      }
+      catch (Exception ex)
+      {
+        selectionError = "обход дерева фич: " + ex.Message;
+        return false;
+      }
+
+      if (lastSketch == null)
+      {
+        selectionError = "в дереве не найден свободный эскиз (последняя фича: name="
+            + (tailName ?? "?") + ", type=" + (tailType ?? "?") + ")";
+        return false;
+      }
+
+      bool selected = lastSketch.Select2(false, 0);
+      selectionError = "эскиз: name=" + (lastSketchName ?? "?")
+          + ", Select2=" + (selected ? "ok" : "failed")
+          + " (последняя фича дерева: name=" + (tailName ?? "?")
+          + ", type=" + (tailType ?? "?") + ")";
+
+      return selected;
     }
 
     /// <summary>

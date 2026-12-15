@@ -241,6 +241,37 @@ namespace Velum.ReactiveCore.Tests
     }
 
     [Fact]
+    public void Parse_FractionalPointCoords_AreReadUnderRussianCulture()
+    {
+      // Случай 102: JValue.ToString() culture-зависим — при ru-RU координата 7.5
+      // приходила как "7,5" и инвариантный парсер читал её как 0, из-за чего отрезок
+      // второго эскиза становился вырожденным.
+      const string log =
+          "{\"type\":\"session_header\",\"format\":\"velum.cadlog/1.0\",\"session\":{\"id\":\"s_1\"}}\n" +
+          "{\"type\":\"op\",\"seq\":1,\"id\":\"sk_1\",\"op\":\"sketch.create\",\"plane\":\"front\"," +
+          "\"sketch\":{\"id\":\"sk_1\",\"plane\":\"front\"," +
+          "\"points\":[{\"ref\":\"p1\",\"xy\":[10,7.5]},{\"ref\":\"p2\",\"xy\":[30,17.5]}]," +
+          "\"segments\":[{\"ref\":\"l1\",\"kind\":\"line\",\"start\":\"p1\",\"end\":\"p2\"}]}}\n";
+
+      System.Globalization.CultureInfo previous = System.Threading.Thread.CurrentThread.CurrentCulture;
+      try
+      {
+        System.Threading.Thread.CurrentThread.CurrentCulture = new System.Globalization.CultureInfo("ru-RU");
+
+        CadParseResult result = CadLogParser.Parse(log);
+
+        CadSketchDsl sketch = result.Operations.Single().Sketch;
+        Assert.Equal(7.5d, sketch.Points[0].Y, 12);
+        Assert.Equal(30d, sketch.Points[1].X, 12);
+        Assert.Equal(17.5d, sketch.Points[1].Y, 12);
+      }
+      finally
+      {
+        System.Threading.Thread.CurrentThread.CurrentCulture = previous;
+      }
+    }
+
+    [Fact]
     public void Parse_MissingFile_ReportsReadError()
     {
       CadParseResult result = CadLogParser.ParseFile(Path.Combine(Path.GetTempPath(), "no_such_cad_log_" + Guid.NewGuid().ToString("N") + ".jsonl"));
