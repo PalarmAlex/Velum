@@ -187,6 +187,15 @@
     <Compile Include="ReactiveCore\VelumChainStepOutcomeRules.cs" />
     <Compile Include="ReactiveCore\VelumChainStepOutcomeReporter.cs" />
     <Compile Include="ReactiveCore\VelumReactiveCoreBootstrap.cs" />
+    <Compile Include="ReactiveCore\Cad\CadLogModels.cs" />
+    <Compile Include="ReactiveCore\Cad\CadLogParser.cs" />
+    <Compile Include="ReactiveCore\Cad\CadSketchContourRules.cs" />
+    <Compile Include="ReactiveCore\Cad\CadTokenCatalog.cs" />
+    <Compile Include="ReactiveCore\Cad\CadReplayOutcome.cs" />
+    <Compile Include="ReactiveCore\Cad\CadReplayPlan.cs" />
+    <Compile Include="ReactiveCore\Cad\CadReplayResultsLog.cs" />
+    <Compile Include="ReactiveCore\Cad\CadReplayGeometryRules.cs" />
+    <Compile Include="ReactiveCore\Cad\CadReplayEngine.cs" />
     <Compile Include="Isida\VelumIsidaHost.cs" />
     <Compile Include="Isida\VelumProblemContextHint.cs" />
     <Compile Include="Isida\VelumOperatorHintRules.cs" />
@@ -539,6 +548,7 @@
       <DependentUpon>VelumProductRegistryFolderPickerForm.cs</DependentUpon>
     </Compile>
     <Compile Include="Common\ProductRegistry\VelumProductRegistryReportHtmlBuilder.cs" />
+    <Compile Include="Common\Cad\VelumCadReplayQuickRun.cs" />
     <Compile Include="Common\Logs\VelumLogEntries.cs" />
     <Compile Include="Common\Logs\VelumLogFileSessionDeletion.cs" />
     <Compile Include="Common\Logs\VelumLogFileSessions.cs" />

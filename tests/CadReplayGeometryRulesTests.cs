@@ -1,0 +1,293 @@
+using System.Collections.Generic;
+using Velum.ReactiveCore;
+using Xunit;
+
+namespace Velum.ReactiveCore.Tests
+{
+  /// <summary>
+  /// Тесты чистых правил реплея (§3.3 ТЗ <c>velum_tz_cadops_replay.md</c>):
+  /// таблица опорных плоскостей, перевод миллиметров в метры и разбор выражений
+  /// <c>expr</c>. COM-часть (<c>CadReplayEngine</c>) требует живого SolidWorks
+  /// и здесь не проверяется — проверяются решения, которые она принимает до вызова API.
+  /// </summary>
+  public class CadReplayGeometryRulesTests
+  {
+    [Theory]
+    [InlineData("front", 0)]
+    [InlineData("top", 1)]
+    [InlineData("right", 2)]
+    [InlineData("FRONT", 0)]
+    public void TryResolvePlaneOrdinal_MapsKnownPlanes(string plane, int expected)
+    {
+      int ordinal;
+      Assert.True(CadReplayGeometryRules.TryResolvePlaneOrdinal(plane, out ordinal));
+      Assert.Equal(expected, ordinal);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(null)]
+    [InlineData("back")]
+    [InlineData("bottom")]
+    public void TryResolvePlaneOrdinal_UnknownPlane_ReturnsFalse(string plane)
+    {
+      int ordinal;
+      Assert.False(CadReplayGeometryRules.TryResolvePlaneOrdinal(plane, out ordinal));
+      Assert.Equal(-1, ordinal);
+    }
+
+    [Fact]
+    public void TryResolveRefPlaneName_TakesFeatureNameOfNthRefPlane()
+    {
+      // Дерево: Origin, RefPlane «Спереди», RefPlane «Сверху», RefPlane «Справа».
+      var names = new[] { "Origin", "Спереди", "Сверху", "Справа", "Эскиз1" };
+      var types = new[] { "OriginProfileFeature", "RefPlane", "RefPlane", "RefPlane", "ProfileFeature" };
+
+      string planeName;
+      string error;
+      Assert.True(CadReplayGeometryRules.TryResolveRefPlaneName(names, types, 1, out planeName, out error));
+      Assert.Equal("Сверху", planeName);
+      Assert.Null(error);
+    }
+
+    [Fact]
+    public void TryResolveRefPlaneName_SkipsNonRefPlaneFeatures()
+    {
+      // Эскиз перед плоскостями не сдвигает счёт опорных плоскостей.
+      var names = new[] { "Эскиз1", "Front Plane", "Top Plane", "Right Plane" };
+      var types = new[] { "ProfileFeature", "RefPlane", "RefPlane", "RefPlane" };
+
+      string planeName;
+      string error;
+      Assert.True(CadReplayGeometryRules.TryResolveRefPlaneName(names, types, 0, out planeName, out error));
+      Assert.Equal("Front Plane", planeName);
+    }
+
+    [Fact]
+    public void TryResolveRefPlaneName_TooFewRefPlanes_FailsWithOrdinal()
+    {
+      var names = new[] { "Origin", "Спереди" };
+      var types = new[] { "OriginProfileFeature", "RefPlane" };
+
+      string planeName;
+      string error;
+      Assert.False(CadReplayGeometryRules.TryResolveRefPlaneName(names, types, 2, out planeName, out error));
+      Assert.Null(planeName);
+      Assert.Contains("ordinal=2", error);
+    }
+
+    [Fact]
+    public void TryResolveRefPlaneName_EmptyName_Fails()
+    {
+      var names = new[] { "  " };
+      var types = new[] { "RefPlane" };
+
+      string planeName;
+      string error;
+      Assert.False(CadReplayGeometryRules.TryResolveRefPlaneName(names, types, 0, out planeName, out error));
+      Assert.Null(planeName);
+      Assert.Contains("пусто", error);
+    }
+
+    [Theory]
+    [InlineData(0d, 0d)]
+    [InlineData(10d, 0.01d)]
+    [InlineData(40d, 0.04d)]
+    [InlineData(0.5d, 0.0005d)]
+    public void ToMeters_ConvertsMillimeters(double millimeters, double expectedMeters)
+    {
+      Assert.Equal(expectedMeters, CadReplayGeometryRules.ToMeters(millimeters), 12);
+    }
+
+    [Theory]
+    [InlineData("normal", false)]
+    [InlineData("opposite", true)]
+    [InlineData("OPPOSITE", true)]
+    [InlineData("", false)]
+    public void IsOppositeDirection_MapsDir(string dir, bool expected)
+    {
+      Assert.Equal(expected, CadReplayGeometryRules.IsOppositeDirection(dir));
+    }
+
+    [Theory]
+    [InlineData("10", 10d)]
+    [InlineData(" 40 ", 40d)]
+    [InlineData("7.5", 7.5d)]
+    [InlineData("0", 0d)]
+    public void TryResolveLengthMm_ParsesNumbers(string expr, double expected)
+    {
+      double value;
+      Assert.True(CadReplayGeometryRules.TryResolveLengthMm(expr, out value));
+      Assert.Equal(expected, value, 12);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(null)]
+    [InlineData("a = 10")]
+    [InlineData("global_var")]
+    [InlineData("D1@Sketch1")]
+    public void TryResolveLengthMm_RejectsReferences(string expr)
+    {
+      double value;
+      Assert.False(CadReplayGeometryRules.TryResolveLengthMm(expr, out value));
+    }
+
+    [Theory]
+    [InlineData(0d, 0d, 40d, 0d, 0)]
+    [InlineData(0d, 0d, 0d, 25d, 1)]
+    [InlineData(0d, 0d, 40d, 25d, 0)]
+    [InlineData(0d, 0d, 10d, 25d, 1)]
+    [InlineData(10d, 7.5d, 30d, 17.5d, 0)]
+    public void ResolveDimensionDirection_PicksDominantAxis(double x1, double y1, double x2, double y2, int expected)
+    {
+      Assert.Equal(expected, CadReplayGeometryRules.ResolveDimensionDirection(x1, y1, x2, y2));
+    }
+
+    [Fact]
+    public void TryResolveConstraintTargets_Horizontal_SplitsEntities()
+    {
+      // Случай 98: AddRelation с двумя отрезками в одном вызове роняет SolidWorks,
+      // поэтому ограничение разворачивается в отдельные применения на каждый сегмент.
+      int relationType;
+      IList<string> targets;
+      string error;
+      Assert.True(CadReplayGeometryRules.TryResolveConstraintTargets(
+          "horizontal",
+          new[] { "l1", "l3" },
+          out relationType,
+          out targets,
+          out error));
+      Assert.Equal(CadReplayGeometryRules.HorizontalConstraintType, relationType);
+      Assert.Equal(new[] { "l1", "l3" }, targets);
+      Assert.Null(error);
+    }
+
+    [Fact]
+    public void TryResolveConstraintTargets_Vertical_MapsType()
+    {
+      int relationType;
+      IList<string> targets;
+      string error;
+      Assert.True(CadReplayGeometryRules.TryResolveConstraintTargets(
+          "vertical",
+          new[] { "l2", "l4" },
+          out relationType,
+          out targets,
+          out error));
+      Assert.Equal(CadReplayGeometryRules.VerticalConstraintType, relationType);
+      Assert.Equal(new[] { "l2", "l4" }, targets);
+      Assert.Null(error);
+    }
+
+    [Fact]
+    public void TryResolveConstraintTargets_EmptyEntities_ReturnsEmptyTargets()
+    {
+      int relationType;
+      IList<string> targets;
+      string error;
+      Assert.True(CadReplayGeometryRules.TryResolveConstraintTargets(
+          "horizontal",
+          new string[0],
+          out relationType,
+          out targets,
+          out error));
+      Assert.Equal(CadReplayGeometryRules.HorizontalConstraintType, relationType);
+      Assert.Empty(targets);
+      Assert.Null(error);
+    }
+
+    [Fact]
+    public void TryResolveConstraintTargets_UnknownKind_Fails()
+    {
+      int relationType;
+      IList<string> targets;
+      string error;
+      Assert.False(CadReplayGeometryRules.TryResolveConstraintTargets(
+          "parallel",
+          new[] { "l1", "l2" },
+          out relationType,
+          out targets,
+          out error));
+      Assert.Contains("неизвестное ограничение", error);
+    }
+
+    [Fact]
+    public void ResolveConstraintCommand_MapsRelationTypes()
+    {
+      // Случай 98: AddRelation даёт AV, ограничение ставится SketchAddConstraints.
+      Assert.Equal("sgHORIZONTAL2D", CadReplayGeometryRules.ResolveConstraintCommand(4));
+      Assert.Equal("sgVERTICAL2D", CadReplayGeometryRules.ResolveConstraintCommand(5));
+      Assert.Null(CadReplayGeometryRules.ResolveConstraintCommand(27));
+    }
+
+    [Fact]
+    public void Constants_MatchConfirmedPiaValues()
+    {
+      // Значения сняты рефлексией по PIA Xarial.XCad.SolidWorks 0.8.1 (см. §8.5 ТЗ).
+      Assert.Equal(4, CadReplayGeometryRules.HorizontalConstraintType);
+      Assert.Equal(5, CadReplayGeometryRules.VerticalConstraintType);
+      Assert.Equal(0, CadReplayGeometryRules.BlindEndCondition);
+      Assert.Equal(3, CadReplayGeometryRules.FullyConstrainedStatus);
+      Assert.Equal("PLANE", CadReplayGeometryRules.PlaneSelectionType);
+      Assert.Equal("RefPlane", CadReplayGeometryRules.RefPlaneTypeName);
+      Assert.Equal("sgHORIZONTAL2D", CadReplayGeometryRules.HorizontalConstraintCommand);
+      Assert.Equal("sgVERTICAL2D", CadReplayGeometryRules.VerticalConstraintCommand);
+      Assert.Equal(10, CadReplayGeometryRules.InputDimensionValueOnCreateToggle);
+      Assert.Equal(0.005, CadReplayGeometryRules.DimensionPlacementOffsetMeters);
+      Assert.Equal(1e-9, CadReplayGeometryRules.DegenerateSegmentToleranceMeters);
+    }
+
+    [Fact]
+    public void IsDegenerateSegment_DetectsCoincidentEnds()
+    {
+      // Случай 101: CreateLine для отрезка с совпадающими концами возвращает null.
+      Assert.True(CadReplayGeometryRules.IsDegenerateSegment(
+          0.010, 0.0075, 0d, 0.010, 0.0075, 0d, CadReplayGeometryRules.DegenerateSegmentToleranceMeters));
+      Assert.False(CadReplayGeometryRules.IsDegenerateSegment(
+          0.030, 0.0075, 0d, 0.030, 0.0175, 0d, CadReplayGeometryRules.DegenerateSegmentToleranceMeters));
+    }
+
+    [Fact]
+    public void ResolveDimensionPlacementPoint_Horizontal_OffsetsY()
+    {
+      // Горизонтальный отрезок l1: середина (0.02; 0), точка постановки смещается по Y.
+      double x;
+      double y;
+      CadReplayGeometryRules.ResolveDimensionPlacementPoint(0d, 0d, 0.04d, 0d, out x, out y);
+      Assert.Equal(0.02d, x, 9);
+      Assert.Equal(CadReplayGeometryRules.DimensionPlacementOffsetMeters, y, 9);
+    }
+
+    [Fact]
+    public void ResolveDimensionPlacementPoint_Vertical_OffsetsX()
+    {
+      // Вертикальный отрезок l4 (p4–p1): середина (0; 0.0125), смещение по X от линии x=0.
+      double x;
+      double y;
+      CadReplayGeometryRules.ResolveDimensionPlacementPoint(0d, 0d, 0d, 0.025d, out x, out y);
+      Assert.Equal(CadReplayGeometryRules.DimensionPlacementOffsetMeters, x, 9);
+      Assert.Equal(0.0125d, y, 9);
+    }
+
+    [Fact]
+    public void TryFindSegmentForPoints_FindsDirectAndReverse()
+    {
+      var segments = new List<CadSketchSegment>
+      {
+        new CadSketchSegment { Ref = "l1", Start = "p1", End = "p2" },
+        new CadSketchSegment { Ref = "l4", Start = "p4", End = "p1" }
+      };
+
+      CadSketchSegment segment;
+      Assert.True(CadReplayGeometryRules.TryFindSegmentForPoints(segments, "p1", "p4", out segment));
+      Assert.Equal("l4", segment.Ref);
+
+      Assert.True(CadReplayGeometryRules.TryFindSegmentForPoints(segments, "p2", "p1", out segment));
+      Assert.Equal("l1", segment.Ref);
+
+      Assert.False(CadReplayGeometryRules.TryFindSegmentForPoints(segments, "p1", "p3", out segment));
+      Assert.Null(segment);
+    }
+  }
+}

@@ -15,6 +15,7 @@ using ISIDA.Sensors;
 using Velum.Configuration;
 using Velum.Isida;
 using Velum.ReactiveCore;
+using Velum.UI.Cad;
 using Velum.UI.ProductRegistry;
 using Velum.Properties;
 using Velum.SolidHomeostasis;
@@ -127,6 +128,7 @@ namespace Velum.UI
       _btnHeaderHelp.Size = new Size(24, 24);
       _flowHeaderHomeoButtons.Controls.Add(_btnHeaderHelp);
       ConfigureLogsButton();
+      ConfigureCadReplayButton();
       Load += VelumAgentTaskPane_Load;
       if (_txtMessageInput != null)
         _txtMessageInput.EnterRequested += OnMessageInputEnterRequested;
@@ -170,6 +172,8 @@ namespace Velum.UI
         _btnHeaderVelumPulseStop.Click -= OnHeaderVelumPulseStopClick;
       if (_btnHeaderVelumProjectSettings != null)
         _btnHeaderVelumProjectSettings.Click -= OnHeaderVelumProjectSettingsClick;
+      if (_btnHeaderCadReplay != null)
+        _btnHeaderCadReplay.Click -= OnCadReplayClick;
       if (_btnToggleParamsAndStyles != null)
         _btnToggleParamsAndStyles.Click -= OnToggleParamsAndStylesClick;
       VelumSolidEnvironmentBridge.SolidCommandBufferChanged -= OnSolidCommandBufferChanged;
@@ -1746,6 +1750,40 @@ namespace Velum.UI
     private void OnLogsClick(object sender, EventArgs e)
     {
       Velum.UI.Logs.VelumLogsFormHost.TryShow(FindForm());
+    }
+
+    /// <summary>
+    /// Кнопка «CadReplay» в шапке: проверка Слоя 4 (реплей Cad-лога) на живом SolidWorks.
+    /// В отличие от команд Старт/Стоп/Настройки видна и при включённой пульсации — она
+    /// и нужна-то ради проверки под пульсацией.
+    /// </summary>
+    private void ConfigureCadReplayButton()
+    {
+      if (_btnHeaderCadReplay == null)
+        return;
+      _btnHeaderCadReplay.Text = string.Empty;
+      _btnHeaderCadReplay.UseVisualStyleBackColor = true;
+      _btnHeaderCadReplay.Cursor = Cursors.Hand;
+      _btnHeaderCadReplay.TabStop = false;
+      Image icon = TryLoadHeaderIcon("Scenario.png");
+      if (icon != null)
+      {
+        _btnHeaderCadReplay.Image = icon;
+        _btnHeaderCadReplay.ImageAlign = ContentAlignment.MiddleCenter;
+      }
+      else
+      {
+        _btnHeaderCadReplay.Text = "R";
+      }
+      _btnHeaderCadReplay.Click -= OnCadReplayClick;
+      _btnHeaderCadReplay.Click += OnCadReplayClick;
+      if (_parameterToolTip != null)
+        _parameterToolTip.SetToolTip(_btnHeaderCadReplay, "CadReplay: прогнать Cad-лог через SolidWorks (проверка Слоя 4)");
+    }
+
+    private void OnCadReplayClick(object sender, EventArgs e)
+    {
+      VelumCadReplayQuickRun.Run(FindForm());
     }
 
     /// <summary>

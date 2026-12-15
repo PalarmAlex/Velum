@@ -1,0 +1,243 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Text;
+using Newtonsoft.Json;
+
+namespace Velum.ReactiveCore
+{
+  /// <summary>
+  /// Вердикт реплея (§5.1). Записывается в <c>replay_results.jsonl</c> и служит
+  /// будущим знаком эффекта (<c>Effect</c>) для правил с эффективностью (L2, §5.3).
+  /// </summary>
+  internal enum CadReplayVerdict
+  {
+    /// <summary>Реплей воспроизвёл геометрию: отпечаток совпал с допуском.</summary>
+    Ok = 0,
+
+    /// <summary>Отпечаток разошёлся с <c>fingerprint_after</c> лога.</summary>
+    FingerprintMismatch = 1,
+
+    /// <summary>Контур эскиза разомкнут (или граф нарушен) — построение невозможно.</summary>
+    InvalidContour = 2,
+
+    /// <summary>Ошибка SolidWorks API на шаге построения.</summary>
+    SwError = 3,
+
+    /// <summary>Непредвиденное исключение во время реплея.</summary>
+    ReplayException = 4
+  }
+
+  /// <summary>
+  /// Результат реплея одной сессии: вердикт, номер упавшей операции и признаки
+  /// проверок. Используется и для записи в <c>replay_results.jsonl</c> (§5.1),
+  /// и как источник <c>effect</c> для образа сессии (§3.7).
+  /// </summary>
+  internal sealed class CadReplayOutcome
+  {
+    /// <summary>Имя сессии (<c>s_YYYYMMDD_HHMM</c>).</summary>
+    public string SessionId { get; set; }
+
+    /// <summary>Токен-последовательность сессии (ключ привязки вместо эфемерного ID фразы).</summary>
+    public string Pattern { get; set; }
+
+    /// <summary>Номер операции, на которой реплей остановился (0 — все операции пройдены).</summary>
+    public int SeqFailed { get; set; }
+
+    /// <summary>Совпал ли отпечаток геометрии с логом (с допуском).</summary>
+    public bool FingerprintOk { get; set; }
+
+    /// <summary>Замкнут ли контур эскиза (проверка до выдавливания/выреза).</summary>
+    public bool ClosedContourOk { get; set; }
+
+    /// <summary>Сошлось ли состояние Fully Defined у эскиза после размеров.</summary>
+    public bool DofOk { get; set; }
+
+    /// <summary>Максимальная относительная погрешность массы.</summary>
+    public double MassRelErr { get; set; }
+
+    /// <summary>Максимальная относительная погрешность объёма.</summary>
+    public double VolumeRelErr { get; set; }
+
+    /// <summary>Максимальная относительная погрешность габаритов bounding box.</summary>
+    public double BboxRelErr { get; set; }
+
+    /// <summary>Вердикт реплея.</summary>
+    public CadReplayVerdict Verdict { get; set; }
+
+    /// <summary>Коды нарушений контракта/геометрии (для отчёта).</summary>
+    public List<string> Errors { get; } = new List<string>();
+
+    /// <summary>Время записи результата (UTC, ISO-8601).</summary>
+    public string TimestampUtc { get; set; }
+
+    /// <summary>
+    /// Собирает строку записи <c>replay_result</c> для <c>replay_results.jsonl</c> (§5.1).
+    /// Формат совпадает с контрактом ТЗ: <c>type</c>, <c>session</c>, <c>pattern</c>,
+    /// <c>seq_failed</c>, <c>fingerprint_ok</c>, <c>max_rel_err</c>, <c>dof_ok</c>,
+    /// <c>closed_contour_ok</c>, <c>verdict</c>, <c>ts</c>.
+    /// </summary>
+    /// <returns>Одна строка JSON Lines (без завершающего перевода строки).</returns>
+    public string ToJsonLine()
+    {
+      var payload = new Dictionary<string, object>
+      {
+        { "type", "replay_result" },
+        { "session", SessionId ?? string.Empty },
+        { "pattern", Pattern ?? string.Empty },
+        { "seq_failed", SeqFailed },
+        { "fingerprint_ok", FingerprintOk },
+        {
+          "max_rel_err",
+          new Dictionary<string, object>
+          {
+            { "mass", MassRelErr },
+            { "vol", VolumeRelErr },
+            { "bbox", BboxRelErr }
+          }
+        },
+        { "dof_ok", DofOk },
+        { "closed_contour_ok", ClosedContourOk },
+        { "verdict", VerdictToString(Verdict) },
+        { "ts", TimestampUtc ?? string.Empty }
+      };
+
+      if (Errors.Count > 0)
+        payload["errors"] = Errors;
+
+      return JsonConvert.SerializeObject(payload);
+    }
+
+    /// <summary>
+    /// Имя вердикта в контракте лога исходов (<c>ok</c>, <c>fingerprint_mismatch</c>, …).
+    /// </summary>
+    /// <param name="verdict">Вердикт реплея.</param>
+    /// <returns>Строковое имя вердикта.</returns>
+    internal static string VerdictToString(CadReplayVerdict verdict)
+    {
+      switch (verdict)
+      {
+        case CadReplayVerdict.Ok:
+          return "ok";
+
+        case CadReplayVerdict.FingerprintMismatch:
+          return "fingerprint_mismatch";
+
+        case CadReplayVerdict.InvalidContour:
+          return "invalid_contour";
+
+        case CadReplayVerdict.SwError:
+          return "sw_error";
+
+        case CadReplayVerdict.ReplayException:
+          return "replay_exception";
+
+        default:
+          return "sw_error";
+      }
+    }
+  }
+
+  /// <summary>
+  /// Чистые правила сравнения отпечатков геометрии (§8.3). Точное сравнение строк
+  /// непригодно: двойная точность и переупорядочивание решателя дают шум, поэтому
+  /// сравнение ведётся по относительной погрешности каждой компоненты.
+  /// </summary>
+  internal static class CadFingerprintRules
+  {
+    /// <summary>
+    /// Относительный допуск по умолчанию: 1e-6 (масса/объём) и 1e-6 (габариты).
+    /// Значение согласуется с <c>max_rel_err</c> в контракте лога исходов (§5.1).
+    /// </summary>
+    internal const double DefaultRelTolerance = 1e-6;
+
+    /// <summary>
+    /// Относительная погрешность двух чисел: <c>|a-b| / max(|a|, |b|, 1)</c>.
+    /// Знаменатель защищён единицей, чтобы нулевая база не давала деления на ноль.
+    /// </summary>
+    /// <param name="expected">Значение из лога.</param>
+    /// <param name="actual">Значение, полученное при реплее.</param>
+    /// <returns>Относительная погрешность.</returns>
+    internal static double RelativeError(double expected, double actual)
+    {
+      double a = Math.Abs(expected);
+      double b = Math.Abs(actual);
+      double denominator = Math.Max(Math.Max(a, b), 1.0);
+      return Math.Abs(expected - actual) / denominator;
+    }
+
+    /// <summary>
+    /// Сравнивает два отпечатка с относительным допуском.
+    /// </summary>
+    /// <param name="expected">Отпечаток из лога (<c>fingerprint_after</c>).</param>
+    /// <param name="actual">Отпечаток, вычисленный после реплея.</param>
+    /// <param name="tolerance">Относительный допуск (не больше нуля — берётся <see cref="DefaultRelTolerance"/>).</param>
+    /// <param name="massErr">Погрешность массы (для отчёта).</param>
+    /// <param name="volumeErr">Погрешность объёма (для отчёта).</param>
+    /// <param name="bboxErr">Погрешность габаритов (для отчёта).</param>
+    /// <returns><c>true</c>, если все компоненты уложились в допуск.</returns>
+    internal static bool Matches(
+        CadFingerprint expected,
+        CadFingerprint actual,
+        double tolerance,
+        out double massErr,
+        out double volumeErr,
+        out double bboxErr)
+    {
+      massErr = 0d;
+      volumeErr = 0d;
+      bboxErr = 0d;
+
+      if (expected == null || actual == null || expected.IsEmpty || actual.IsEmpty)
+        return false;
+
+      double limit = tolerance > 0d ? tolerance : DefaultRelTolerance;
+
+      massErr = RelativeError(expected.Mass, actual.Mass);
+      volumeErr = RelativeError(expected.Volume, actual.Volume);
+
+      bboxErr = Math.Max(
+          Math.Max(RelativeError(expected.BboxX, actual.BboxX), RelativeError(expected.BboxY, actual.BboxY)),
+          RelativeError(expected.BboxZ, actual.BboxZ));
+
+      return massErr <= limit && volumeErr <= limit && bboxErr <= limit;
+    }
+
+    /// <summary>
+    /// Сравнивает отпечатки с допуском по умолчанию и возвращает только вердикт.
+    /// </summary>
+    /// <param name="expected">Отпечаток из лога.</param>
+    /// <param name="actual">Отпечаток после реплея.</param>
+    /// <returns><c>true</c>, если геометрия совпала.</returns>
+    internal static bool Matches(CadFingerprint expected, CadFingerprint actual)
+    {
+      double massErr;
+      double volumeErr;
+      double bboxErr;
+      return Matches(expected, actual, DefaultRelTolerance, out massErr, out volumeErr, out bboxErr);
+    }
+
+    /// <summary>
+    /// Собирает строку отпечатка из компонентов (детерминированный формат, обратный
+    /// <see cref="CadLogParser.ParseFingerprint"/>). Используется логгером после операции
+    /// и реплеем для записи результата.
+    /// </summary>
+    /// <param name="mass">Масса.</param>
+    /// <param name="volume">Объём.</param>
+    /// <param name="bboxX">Габарит X.</param>
+    /// <param name="bboxY">Габарит Y.</param>
+    /// <param name="bboxZ">Габарит Z.</param>
+    /// <returns>Строка вида <c>mass=…;vol=…;bbox=…</c>.</returns>
+    internal static string Format(double mass, double volume, double bboxX, double bboxY, double bboxZ)
+    {
+      var builder = new StringBuilder();
+      builder.Append("mass=").Append(mass.ToString("R", CultureInfo.InvariantCulture));
+      builder.Append(";vol=").Append(volume.ToString("R", CultureInfo.InvariantCulture));
+      builder.Append(";bbox=")
+             .Append(bboxX.ToString("R", CultureInfo.InvariantCulture)).Append(',')
+             .Append(bboxY.ToString("R", CultureInfo.InvariantCulture)).Append(',')
+             .Append(bboxZ.ToString("R", CultureInfo.InvariantCulture));
+      return builder.ToString();
+    }
+  }
+}

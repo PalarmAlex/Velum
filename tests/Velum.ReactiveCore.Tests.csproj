@@ -91,6 +91,21 @@
     <Compile Include="..\SolidHomeostasis\MetricProbes\VelumSolidProbeRefreshRules.cs" Link="src\VelumSolidProbeRefreshRules.cs" />
     <Compile Include="..\SolidHomeostasis\MetricProbes\VelumSolidProbeContextGateRules.cs" Link="src\VelumSolidProbeContextGateRules.cs" />
     <Compile Include="..\Common\ProductRegistry\Integrity\VelumProductRegistryIntegrityProbes.cs" Link="src\VelumProductRegistryIntegrityProbes.cs" />
+    <Compile Include="..\ReactiveCore\Cad\CadLogModels.cs" Link="src\CadLogModels.cs" />
+    <Compile Include="..\ReactiveCore\Cad\CadLogParser.cs" Link="src\CadLogParser.cs" />
+    <Compile Include="..\ReactiveCore\Cad\CadSketchContourRules.cs" Link="src\CadSketchContourRules.cs" />
+    <Compile Include="..\ReactiveCore\Cad\CadTokenCatalog.cs" Link="src\CadTokenCatalog.cs" />
+    <Compile Include="..\ReactiveCore\Cad\CadReplayOutcome.cs" Link="src\CadReplayOutcome.cs" />
+    <Compile Include="..\ReactiveCore\Cad\CadReplayPlan.cs" Link="src\CadReplayPlan.cs" />
+    <Compile Include="..\ReactiveCore\Cad\CadReplayResultsLog.cs" Link="src\CadReplayResultsLog.cs" />
+    <Compile Include="..\ReactiveCore\Cad\CadReplayGeometryRules.cs" Link="src\CadReplayGeometryRules.cs" />
+  </ItemGroup>
+
+  <!-- Статический лог Cad-сессии (Этап 0 ТЗ velum_tz_cadops_replay): контракт DSL эскиза -->
+  <ItemGroup>
+    <Content Include="CadFixtures\cad_session_static.jsonl">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
   </ItemGroup>
 
   <!-- Заглушки ISIDA.Common (без isida.dll) -->
@@ -162,6 +177,12 @@
     <Compile Include="VelumSolidProbeRefreshRulesTests.cs" />
     <Compile Include="VelumSolidProbeContextGateRulesTests.cs" />
     <Compile Include="VelumHelpNavTests.cs" />
+    <Compile Include="CadLogParserTests.cs" />
+    <Compile Include="CadSketchContourRulesTests.cs" />
+    <Compile Include="CadTokenCatalogTests.cs" />
+    <Compile Include="CadReplayOutcomeTests.cs" />
+    <Compile Include="CadReplayPlanTests.cs" />
+    <Compile Include="CadReplayGeometryRulesTests.cs" />
   </ItemGroup>
 
 </Project>

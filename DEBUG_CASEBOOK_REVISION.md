@@ -681,3 +681,62 @@
 2. Статусы обновлены: указатель CB3 строка 96 = «исправлено (живая проверка пройдена 2026-12-15)»; E152/E153/E154 — «живая проверка пройдена». Исторические формулировки «ожидается» в телах случаев 96 (исходный/продолжения 1-2) оставлены как есть — это записи момента разбора, фактический статус живёт в указателе и продолжении 3.
 3. Противоречий с базой не осталось: пометки «⚠ ОТМЕНЕНО/УТОЧНЕНО случаем 96 (продолжение 2)» в CB2 (случай 62 контуры 1-2, E102/E104/E106) согласованы с закрытым случаем; E154 не конфликтует с E105 (`ClearDxfPendingIfStale` по-прежнему снимает truly протухший pending при `diverged=no`) и E106 (принцип «гейт до изменения baseline» сохранён, якорь в `NotifyPartSaved` убран).
 4. Нелистовые детали: путь общий (код-доказательство в продолжении 2), пользователь подтвердил общую работоспособность.
+
+### 2026-12-15 — Случай 97, эвристика E155 (реплей Cad-лога: `SelectByID2` не видит `*Front Plane`; имя плоскости — `Feature.Name` фичи `RefPlane`)
+
+1. Номер случая 97 и эвристики E155 свободны (последние занятые — 96 и E154).
+2. E155 не противоречит существующим эвристикам: E107 (мм→м на границе COM-вызова) касается единиц, E155 — имени объекта; дополняет их правилом «имя для `SelectByID2` — из дерева фич» и сопутствующими граблями эскиза (`InsertSketch` на открытом эскизе, `ClearSelection2`, `EditRebuild3` после выхода).
+3. Указатель CB3: добавлена строка 97 = «исправлено (нужна живая проверка)».
+4. Якоря живы: `ReactiveCore\Cad\CadReplayEngine.cs` (`TryBuildSketch`, `TryFindRefPlaneName`), `ReactiveCore\Cad\CadReplayGeometryRules.cs` (`TryResolvePlaneOrdinal`, `TryResolveRefPlaneName`, `RefPlaneTypeName`); тест `tests\CadReplayGeometryRulesTests.cs` (6 фактов) зелёный; сборка Debug — EXIT=0.
+5. Спорных противоречий с базой не выявлено; исход [A] для чистого правила (тест) и [B] для COM-маршрута (ручная проверка на живом SolidWorks ожидается).
+
+### 2026-12-15 — Случай 98, эвристика E156 (реплей Cad-лога: `AccessViolationException` в `AddRelation` на ограничениях `horizontal`/`vertical`)
+
+1. Номер случая 98 и эвристики E156 свободны (последние занятые — 97 и E155).
+2. E156 не противоречит существующим эвристикам: E110 (любой COM-код, читающий свойства/размеры, — под `[HandleProcessCorruptedStateExceptions]` + `catch (AccessViolationException)`) расширена на запись связей эскиза (`ISketchRelationManager.AddRelation`); E107 (мм→м на границе COM) касается единиц и не затрагивается. E156 добавляет правило «одно ограничение `HORIZONTAL`/`VERTICAL` — один сегмент в вызове `AddRelation`».
+3. Указатель CB3: добавлена строка 98 = «исправлено (нужна живая проверка)».
+4. Якоря живы: `ReactiveCore\Cad\CadReplayEngine.cs` (`TryApplyConstraints`, `TryAddSegmentRelation`), `ReactiveCore\Cad\CadReplayGeometryRules.cs` (`TryResolveConstraintTargets`); тест `tests\CadReplayGeometryRulesTests.cs` (4 факта) зелёный (943/943); сборка Debug — EXIT=0.
+5. Спорных противоречий с базой не выявлено; исход [A] для чистого правила (тест) и [B] для COM-маршрута (ручная проверка на живом SolidWorks ожидается — падение SolidWorks и прохождение шага ограничений).
+
+### 2026-12-15 — Случай 98, продолжение, эвристика E157 (одиночный `AddRelation` тоже AV → ограничения ставятся `SketchAddConstraints`)
+
+1. Номер случая 98 и эвристики E157 свободны (последние занятые — 98 и E156; случай 98 вёдет продолжением, нумерация не перенумеруется).
+2. **Противоречие снято всей базой:** E156 (случай 98, первый разбор) говорила «массив из двух отрезков роняет; одиночный вызов — штатный путь» — **опровергнуто живым прогоном 2** (`errors:["seq 1: ограничение 'horizontal' вызвало AccessViolation для отрезка 'l1'"]`): одиночный `AddRelation(new object[]{ segment }, 4)` тоже даёт AV. В E156 добавлена пометка `⚠ УТОЧНЕНО (случай 98, продолжение)` и ссылка на E157; сама E156-правило «разворачивать на несколько сущностей и оборачивать в CSE-защиту (E110)» остаётся в силе (не вредит, но недостаточно).
+3. E157 не противоречит E110/E155/E156: E157 фиксирует рабочий путь — штатная команда `IModelDoc2.SketchAddConstraints("sgHORIZONTAL2D"/"sgVERTICAL2D")` по выделенному `Select2(false, 0)` сегменту с `ClearSelection2(true)` до/после; вызов под `[HandleProcessCorruptedStateExceptions]` + `[SecurityCritical]` (E110).
+4. Указатель CB3: строка 98 обновлена — `SketchAddConstraints`, E157; добавлено «Случай 98, продолжение» и «Эвристики (случай 98, продолжение)».
+5. Якоря живы: `ReactiveCore\Cad\CadReplayEngine.cs` (`TryApplyConstraints`, `TryAddSegmentRelation` с `SketchAddConstraints`), `ReactiveCore\Cad\CadReplayGeometryRules.cs` (`TryResolveConstraintTargets`, `ResolveConstraintCommand`, `HorizontalConstraintCommand`/`VerticalConstraintCommand`); тест `tests\CadReplayGeometryRulesTests.cs` (5 новых фактов с учётом `ResolveConstraintCommand`) зелёный (944/944); сборка Debug — EXIT=0.
+6. Исход: **[A]** — для чистого правила (тест `ResolveConstraintCommand_MapsRelationTypes` + константы); **[B]** — для COM-маршрута (ручная проверка на живом SolidWorks ожидается: прохождение шага ограничений `SketchAddConstraints`, далее размеры/extrude).
+
+### 2026-12-15 — Случай 99, эвристика E158 (реплей Cad-лога: модальный диалог значения размера и «AddDimension не создал размер»)
+
+1. Номер случая 99 и эвристики E158 свободны (последние занятые — 98 и E157).
+2. E158 не противоречит существующим эвристикам: E110 (CSE-защита) касается перехвата AV, E155/E157 — выбора плоскости и ограничений; E158 добавляет правило «на время простановки размеров выключать `swInputDimValOnCreate` (10) с восстановлением в `finally`», а также фиксирует, что старый API-рисовальщик (`bedce3f`) не использовал `AddDimension`/`SystemValue` вовсе (рисовал по координатам и вызывал `FullyDefineSketch`).
+3. Указатель CB3: добавлена строка 99 = «исправлено (нужна живая проверка)»; добавлены «Случай 99» и «Эвристики (случай 99)».
+4. Якоря живы: `ReactiveCore\Cad\CadReplayEngine.cs` (`TryApplyDimensions` → `ApplyDimensions`, `GetUserPreferenceToggle`/`SetUserPreferenceToggle` с восстановлением, проверки `Select2`), `ReactiveCore\Cad\CadReplayGeometryRules.cs` (`InputDimensionValueOnCreateToggle = 10`); тест `tests\CadReplayGeometryRulesTests.cs` (факт в `Constants_MatchConfirmedPiaValues`) зелёный (944/944); сборка Debug — EXIT=0.
+5. Спорных противоречий с базой не выявлено; исход: **[A]** — для чистого правила (константа, тест); **[B]** — для COM-маршрута (ручная проверка на живом SolidWorks ожидается: отсутствие диалога, прохождение шага размеров, далее extrude/cut и fingerprint).
+
+### 2026-12-15 — Случай 100, эвристика E159 (случай 99 не помог: `IModelDoc2.SetUserPreferenceToggle` не влияет на системную настройку → `ISldWorks`)
+
+1. Номер случая 100 и эвристики E159 свободны (последние занятые — 99 и E158).
+2. **Противоречие снято всей базой:** E158 предписывала выключать `swInputDimValOnCreate` через `IModelDoc2.SetUserPreferenceToggle(10, false)`; живой прогон 4 показал, что диалог всё равно открывается, а `AddDimension` на следующем размере возвращает `null`. По документации SolidWorks (`AddDimension`, codestack) переключатель системный и снимается через `ISldWorks.SetUserPreferenceToggle`. В E158 добавлена пометка `⚠ УТОЧНЕНО (случай 100)`; сама формулировка E158 (выключать на время размеров и восстанавливать в `finally`) остаётся в силе.
+3. E159 не противоречит E110/E155/E157/E158: E159 уточняет уровень API для системных переключателей.
+4. Указатель CB3: добавлена строка 100 = «исправлено (нужна живая проверка)»; добавлены «Случай 100» и «Эвристики (случай 100)».
+5. Якоря живы: `ReactiveCore\Cad\CadReplayEngine.cs` (`TryApplyDimensions` экземплярный, `_sw.GetUserPreferenceToggle`/`_sw.SetUserPreferenceToggle` + контрольное чтение), `ReactiveCore\Cad\CadReplayGeometryRules.cs` (`InputDimensionValueOnCreateToggle = 10`); тест `tests\CadReplayGeometryRulesTests.cs` зелёный (944/944); сборка Debug — EXIT=0.
+6. Спорных противоречий с базой не выявлено; исход: **[B]** — для COM-маршрута (ручная проверка на живом SolidWorks ожидается: диалог не появляется, шаг размеров проходит, далее extrude/cut и fingerprint).
+
+### 2026-12-15 — Случай 101, эвристика E160 (второй эскиз после бобышки: `CreateLine('l2')` → `null`; AddToDB/DisplayWhenAdded, смещение точки постановки размера, distance→отрезок)
+
+1. Номер случая 101 и эвристики E160 свободны (последние занятые — 100 и E159).
+2. Новых противоречий с базой нет: E155/E157/E158/E159 остаются в силе (выбор плоскости, ограничения через `SketchAddConstraints`, `ISldWorks` для `swInputDimValOnCreate`); E160 добавляет правило `AddToDB=true`/`DisplayWhenAdded=false` на время сегментов и уточняет простановку размеров (смещение точки постановки ≥ 5 мм, `distance` между концами отрезка → `length` отрезка). `FullyDefineSketch` остаётся отладочным инструментом, не механизмом реплея.
+3. Указатель CB3: добавлена строка 101 = «исправлено (нужна живая проверка)»; добавлены «Случай 101» и «Эвристики (случай 101)».
+4. Якоря живы: `ReactiveCore\Cad\CadReplayEngine.cs` (`TryBuildSketch`: `ClearSelection2` перед плоскостью, проверка `ActiveSketch`, `AddToDB`/`DisplayWhenAdded` с восстановлением, диагностика `CreateLine`; `TryCreateDisplayDimension`; `ApplyDimensions`: `TryFindSegmentForPoints`), `ReactiveCore\Cad\CadReplayGeometryRules.cs` (`ResolveDimensionPlacementPoint`, `TryFindSegmentForPoints`, `DimensionPlacementOffsetMeters = 0.005`, `LengthDimensionKind`/`DistanceDimensionKind`); тест `tests\CadReplayGeometryRulesTests.cs` зелёный (947/947); сборка Debug — EXIT=0.
+5. Спорных противоречий с базой не выявлено; исход: **[A]** — для чистых правил (3 новых теста); **[B]** — для COM-маршрута (ручная проверка на живом SolidWorks ожидается: прохождение шагов 3–4, fingerprint).
+
+### 2026-12-15 — Случай 101, продолжение, эвристики E161/E162 (`CreateLine('l2')` = null при активном эскизе: выделение на предыдущем сегменте; после AV — перезапуск SW)
+
+1. Номер эвристик E161, E162 свободны (последняя занятая — E160); случай 101 ведётся продолжением, нумерация не перенумеровывается.
+2. Гипотеза Алисы «второй эскиз не активен» опровергнута диагностикой прогона 7 («эскиз активен: да»); вырожденность `l2` опровергнута по DSL. Корень — `CreateLine` поверх выделенной сущности (согласуется с E155: SolidWorks оставляет выделение на только что созданном сегменте). E161 дополняет E155/ E160, не противоречит им: `AddToDB` не снимает необходимость `ClearSelection2(true)` перед каждым `CreateLine`.
+3. E162 расширяет E110 (CSE-защита) на организацию отладки: после AV — перезапуск SolidWorks, отдельный экземпляр SW на время отладки реплея.
+4. Указатель CB3: строка 101 дополнена (ClearSelection2 перед каждым `CreateLine`, `IsDegenerateSegment`, E160/E161/E162); добавлены «Случай 101, продолжение» и «Эвристики (случай 101, продолжение)».
+5. Якоря живы: `ReactiveCore\Cad\CadReplayEngine.cs` (`TryBuildSketch`: `ClearSelection2` перед каждым `CreateLine`, проверка `ActiveSketch`/вырожденности, `FormatMillimeters`), `ReactiveCore\Cad\CadReplayGeometryRules.cs` (`IsDegenerateSegment`, `DegenerateSegmentToleranceMeters = 1e-9`); тест `tests\CadReplayGeometryRulesTests.cs` зелёный (948/948); сборка Debug — EXIT=0. Наблюдение прогона 7: `dof_ok=false` — следствие `AddToDB=true` (нет авто-привязки первой точки к origin; DSL привязку к origin не описывает — вне MVP).
+6. Спорных противоречий с базой не выявлено; исход: **[A]** — для чистых правил (тест `IsDegenerateSegment_DetectsCoincidentEnds`); **[B]** — для COM-маршрута (ручная проверка на живом SolidWorks ожидается: прохождение шагов 3–4, fingerprint).

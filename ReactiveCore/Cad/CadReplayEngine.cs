@@ -1,0 +1,1225 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Runtime.ExceptionServices;
+using System.Runtime.InteropServices;
+using System.Security;
+using ISIDA.Common;
+using SolidWorks.Interop.sldworks;
+using Velum.SolidHomeostasis;
+
+namespace Velum.ReactiveCore
+{
+  /// <summary>
+  /// COM-обвязка реплея Cad-сессии (§4 ТЗ <c>velum_tz_cadops_replay.md</c>): создаёт
+  /// деталь из шаблона, воспроизводит шаги плана через SolidWorks API и сравнивает
+  /// отпечаток геометрии с <c>fingerprint_after</c> лога.
+  /// </summary>
+  /// <remarks>
+  /// Все сигнатуры и значения перечислений сверены рефлексией по PIA
+  /// <c>Xarial.XCad.SolidWorks 0.8.1</c> (см. §8.5–8.6 ТЗ), а не по памяти.
+  /// Вызов COM обязан идти в UI-потоке SolidWorks — для этого есть
+  /// <see cref="ReplayOnUiThread"/>.
+  /// </remarks>
+  internal sealed class CadReplayEngine
+  {
+    /// <summary>COM-объект SolidWorks.</summary>
+    private readonly SldWorks _sw;
+
+    /// <summary>Полный путь к шаблону детали (<c>*.prtdot</c>).</summary>
+    private readonly string _templatePath;
+
+    /// <summary>Полный путь к логу исходов <c>replay_results.jsonl</c>.</summary>
+    private readonly string _resultsLogPath;
+
+    /// <summary>
+    /// Создаёт движок реплея.
+    /// </summary>
+    /// <param name="sw">COM-объект SolidWorks.</param>
+    /// <param name="templatePath">Полный путь к шаблону детали.</param>
+    /// <param name="resultsLogPath">Полный путь к логу исходов реплеев.</param>
+    internal CadReplayEngine(SldWorks sw, string templatePath, string resultsLogPath)
+    {
+      _sw = sw;
+      _templatePath = templatePath;
+      _resultsLogPath = resultsLogPath;
+    }
+
+    /// <summary>
+    /// Выполняет реплей в UI-потоке SolidWorks (маршалинг через
+    /// <see cref="VelumSolidEnvironmentBridge.RunOnTaskPaneUiThread"/>).
+    /// </summary>
+    /// <param name="sw">COM-объект SolidWorks.</param>
+    /// <param name="templatePath">Полный путь к шаблону детали.</param>
+    /// <param name="resultsLogPath">Полный путь к логу исходов реплеев.</param>
+    /// <param name="parsed">Разобранный лог сессии.</param>
+    /// <returns>Результат реплея (запись в лог исходов выполняется движком).</returns>
+    internal static CadReplayOutcome ReplayOnUiThread(
+        SldWorks sw,
+        string templatePath,
+        string resultsLogPath,
+        CadParseResult parsed)
+    {
+      CadReplayOutcome outcome = null;
+      var engine = new CadReplayEngine(sw, templatePath, resultsLogPath);
+      VelumSolidEnvironmentBridge.RunOnTaskPaneUiThread(() =>
+      {
+        outcome = engine.Replay(parsed);
+      });
+
+      if (outcome == null)
+      {
+        outcome = new CadReplayOutcome
+        {
+          SessionId = parsed != null && parsed.Header != null ? parsed.Header.SessionId : string.Empty,
+          Verdict = CadReplayVerdict.ReplayException
+        };
+        outcome.Errors.Add("реплей не выполнен: задача UI-потока не отработала");
+        engine.Record(outcome);
+      }
+
+      return outcome;
+    }
+
+    /// <summary>
+    /// Выполняет реплей разобранной сессии. Обязан вызываться в UI-потоке SolidWorks.
+    /// </summary>
+    /// <param name="parsed">Разобранный лог сессии.</param>
+    /// <returns>Результат реплея.</returns>
+    internal CadReplayOutcome Replay(CadParseResult parsed)
+    {
+      CadReplayPlan plan = CadReplayPlanner.BuildPlan(parsed);
+      var outcome = new CadReplayOutcome
+      {
+        SessionId = plan.SessionId ?? string.Empty,
+        Pattern = plan.Pattern ?? string.Empty,
+        Verdict = CadReplayVerdict.SwError
+      };
+
+      if (!plan.CanReplay)
+      {
+        foreach (string error in plan.Errors)
+          outcome.Errors.Add(error);
+        Record(outcome);
+        return outcome;
+      }
+
+      ModelDoc2 doc = null;
+      CadReplayVerdict verdict = CadReplayVerdict.Ok;
+      int seqFailed = 0;
+      bool closedContourOk = false;
+      bool dofOk = true;
+
+      try
+      {
+        doc = CreateDocument();
+        if (doc == null)
+        {
+          outcome.Errors.Add("не удалось создать деталь из шаблона: " + (_templatePath ?? string.Empty));
+          Record(outcome);
+          return outcome;
+        }
+
+        foreach (CadReplayStep step in plan.Steps)
+        {
+          string error;
+          if (step.Kind == CadReplayStepKind.CreateSketch)
+          {
+            CadContourCheckResult contour = CadSketchContourRules.CheckClosedContour(step.Record.Sketch);
+            if (!contour.IsValid)
+            {
+              AddStepErrors(outcome, step.Seq, contour.Errors);
+              verdict = CadReplayVerdict.InvalidContour;
+              seqFailed = step.Seq;
+              break;
+            }
+
+            closedContourOk = true;
+
+            bool fullyConstrained;
+            if (!TryBuildSketch(doc, step.Record.Sketch, out fullyConstrained, out error))
+            {
+              AddStepErrors(outcome, step.Seq, new[] { error });
+              verdict = CadReplayVerdict.SwError;
+              seqFailed = step.Seq;
+              break;
+            }
+
+            dofOk = dofOk && fullyConstrained;
+            continue;
+          }
+
+          double depthMm;
+          if (!CadReplayGeometryRules.TryResolveLengthMm(step.Record.DepthExpr, out depthMm))
+          {
+            AddStepErrors(outcome, step.Seq, new[] { "глубина операции не является числом: " + step.Record.DepthExpr });
+            verdict = CadReplayVerdict.SwError;
+            seqFailed = step.Seq;
+            break;
+          }
+
+          Feature feature = step.Kind == CadReplayStepKind.Extrude
+              ? TryExtrude(doc, depthMm, step.Record.Dir)
+              : TryCut(doc, depthMm, step.Record.Dir);
+
+          if (feature == null)
+          {
+            AddStepErrors(outcome, step.Seq, new[] { "SolidWorks не построил признак по операции '" + step.Id + "'" });
+            verdict = CadReplayVerdict.SwError;
+            seqFailed = step.Seq;
+            break;
+          }
+        }
+
+        if (verdict == CadReplayVerdict.Ok)
+        {
+          CadFingerprint actual;
+          string fingerprintError;
+          if (!TryComputeFingerprint(doc, out actual, out fingerprintError))
+          {
+            verdict = CadReplayVerdict.SwError;
+            outcome.Errors.Add(fingerprintError);
+          }
+          else
+          {
+            CadFingerprint expected = FindExpectedFingerprint(parsed);
+            if (expected == null || expected.IsEmpty)
+            {
+              // В логе нет отпечатка для сравнения — проверять нечего, геометрия построена.
+              outcome.FingerprintOk = true;
+            }
+            else
+            {
+              double massErr;
+              double volumeErr;
+              double bboxErr;
+              bool matches = CadFingerprintRules.Matches(
+                  expected,
+                  actual,
+                  CadFingerprintRules.DefaultRelTolerance,
+                  out massErr,
+                  out volumeErr,
+                  out bboxErr);
+
+              outcome.MassRelErr = massErr;
+              outcome.VolumeRelErr = volumeErr;
+              outcome.BboxRelErr = bboxErr;
+              outcome.FingerprintOk = matches;
+
+              if (!matches)
+              {
+                verdict = CadReplayVerdict.FingerprintMismatch;
+                outcome.Errors.Add(
+                    "отпечаток не совпал: mass=" + actual.Mass.ToString("R", System.Globalization.CultureInfo.InvariantCulture)
+                    + ";vol=" + actual.Volume.ToString("R", System.Globalization.CultureInfo.InvariantCulture));
+              }
+            }
+          }
+        }
+      }
+      catch (Exception ex)
+      {
+        verdict = CadReplayVerdict.ReplayException;
+        outcome.Errors.Add("исключение реплея: " + ex.Message);
+      }
+      finally
+      {
+        CloseDocument(doc);
+      }
+
+      outcome.ClosedContourOk = closedContourOk;
+      outcome.DofOk = dofOk;
+      outcome.SeqFailed = seqFailed;
+      outcome.Verdict = verdict;
+      Record(outcome);
+      return outcome;
+    }
+
+    /// <summary>Создаёт деталь из шаблона (<c>SldWorks.NewDocument</c>).</summary>
+    /// <returns>Документ детали либо <c>null</c> при сбое.</returns>
+    private ModelDoc2 CreateDocument()
+    {
+      if (_sw == null || string.IsNullOrEmpty(_templatePath))
+        return null;
+
+      try
+      {
+        return _sw.NewDocument(_templatePath, 0, 0d, 0d) as ModelDoc2;
+      }
+      catch (Exception ex)
+      {
+        Logger.Warning("CadReplay: NewDocument failed — " + ex.Message);
+        return null;
+      }
+    }
+
+    /// <summary>
+    /// Строит эскиз по DSL: плоскость → режим эскиза → отрезки → ограничения →
+    /// размеры → выход из эскиза. Порядок обязателен (§3.3): решатель SolidWorks
+    /// достраивает геометрию после размеров.
+    /// </summary>
+    /// <param name="doc">Документ детали.</param>
+    /// <param name="dsl">DSL эскиза.</param>
+    /// <param name="fullyConstrained">Получил ли эскиз статус «полностью определён».</param>
+    /// <param name="error">Текст ошибки при неудаче.</param>
+    /// <returns><c>true</c>, если эскиз построен.</returns>
+    private bool TryBuildSketch(ModelDoc2 doc, CadSketchDsl dsl, out bool fullyConstrained, out string error)
+    {
+      fullyConstrained = false;
+      error = null;
+
+      int planeOrdinal;
+      if (!CadReplayGeometryRules.TryResolvePlaneOrdinal(dsl.Plane, out planeOrdinal))
+      {
+        error = "неизвестная опорная плоскость: " + dsl.Plane;
+        return false;
+      }
+
+      ModelDocExtension extension = doc.Extension;
+      SketchManager sketchManager = doc.SketchManager;
+      if (extension == null || sketchManager == null)
+      {
+        error = "у документа нет ModelDocExtension/SketchManager";
+        return false;
+      }
+
+      string planeName;
+      string planeError;
+      if (!TryFindRefPlaneName(doc, planeOrdinal, out planeName, out planeError))
+      {
+        error = planeError;
+        return false;
+      }
+
+      // Перед выбором плоскости снимаем старое выделение (после предыдущего признака
+      // оно может остаться и мешать SelectByID2/InsertSketch).
+      doc.ClearSelection2(true);
+
+      if (!extension.SelectByID2(
+          planeName,
+          CadReplayGeometryRules.PlaneSelectionType,
+          0d, 0d, 0d, false, 0, null, 0))
+      {
+        error = "не удалось выбрать плоскость " + planeName;
+        return false;
+      }
+
+      // Повторный InsertSketch(true) на уже открытом эскизе ВЫХОДИТ из него, после
+      // чего CreateLine возвращает null. Если эскиз активен — рисуем в нём.
+      bool alreadyInSketch = sketchManager.ActiveSketch != null;
+      if (!alreadyInSketch)
+        sketchManager.InsertSketch(true);
+
+      if (sketchManager.ActiveSketch == null)
+      {
+        error = "эскиз не стал активным после вставки на плоскость " + planeName;
+        return false;
+      }
+
+      // Макрос-эталон делает ClearSelection2 после входа в эскиз и перед CreateLine.
+      doc.ClearSelection2(true);
+
+      var pointCoords = new Dictionary<string, double[]>(StringComparer.Ordinal);
+      foreach (CadSketchPoint point in dsl.Points)
+      {
+        pointCoords[point.Ref] = new[]
+        {
+          CadReplayGeometryRules.ToMeters(point.X),
+          CadReplayGeometryRules.ToMeters(point.Y)
+        };
+      }
+
+      // AddToDB=true обходит UI-конвейер создания сущностей и авто-привязки: при рисовании
+      // на плоскости, совпадающей с гранью существующего тела, без него CreateLine
+      // молча возвращает null (случай 101 DEBUG_CASEBOOK_3.md).
+      bool previousAddToDB = sketchManager.AddToDB;
+      bool previousDisplayWhenAdded = sketchManager.DisplayWhenAdded;
+      sketchManager.AddToDB = true;
+      sketchManager.DisplayWhenAdded = false;
+
+      var segments = new Dictionary<string, SketchSegment>(StringComparer.Ordinal);
+      try
+      {
+        foreach (CadSketchSegment segment in dsl.Segments)
+        {
+          double[] start;
+          double[] end;
+          if (!pointCoords.TryGetValue(segment.Start, out start) || !pointCoords.TryGetValue(segment.End, out end))
+          {
+            error = "отрезок '" + segment.Ref + "' ссылается на неизвестную точку";
+            return false;
+          }
+
+          if (CadReplayGeometryRules.IsDegenerateSegment(
+                  start[0], start[1], 0d, end[0], end[1], 0d,
+                  CadReplayGeometryRules.DegenerateSegmentToleranceMeters))
+          {
+            error = "отрезок '" + segment.Ref + "' вырожден (начало совпадает с концом: "
+                + FormatMillimeters(start) + ")";
+            return false;
+          }
+
+          // CreateLine поверх выделенной сущности возвращает null: после создания каждой
+          // линии SolidWorks её выделяет, поэтому выделение снимается перед каждым вызовом
+          // (эвристика E155). Активность эскиза проверяется до каждого сегмента: при
+          // неактивном эскизе CreateLine тоже молча возвращает null.
+          if (sketchManager.ActiveSketch == null)
+          {
+            error = "перед отрезком '" + segment.Ref + "' эскиз не активен (плоскость: " + planeName + ")";
+            return false;
+          }
+
+          doc.ClearSelection2(true);
+
+          var created = sketchManager.CreateLine(start[0], start[1], 0d, end[0], end[1], 0d) as SketchSegment;
+          if (created == null)
+          {
+            bool stillInSketch = sketchManager.ActiveSketch != null;
+            error = "не удалось создать отрезок '" + segment.Ref + "' (" + FormatMillimeters(start)
+                + " -> " + FormatMillimeters(end) + "; эскиз активен: "
+                + (stillInSketch ? "да" : "нет") + ", плоскость: " + planeName + ")";
+            return false;
+          }
+
+          segments[segment.Ref] = created;
+        }
+      }
+      finally
+      {
+        sketchManager.AddToDB = previousAddToDB;
+        sketchManager.DisplayWhenAdded = previousDisplayWhenAdded;
+      }
+
+      if (error != null)
+      {
+        ExitSketch(doc);
+        return false;
+      }
+
+      var sketch = sketchManager.ActiveSketch as Sketch;
+      if (sketch == null)
+      {
+        ExitSketch(doc);
+        error = "эскиз не стал активным после вставки";
+        return false;
+      }
+
+      string relationError;
+      if (!TryApplyConstraints(doc, segments, dsl, out relationError))
+      {
+        ExitSketch(doc);
+        error = relationError;
+        return false;
+      }
+
+      string dimensionError;
+      if (!TryApplyDimensions(doc, sketch, segments, pointCoords, dsl, out dimensionError))
+      {
+        ExitSketch(doc);
+        error = dimensionError;
+        return false;
+      }
+
+      fullyConstrained = sketch.GetConstrainedStatus() == CadReplayGeometryRules.FullyConstrainedStatus;
+
+      ExitSketch(doc);
+      doc.EditRebuild3();
+      return true;
+    }
+
+    /// <summary>Применяет ограничения эскиза (горизонталь/вертикаль) к сегментам.</summary>
+    /// <param name="doc">Документ детали.</param>
+    /// <param name="segments">Сегменты по <c>ref</c> лога.</param>
+    /// <param name="dsl">DSL эскиза.</param>
+    /// <param name="error">Текст ошибки при неудаче.</param>
+    /// <returns><c>true</c>, если все ограничения применены.</returns>
+    private static bool TryApplyConstraints(
+        ModelDoc2 doc,
+        IDictionary<string, SketchSegment> segments,
+        CadSketchDsl dsl,
+        out string error)
+    {
+      error = null;
+      if (dsl.Constraints.Count == 0)
+        return true;
+
+      foreach (CadSketchConstraint constraint in dsl.Constraints)
+      {
+        int relationType;
+        IList<string> targets;
+        string constraintError;
+        if (!CadReplayGeometryRules.TryResolveConstraintTargets(
+                constraint.Kind,
+                constraint.Entities,
+                out relationType,
+                out targets,
+                out constraintError))
+        {
+          error = constraintError;
+          return false;
+        }
+
+        foreach (string entityRef in targets)
+        {
+          SketchSegment segment;
+          if (!segments.TryGetValue(entityRef ?? string.Empty, out segment))
+          {
+            error = "ограничение '" + constraint.Kind + "' ссылается на неизвестный отрезок: " + entityRef;
+            return false;
+          }
+
+          if (!TryAddSegmentRelation(doc, segment, relationType, constraint.Kind, entityRef, out error))
+            return false;
+        }
+      }
+
+      return true;
+    }
+
+    /// <summary>
+    /// Добавляет ограничение (<c>horizontal</c>/<c>vertical</c>) к одному сегменту эскиза.
+    /// </summary>
+    /// <param name="doc">Документ детали.</param>
+    /// <param name="segment">Сегмент эскиза.</param>
+    /// <param name="relationType">Тип ограничения (<c>swConstraintType_e</c>).</param>
+    /// <param name="kind">Вид ограничения из лога (для текста ошибки).</param>
+    /// <param name="entityRef">Ссылка на сегмент из лога (для текста ошибки).</param>
+    /// <param name="error">Текст ошибки при неудаче.</param>
+    /// <returns><c>true</c>, если команда ограничения выполнена.</returns>
+    /// <remarks>
+    /// <c>ISketchRelationManager.AddRelation</c> на API-созданном эскизе в этой связке
+    /// (PIA 32.x / SW 2019) даёт <c>AccessViolationException</c> даже для одного сегмента
+    /// (случай 98 <c>DEBUG_CASEBOOK_3.md</c>). Поэтому ограничение ставится штатной
+    /// командой <c>IModelDoc2.SketchAddConstraints</c> по выделенному сегменту — так же,
+    /// как это делает записанный макрос SolidWorks.
+    /// <para>
+    /// В .NET 4+ AV — это CSE: обычный <c>catch</c> его не перехватывает, а аддин
+    /// выполняется внутри процесса SolidWorks — неперехваченный CSE роняет весь SolidWorks
+    /// (случай 65, эвристика E110). Поэтому вызов помечен
+    /// <see cref="HandleProcessCorruptedStateExceptionsAttribute"/> и ловит AV/SEH.
+    /// </para>
+    /// </remarks>
+    [HandleProcessCorruptedStateExceptions]
+    [SecurityCritical]
+    private static bool TryAddSegmentRelation(
+        ModelDoc2 doc,
+        SketchSegment segment,
+        int relationType,
+        string kind,
+        string entityRef,
+        out string error)
+    {
+      error = null;
+      string command = CadReplayGeometryRules.ResolveConstraintCommand(relationType);
+      if (command == null)
+      {
+        error = "ограничение '" + kind + "' не имеет команды SolidWorks";
+        return false;
+      }
+
+      try
+      {
+        doc.ClearSelection2(true);
+        if (!segment.Select2(false, 0))
+        {
+          error = "ограничение '" + kind + "': не удалось выделить отрезок '" + entityRef + "'";
+          return false;
+        }
+
+        doc.SketchAddConstraints(command);
+        doc.ClearSelection2(true);
+        return true;
+      }
+      catch (AccessViolationException ex)
+      {
+        Logger.Warning(
+            "Velum CadReplay SketchAddConstraints AV kind=" + kind + " ref=" + entityRef + ": " + ex.Message);
+        error = "ограничение '" + kind + "' вызвало AccessViolation для отрезка '" + entityRef + "'";
+        return false;
+      }
+      catch (SEHException ex)
+      {
+        Logger.Warning(
+            "Velum CadReplay SketchAddConstraints SEH kind=" + kind + " ref=" + entityRef + ": " + ex.Message);
+        error = "ограничение '" + kind + "' вызвало SEH для отрезка '" + entityRef + "'";
+        return false;
+      }
+    }
+
+    /// <summary>Применяет размеры эскиза (длина отрезка и расстояние точка–точка).</summary>
+    /// <param name="doc">Документ детали.</param>
+    /// <param name="sketch">Активный эскиз.</param>
+    /// <param name="segments">Сегменты по <c>ref</c> лога.</param>
+    /// <param name="pointCoords">Координаты точек в метрах по <c>ref</c> лога.</param>
+    /// <param name="dsl">DSL эскиза.</param>
+    /// <param name="error">Текст ошибки при неудаче.</param>
+    /// <returns><c>true</c>, если все размеры применены.</returns>
+    private bool TryApplyDimensions(
+        ModelDoc2 doc,
+        Sketch sketch,
+        IDictionary<string, SketchSegment> segments,
+        IDictionary<string, double[]> pointCoords,
+        CadSketchDsl dsl,
+        out string error)
+    {
+      error = null;
+
+      if (_sw == null)
+      {
+        error = "нет COM-объекта SolidWorks для управления настройкой ввода размера";
+        return false;
+      }
+
+      // Диалог ввода значения размера («Modify») выключается на время простановки размеров:
+      // иначе SolidWorks ждёт нажатия «ОК», реплей перестаёт быть автономным, а следующий
+      // вызов AddDimension получает пустой результат (случай 99, DEBUG_CASEBOOK_3.md).
+      // Настройка системная (уровень приложения): IModelDoc2.SetUserPreferenceToggle на неё
+      // не действует, нужен ISldWorks (случай 100, DEBUG_CASEBOOK_3.md).
+      int toggle = CadReplayGeometryRules.InputDimensionValueOnCreateToggle;
+      bool inputDimValueOnCreate = _sw.GetUserPreferenceToggle(toggle);
+      _sw.SetUserPreferenceToggle(toggle, false);
+      if (_sw.GetUserPreferenceToggle(toggle))
+      {
+        error = "не удалось отключить диалог ввода значения размера (swInputDimValOnCreate)";
+        if (inputDimValueOnCreate)
+          _sw.SetUserPreferenceToggle(toggle, true);
+        return false;
+      }
+
+      try
+      {
+        return ApplyDimensions(doc, sketch, segments, pointCoords, dsl, out error);
+      }
+      finally
+      {
+        _sw.SetUserPreferenceToggle(toggle, inputDimValueOnCreate);
+      }
+    }
+
+    /// <summary>Последовательная простановка размеров эскиза по DSL (вызывается при выключенном диалоге ввода значения).</summary>
+    /// <param name="doc">Документ детали.</param>
+    /// <param name="sketch">Активный эскиз.</param>
+    /// <param name="segments">Сегменты по <c>ref</c> лога.</param>
+    /// <param name="pointCoords">Координаты точек в метрах по <c>ref</c> лога.</param>
+    /// <param name="dsl">DSL эскиза.</param>
+    /// <param name="error">Текст ошибки при неудаче.</param>
+    /// <returns><c>true</c>, если все размеры применены.</returns>
+    private static bool ApplyDimensions(
+        ModelDoc2 doc,
+        Sketch sketch,
+        IDictionary<string, SketchSegment> segments,
+        IDictionary<string, double[]> pointCoords,
+        CadSketchDsl dsl,
+        out string error)
+    {
+      error = null;
+
+      foreach (CadSketchDimension dimension in dsl.Dimensions)
+      {
+        double valueMm;
+        if (!CadReplayGeometryRules.TryResolveLengthMm(dimension.Expr, out valueMm))
+        {
+          error = "размер '" + dimension.Ref + "': выражение не является числом: " + dimension.Expr;
+          return false;
+        }
+
+        double valueMeters = CadReplayGeometryRules.ToMeters(valueMm);
+
+        if (string.Equals(dimension.Kind, CadReplayGeometryRules.LengthDimensionKind, StringComparison.OrdinalIgnoreCase))
+        {
+          SketchSegment segment;
+          if (!segments.TryGetValue(dimension.Target ?? string.Empty, out segment))
+          {
+            error = "размер '" + dimension.Ref + "' ссылается на неизвестный отрезок: " + dimension.Target;
+            return false;
+          }
+
+          double[] start;
+          double[] end;
+          if (!pointCoords.TryGetValue(FindSegmentStart(dsl, dimension.Target), out start)
+              || !pointCoords.TryGetValue(FindSegmentEnd(dsl, dimension.Target), out end))
+          {
+            error = "размер '" + dimension.Ref + "': у отрезка не найдены концевые точки";
+            return false;
+          }
+
+          if (!TryAddDimension(doc, dimension.Ref, segment, start, end, valueMeters, out error))
+            return false;
+
+          continue;
+        }
+
+        if (string.Equals(dimension.Kind, CadReplayGeometryRules.DistanceDimensionKind, StringComparison.OrdinalIgnoreCase))
+        {
+          if (dimension.Targets.Count != 2)
+          {
+            error = "размер '" + dimension.Ref + "': distance требует две точки";
+            return false;
+          }
+
+          string firstPointRef = dimension.Targets[0] ?? string.Empty;
+          string secondPointRef = dimension.Targets[1] ?? string.Empty;
+          double[] first;
+          double[] second;
+          if (!pointCoords.TryGetValue(firstPointRef, out first)
+              || !pointCoords.TryGetValue(secondPointRef, out second))
+          {
+            error = "размер '" + dimension.Ref + "' ссылается на неизвестную точку";
+            return false;
+          }
+
+          // Правило DSL (§3.3): если точки — концы существующего отрезка, размерируем сам
+          // отрезок (размер по выделенному сегменту ставится надёжнее пары точек).
+          CadSketchSegment linkedSegment;
+          if (CadReplayGeometryRules.TryFindSegmentForPoints(dsl.Segments, firstPointRef, secondPointRef, out linkedSegment))
+          {
+            SketchSegment swSegment;
+            double[] segmentStart;
+            double[] segmentEnd;
+            if (segments.TryGetValue(linkedSegment.Ref ?? string.Empty, out swSegment)
+                && pointCoords.TryGetValue(linkedSegment.Start, out segmentStart)
+                && pointCoords.TryGetValue(linkedSegment.End, out segmentEnd))
+            {
+              if (!TryAddDimension(doc, dimension.Ref, swSegment, segmentStart, segmentEnd, valueMeters, out error))
+                return false;
+
+              continue;
+            }
+          }
+
+          SketchPoint pointA = FindSketchPoint(sketch, first[0], first[1]);
+          SketchPoint pointB = FindSketchPoint(sketch, second[0], second[1]);
+          if (pointA == null || pointB == null)
+          {
+            error = "размер '" + dimension.Ref + "': точки не найдены в эскизе SolidWorks";
+            return false;
+          }
+
+          doc.ClearSelection2(true);
+          if (!pointA.Select2(false, 0) || !pointB.Select2(true, 0))
+          {
+            error = "размер '" + dimension.Ref + "': не удалось выделить точки для расстояния";
+            return false;
+          }
+
+          if (!TryCreateDimension(doc, first, second, dimension.Ref, valueMeters, out error))
+            return false;
+
+          continue;
+        }
+
+        error = "неизвестный вид размера: " + dimension.Kind;
+        return false;
+      }
+
+      return true;
+    }
+
+    /// <summary>
+    /// Создаёт линейный размер отрезка и задаёт его значение. Порядок вызовов повторяет
+    /// макрос-эталон SolidWorks: сначала <c>AddDimension2</c> (документный метод, возвращает
+    /// <c>DisplayDimension</c>), при неудаче — <c>AddDimension</c> с направлением.
+    /// </summary>
+    /// <param name="doc">Документ детали.</param>
+    /// <param name="dimensionRef">Имя размера в логе (для сообщения об ошибке).</param>
+    /// <param name="segment">Отрезок эскиза.</param>
+    /// <param name="start">Координаты начала отрезка, метры.</param>
+    /// <param name="end">Координаты конца отрезка, метры.</param>
+    /// <param name="valueMeters">Значение размера в метрах.</param>
+    /// <param name="error">Текст ошибки при неудаче.</param>
+    /// <returns><c>true</c>, если размер создан и задан.</returns>
+    private static bool TryAddDimension(
+        ModelDoc2 doc,
+        string dimensionRef,
+        SketchSegment segment,
+        double[] start,
+        double[] end,
+        double valueMeters,
+        out string error)
+    {
+      error = null;
+      doc.ClearSelection2(true);
+      if (!segment.Select2(false, 0))
+      {
+        error = "размер '" + dimensionRef + "': не удалось выделить отрезок";
+        return false;
+      }
+
+      double placementX;
+      double placementY;
+      CadReplayGeometryRules.ResolveDimensionPlacementPoint(start[0], start[1], end[0], end[1], out placementX, out placementY);
+      int direction = CadReplayGeometryRules.ResolveDimensionDirection(start[0], start[1], end[0], end[1]);
+
+      DisplayDimension display = TryCreateDisplayDimension(doc, placementX, placementY, direction);
+      if (display == null)
+      {
+        error = "размер '" + dimensionRef + "': AddDimension не создал размер (направление="
+            + direction.ToString() + ")";
+        return false;
+      }
+
+      return TryAssignDimensionValue(display, dimensionRef, valueMeters, out error);
+    }
+
+    /// <summary>
+    /// Создаёт размер по текущему выделению (две точки эскиза) в точке постановки
+    /// и с направлением по преобладающей оси, затем задаёт системное значение.
+    /// </summary>
+    /// <param name="doc">Документ детали.</param>
+    /// <param name="first">Координаты первой точки, метры.</param>
+    /// <param name="second">Координаты второй точки, метры.</param>
+    /// <param name="dimensionRef">Имя размера в логе (для сообщения об ошибке).</param>
+    /// <param name="valueMeters">Значение размера в метрах.</param>
+    /// <param name="error">Текст ошибки при неудаче.</param>
+    /// <returns><c>true</c>, если размер создан и задан.</returns>
+    private static bool TryCreateDimension(
+        ModelDoc2 doc,
+        double[] first,
+        double[] second,
+        string dimensionRef,
+        double valueMeters,
+        out string error)
+    {
+      error = null;
+      double placementX;
+      double placementY;
+      CadReplayGeometryRules.ResolveDimensionPlacementPoint(first[0], first[1], second[0], second[1], out placementX, out placementY);
+      int direction = CadReplayGeometryRules.ResolveDimensionDirection(first[0], first[1], second[0], second[1]);
+
+      DisplayDimension display = TryCreateDisplayDimension(doc, placementX, placementY, direction);
+      if (display == null)
+      {
+        error = "размер '" + dimensionRef + "': AddDimension не создал размер (направление="
+            + direction.ToString() + ")";
+        return false;
+      }
+
+      return TryAssignDimensionValue(display, dimensionRef, valueMeters, out error);
+    }
+
+    /// <summary>
+    /// Пытается создать размер по текущему выделению несколькими способами SolidWorks API
+    /// (от наиболее употребимого к специализированному): <c>IModelDocExtension.AddDimension</c>,
+    /// <c>IModelDoc2.AddDimension2</c>, затем горизонтальный/вертикальный
+    /// <c>IModelDoc2.AddHorizontalDimension2</c>/<c>AddVerticalDimension2</c>.
+    /// </summary>
+    /// <param name="doc">Документ детали.</param>
+    /// <param name="x">X точки постановки, метры.</param>
+    /// <param name="y">Y точки постановки, метры.</param>
+    /// <param name="direction">Направление размера (<c>0</c> — горизонтально, <c>1</c> — вертикально).</param>
+    /// <returns>Созданный размер либо <c>null</c>.</returns>
+    private static DisplayDimension TryCreateDisplayDimension(ModelDoc2 doc, double x, double y, int direction)
+    {
+      DisplayDimension display = null;
+
+      ModelDocExtension extension = doc.Extension;
+      if (extension != null)
+        display = extension.AddDimension(x, y, 0d, direction) as DisplayDimension;
+
+      if (display == null)
+        display = doc.AddDimension2(x, y, 0d) as DisplayDimension;
+
+      if (display == null)
+      {
+        display = direction == 0
+            ? doc.AddHorizontalDimension2(x, y, 0d) as DisplayDimension
+            : doc.AddVerticalDimension2(x, y, 0d) as DisplayDimension;
+      }
+
+      return display;
+    }
+
+    /// <summary>Задаёт системное значение (метры) созданному размеру.</summary>
+    /// <param name="display">Отображаемый размер SolidWorks.</param>
+    /// <param name="dimensionRef">Имя размера в логе (для сообщения об ошибке).</param>
+    /// <param name="valueMeters">Значение размера в метрах.</param>
+    /// <param name="error">Текст ошибки при неудаче.</param>
+    /// <returns><c>true</c>, если значение задано.</returns>
+    private static bool TryAssignDimensionValue(
+        DisplayDimension display,
+        string dimensionRef,
+        double valueMeters,
+        out string error)
+    {
+      error = null;
+      var dimension = display.GetDimension() as Dimension;
+      if (dimension == null)
+      {
+        error = "размер '" + dimensionRef + "': не удалось получить Dimension";
+        return false;
+      }
+
+      dimension.SystemValue = valueMeters;
+      return true;
+    }
+
+    /// <summary>Ищет точку эскиза SolidWorks по координатам (допуск — микрон в метрах).</summary>
+    /// <param name="sketch">Активный эскиз.</param>
+    /// <param name="x">X в метрах.</param>
+    /// <param name="y">Y в метрах.</param>
+    /// <returns>Точка эскиза либо <c>null</c>.</returns>
+    private static SketchPoint FindSketchPoint(Sketch sketch, double x, double y)
+    {
+      const double Tolerance = 1e-6;
+
+      object raw = sketch.GetSketchPoints2();
+      var points = raw as object[];
+      if (points == null)
+        return null;
+
+      SketchPoint nearest = null;
+      double nearestDistance = double.MaxValue;
+
+      foreach (object item in points)
+      {
+        var point = item as SketchPoint;
+        if (point == null)
+          continue;
+
+        double distance = Math.Abs(point.X - x) + Math.Abs(point.Y - y);
+        if (distance < nearestDistance)
+        {
+          nearestDistance = distance;
+          nearest = point;
+        }
+      }
+
+      return nearestDistance <= Tolerance ? nearest : null;
+    }
+
+    /// <summary>
+    /// Форматирует точку эскиза в миллиметрах для диагностических сообщений
+    /// (<c>(10, 7.5)</c>), независимо от текущей культуры.
+    /// </summary>
+    /// <param name="pointMeters">Координаты точки в метрах.</param>
+    /// <returns>Строка вида <c>(10, 7.5)</c> в миллиметрах.</returns>
+    private static string FormatMillimeters(double[] pointMeters)
+    {
+      if (pointMeters == null || pointMeters.Length < 2)
+        return "(?)";
+
+      double x = pointMeters[0] / CadReplayGeometryRules.MetersPerMillimeter;
+      double y = pointMeters[1] / CadReplayGeometryRules.MetersPerMillimeter;
+
+      return "("
+          + x.ToString("0.###", CultureInfo.InvariantCulture)
+          + ", "
+          + y.ToString("0.###", CultureInfo.InvariantCulture)
+          + ")";
+    }
+
+    /// <summary>Возвращает <c>ref</c> начальной точки отрезка по <c>ref</c> отрезка.</summary>
+    /// <param name="dsl">DSL эскиза.</param>
+    /// <param name="segmentRef">Имя отрезка.</param>
+    /// <returns>Имя точки либо <c>null</c>.</returns>
+    private static string FindSegmentStart(CadSketchDsl dsl, string segmentRef)
+    {
+      foreach (CadSketchSegment segment in dsl.Segments)
+      {
+        if (string.Equals(segment.Ref, segmentRef, StringComparison.Ordinal))
+          return segment.Start;
+      }
+
+      return null;
+    }
+
+    /// <summary>Возвращает <c>ref</c> конечной точки отрезка по <c>ref</c> отрезка.</summary>
+    /// <param name="dsl">DSL эскиза.</param>
+    /// <param name="segmentRef">Имя отрезка.</param>
+    /// <returns>Имя точки либо <c>null</c>.</returns>
+    private static string FindSegmentEnd(CadSketchDsl dsl, string segmentRef)
+    {
+      foreach (CadSketchSegment segment in dsl.Segments)
+      {
+        if (string.Equals(segment.Ref, segmentRef, StringComparison.Ordinal))
+          return segment.End;
+      }
+
+      return null;
+    }
+
+    /// <summary>
+    /// Имя опорной плоскости для <c>SelectByID2</c>: обход дерева фич
+    /// (<c>FirstFeature</c>/<c>GetNextFeature</c>), отбор фич с
+    /// <c>GetTypeName2() == "RefPlane"</c> и взятие <c>Feature.Name</c> нужной по счёту.
+    /// «Каноническое» <c>"*Front Plane"</c> не используется: <c>SelectByID2</c> его не
+    /// принимает (имя в дереве локализовано). См. случай 97 <c>DEBUG_CASEBOOK_3.md</c>.
+    /// </summary>
+    /// <param name="doc">Документ детали.</param>
+    /// <param name="ordinal">Порядковый номер опорной плоскости (front=0, top=1, right=2).</param>
+    /// <param name="planeName">Имя плоскости для <c>SelectByID2</c>.</param>
+    /// <param name="error">Текст ошибки при неудаче.</param>
+    /// <returns><c>true</c>, если плоскость найдена.</returns>
+    private static bool TryFindRefPlaneName(
+        ModelDoc2 doc,
+        int ordinal,
+        out string planeName,
+        out string error)
+    {
+      planeName = null;
+      error = null;
+
+      var names = new List<string>();
+      var typeNames = new List<string>();
+      try
+      {
+        Feature feature = doc.FirstFeature() as Feature;
+        while (feature != null)
+        {
+          string typeName = null;
+          try
+          {
+            typeName = feature.GetTypeName2();
+          }
+          catch
+          {
+            typeName = null;
+          }
+
+          names.Add(feature.Name);
+          typeNames.Add(typeName);
+          feature = feature.GetNextFeature() as Feature;
+        }
+      }
+      catch (Exception ex)
+      {
+        error = "не удалось перечислить фичи документа: " + ex.Message;
+        return false;
+      }
+
+      return CadReplayGeometryRules.TryResolveRefPlaneName(
+          names,
+          typeNames,
+          ordinal,
+          out planeName,
+          out error);
+    }
+
+    /// <summary>Выходит из режима эскиза (повторный <c>InsertSketch</c>).</summary>
+    /// <param name="doc">Документ детали.</param>
+    private static void ExitSketch(ModelDoc2 doc)
+    {
+      try
+      {
+        doc.InsertSketch();
+      }
+      catch (Exception ex)
+      {
+        Logger.Warning("CadReplay: выход из эскиза — " + ex.Message);
+      }
+    }
+
+    /// <summary>
+    /// Выдавливает последний построенный эскиз на заданную глубину
+    /// (<c>FeatureExtrusion2</c>, 23 параметра).
+    /// </summary>
+    /// <param name="doc">Документ детали.</param>
+    /// <param name="depthMm">Глубина в миллиметрах.</param>
+    /// <param name="dir">Направление (<c>normal</c>/<c>opposite</c>).</param>
+    /// <returns>Признак либо <c>null</c>.</returns>
+    private static Feature TryExtrude(ModelDoc2 doc, double depthMm, string dir)
+    {
+      if (!TrySelectLastSketch(doc))
+        return null;
+
+      bool flip = CadReplayGeometryRules.IsOppositeDirection(dir);
+      double depthMeters = CadReplayGeometryRules.ToMeters(depthMm);
+
+      return doc.FeatureManager.FeatureExtrusion2(
+          true,                                           // Sd — в одну сторону
+          flip,                                           // Flip — обратное направление
+          false,                                          // Dir
+          CadReplayGeometryRules.BlindEndCondition,       // T1 — на заданную глубину
+          0,                                              // T2
+          depthMeters,                                    // D1
+          0d,                                             // D2
+          false, false, false, false,                     // Dchk1, Dchk2, Ddir1, Ddir2
+          0d, 0d,                                         // Dang1, Dang2
+          false, false, false, false,                     // OffsetReverse1/2, TranslateSurface1/2
+          true,                                           // Merge
+          false,                                          // UseFeatScope
+          true,                                           // UseAutoSelect
+          0,                                              // T0
+          0d,                                             // StartOffset
+          false) as Feature;                              // FlipStartOffset
+    }
+
+    /// <summary>
+    /// Вырезает последним построенным эскизом на заданную глубину
+    /// (<c>FeatureCut3</c>, 26 параметров).
+    /// </summary>
+    /// <param name="doc">Документ детали.</param>
+    /// <param name="depthMm">Глубина в миллиметрах.</param>
+    /// <param name="dir">Направление (<c>normal</c>/<c>opposite</c>).</param>
+    /// <returns>Признак либо <c>null</c>.</returns>
+    private static Feature TryCut(ModelDoc2 doc, double depthMm, string dir)
+    {
+      if (!TrySelectLastSketch(doc))
+        return null;
+
+      bool flip = CadReplayGeometryRules.IsOppositeDirection(dir);
+      double depthMeters = CadReplayGeometryRules.ToMeters(depthMm);
+
+      return doc.FeatureManager.FeatureCut3(
+          true,                                           // Sd — в одну сторону
+          flip,                                           // Flip — обратное направление
+          false,                                          // Dir
+          CadReplayGeometryRules.BlindEndCondition,       // T1 — на заданную глубину
+          0,                                              // T2
+          depthMeters,                                    // D1
+          0d,                                             // D2
+          false, false, false, false,                     // Dchk1, Dchk2, Ddir1, Ddir2
+          0d, 0d,                                         // Dang1, Dang2
+          false, false, false, false,                     // OffsetReverse1/2, TranslateSurface1/2
+          false,                                          // NormalCut
+          false,                                          // UseFeatScope
+          true,                                           // UseAutoSelect
+          false,                                          // AssemblyFeatureScope
+          false,                                          // AutoSelectComponents
+          false,                                          // PropagateFeatureToParts
+          0,                                              // T0
+          0d,                                             // StartOffset
+          false) as Feature;                              // FlipStartOffset
+    }
+
+    /// <summary>Выделяет последний признак документа (построенный эскиз) как профиль.</summary>
+    /// <param name="doc">Документ детали.</param>
+    /// <returns><c>true</c>, если признак выделен.</returns>
+    private static bool TrySelectLastSketch(ModelDoc2 doc)
+    {
+      doc.ClearSelection2(true);
+      var feature = doc.FeatureByPositionReverse(0) as Feature;
+      if (feature == null)
+        return false;
+
+      feature.Select2(false, 0);
+      return true;
+    }
+
+    /// <summary>
+    /// Снимает отпечаток геометрии детали: масса и объём из <c>GetMassProperties2</c>
+    /// (индексы 5 и 3), габариты — из <c>IPartDoc.GetPartBox(true)</c>.
+    /// </summary>
+    /// <param name="doc">Документ детали.</param>
+    /// <param name="fingerprint">Отпечаток (при успехе).</param>
+    /// <param name="error">Текст ошибки при неудаче.</param>
+    /// <returns><c>true</c>, если отпечаток снят.</returns>
+    private static bool TryComputeFingerprint(ModelDoc2 doc, out CadFingerprint fingerprint, out string error)
+    {
+      fingerprint = null;
+      error = null;
+
+      // Сигнатура PIA: GetMassProperties2(ref Int32 Status) — статус передаётся по ссылке.
+      int status = 0;
+      var properties = doc.GetMassProperties2(ref status) as double[];
+      if (properties == null || properties.Length < 6)
+      {
+        error = "GetMassProperties2 не вернул массив свойств (status=" + status + ")";
+        return false;
+      }
+
+      var part = doc as PartDoc;
+      if (part == null)
+      {
+        error = "документ не является деталью";
+        return false;
+      }
+
+      var box = part.GetPartBox(true) as double[];
+      if (box == null || box.Length < 6)
+      {
+        error = "GetPartBox не вернул габариты детали";
+        return false;
+      }
+
+      double mass = properties[5];
+      double volume = properties[3];
+      double bboxX = box[3] - box[0];
+      double bboxY = box[4] - box[1];
+      double bboxZ = box[5] - box[2];
+
+      fingerprint = new CadFingerprint
+      {
+        Mass = mass,
+        Volume = volume,
+        BboxX = bboxX,
+        BboxY = bboxY,
+        BboxZ = bboxZ,
+        Raw = CadFingerprintRules.Format(mass, volume, bboxX, bboxY, bboxZ)
+      };
+      return true;
+    }
+
+    /// <summary>
+    /// Берёт последний непустой <c>fingerprint_after</c> из операций лога — эталон
+    /// для сравнения после реплея всей сессии.
+    /// </summary>
+    /// <param name="parsed">Разобранный лог сессии.</param>
+    /// <returns>Отпечаток-эталон либо <c>null</c>, если в логе его нет.</returns>
+    private static CadFingerprint FindExpectedFingerprint(CadParseResult parsed)
+    {
+      CadFingerprint expected = null;
+      if (parsed == null)
+        return null;
+
+      foreach (CadLogRecord record in parsed.Operations)
+      {
+        if (record.FingerprintAfter != null && !record.FingerprintAfter.IsEmpty)
+          expected = record.FingerprintAfter;
+      }
+
+      return expected;
+    }
+
+    /// <summary>Дописывает ошибки шага с префиксом номера операции.</summary>
+    /// <param name="outcome">Результат реплея.</param>
+    /// <param name="seq">Номер операции.</param>
+    /// <param name="errors">Тексты ошибок.</param>
+    private static void AddStepErrors(CadReplayOutcome outcome, int seq, IEnumerable<string> errors)
+    {
+      foreach (string error in errors)
+      {
+        if (!string.IsNullOrEmpty(error))
+          outcome.Errors.Add("seq " + seq + ": " + error);
+      }
+    }
+
+    /// <summary>Закрывает документ реплея без сохранения.</summary>
+    /// <param name="doc">Документ детали либо <c>null</c>.</param>
+    private void CloseDocument(ModelDoc2 doc)
+    {
+      if (doc == null || _sw == null)
+        return;
+
+      try
+      {
+        string title = doc.GetTitle();
+        if (!string.IsNullOrEmpty(title))
+          _sw.CloseDoc(title);
+      }
+      catch (Exception ex)
+      {
+        Logger.Warning("CadReplay: CloseDoc — " + ex.Message);
+      }
+    }
+
+    /// <summary>
+    /// Проставляет время результата и дописывает его в <c>replay_results.jsonl</c>.
+    /// Сбой записи не отменяет результат.
+    /// </summary>
+    /// <param name="outcome">Результат реплея.</param>
+    private void Record(CadReplayOutcome outcome)
+    {
+      if (outcome == null)
+        return;
+
+      outcome.TimestampUtc = CadReplayResultsLog.CurrentTimestampUtc();
+
+      if (string.IsNullOrEmpty(_resultsLogPath))
+        return;
+
+      if (!CadReplayResultsLog.Append(_resultsLogPath, outcome))
+        Logger.Warning("CadReplay: не удалось дописать результат в " + _resultsLogPath);
+    }
+  }
+}
