@@ -236,5 +236,61 @@ namespace Velum.ReactiveCore.Tests
       Assert.True(VelumDxfGeometryStampRules.ShouldRecomputeGeometryFingerprint(
           cachedStamp: 0, currentStamp: 4271));
     }
+
+    // --- ShouldWriteDxfPendingAfterAbsorbedSave (Случай 96) ---
+
+    [Fact]
+    public void AbsorbedSave_CutHoleChangedFingerprint_WritesPending()
+    {
+      // Случай 96: экспорт DXF → вырез отверстия → «Сохранить». Правка пришла до rebuild,
+      // live-гейт её пропустил, absorb-окно к Save ещё поднято. Отпечаток разошёлся —
+      // pending обязан быть дописан, а не затёрт перифинализацией штампов.
+      Assert.True(VelumDxfGeometryStampRules.ShouldWriteDxfPendingAfterAbsorbedSave(
+          wasAbsorbingExportDirty: true,
+          geometryChangedBeforeSave: true,
+          isFlatPatternFoldOnlyChange: false,
+          isActiveConfigurationOnlyChange: false));
+    }
+
+    [Fact]
+    public void AbsorbedSave_NoGeometryChange_FinalizesStampsWithoutPending()
+    {
+      // Save сразу после экспорта, правок не было — прежнее поведение: перифинализация,
+      // pending не пишем (иначе ложное «DXF устарел»).
+      Assert.False(VelumDxfGeometryStampRules.ShouldWriteDxfPendingAfterAbsorbedSave(
+          wasAbsorbingExportDirty: true,
+          geometryChangedBeforeSave: false,
+          isFlatPatternFoldOnlyChange: false,
+          isActiveConfigurationOnlyChange: false));
+    }
+
+    [Fact]
+    public void AbsorbedSave_FoldOrConfigOnlyChange_DoesNotWritePending()
+    {
+      // Fold/unfold развёртки и смена активной конфигурации DXF-геометрию не меняют
+      // (E37-щиты) — даже если отпечаток формально разошёлся.
+      Assert.False(VelumDxfGeometryStampRules.ShouldWriteDxfPendingAfterAbsorbedSave(
+          wasAbsorbingExportDirty: true,
+          geometryChangedBeforeSave: true,
+          isFlatPatternFoldOnlyChange: true,
+          isActiveConfigurationOnlyChange: false));
+
+      Assert.False(VelumDxfGeometryStampRules.ShouldWriteDxfPendingAfterAbsorbedSave(
+          wasAbsorbingExportDirty: true,
+          geometryChangedBeforeSave: true,
+          isFlatPatternFoldOnlyChange: false,
+          isActiveConfigurationOnlyChange: true));
+    }
+
+    [Fact]
+    public void AbsorbedSave_NotAbsorbing_RuleDoesNotApply()
+    {
+      // Вне absorb-окна этим правилом не пользуемся — ветка ShouldWriteDxfPendingAfterSave.
+      Assert.False(VelumDxfGeometryStampRules.ShouldWriteDxfPendingAfterAbsorbedSave(
+          wasAbsorbingExportDirty: false,
+          geometryChangedBeforeSave: true,
+          isFlatPatternFoldOnlyChange: false,
+          isActiveConfigurationOnlyChange: false));
+    }
   }
 }

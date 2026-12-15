@@ -247,8 +247,9 @@ namespace Velum.ReactiveCore
     /// открытии детали в контексте сборки) геометрию не меняет, но SolidWorks поднимает
     /// <c>GetUpdateStamp</c> и помечает деталь грязной; форс pending из Случая 56
     /// превращал это в ложное устаревание и зацикливал экспорт (regen сборки → regen детали
-    /// → pending → «устарел» → …). Regen переснимает baseline и сбрасывает absorb regen-после-Save,
-    /// но pending не пишет.
+    /// → pending → «устарел» → …). Regen переснимает fold/config-baseline и сбрасывает
+    /// absorb regen-после-Save, но pending не пишет; baseline отпечатка геометрии regen
+    /// НЕ переснимает (инварианта Случая 96: baseline = момент последнего экспорта DXF).
     /// </para>
     /// </summary>
     /// <param name="modelDoc">Деталь, для которой пришло событие Modify/Regen.</param>
@@ -321,7 +322,9 @@ namespace Velum.ReactiveCore
       }
 
       // Случай 62 — надёжный live-гейт. Решает НЕ geometryEdited, а расхождение отпечатка
-      // геометрии (эскизы + квантованный объём) с baseline, снятым на Save/экспорте:
+      // геометрии (эскизы + состав фич + квантованный объём) с baseline, снятым на экспорте
+      // или при первом контакте (инварианта Случая 96 — на Save/после записи pending НЕ
+      // переснимается):
       //  - «Обновить» в детали и regen-каскад сборки через edit-target геометрию не меняют —
       //    отпечаток равен baseline, pending не пишем (снимает обе фазы бага);
       //  - genuine-правка (эскиз/перемещение/радиус/толщина) меняет отпечаток — пишем pending.
@@ -359,9 +362,23 @@ namespace Velum.ReactiveCore
           _geometryPendingStampSyncDepth--;
       }
 
-      // Pending записан — отпечаток теперь актуален как новый baseline: иначе следующая
-      // regen-серия с тем же отпечатком снова пыталась бы писать pending (COM-шум).
-      CapturePartGeometryFingerprintBaseline(modelDoc);
+      // Случай 96: baseline НЕ переснимаем после записи pending.
+      //
+      // Раньше здесь был CapturePartGeometryFingerprintBaseline (Случай 62, мотив «иначе
+      // regen-серия снова пыталась бы писать pending»). Это ломало genuine-правку:
+      //   1) правка (вырез/бобышка) → гейт diverged=YES → pending записан;
+      //   2) baseline подвинут на текущий отпечаток;
+      //   3) rebuild-regen ТОГО ЖЕ цикла правки приходит со fingerprint == baseline →
+      //      ветка «regen-шум» → ClearDxfPendingIfStale → pending > export → стирает
+      //      только что записанный genuine-pending. Метрика молчала (см. лог 09:22:00).
+      //
+      // Инварианта Случая 96: baseline = отпечаток геометрии на момент ПОСЛЕДНЕГО ЭКСПОРТА
+      // DXF (пересъём только в ArmAfterDxfExport и при первом контакте). Тогда
+      // fingerprint == baseline честно значит «с экспорта ничего не менялось» → pending
+      // протух, стирать можно; fingerprint != baseline → «менялось» → pending законен.
+      // Повторная запись pending идемпотентна (TrySyncPendingGeometryStamp сверяет
+      // existingPending и не понижает), поэтому «COM-шум» из мотива Случая 62 безвреден,
+      // а стирание genuine-pending — фатально.
     }
 
     /// <summary>
@@ -788,8 +805,10 @@ namespace Velum.ReactiveCore
         bool foldOnlyChange = IsFlatPatternFoldOnlyChange(modelDoc);
         bool configOnlyChange = TryAbsorbActiveConfigurationChange(modelDoc);
 
-        // Случай 62: запоминаем расхождение отпечатка ДО пересъёма baseline, иначе baseline
-        // обновится на текущее состояние и post-save гейт всегда даст false (регресс Случая 57).
+        // Случай 62: фиксируем расхождение отпечатка до всех веток дожима — post-save гейт
+        // должен видеть genuine-правку, пришедшую внутри save-контура (регресс Случая 57).
+        // Случай 96: baseline на Save больше не переснимается (инварианта «baseline = момент
+        // экспорта»), поэтому этот вызов — единственный источник знания «менялось ли с экспорта».
         bool geometryChangedBeforeSave = ShouldWritePendingByGeometryFingerprint(modelDoc);
 
         _partDirtyBeforeSave = false;
@@ -804,13 +823,54 @@ namespace Velum.ReactiveCore
 
         CaptureFlatPatternFoldSignature(modelDoc);
 
-        // Случай 62: после Save деталь чиста — текущий отпечаток геометрии становится новым
-        // baseline. Следующий regen-каскад сборки («Обновить» при возврате в сборку, фаза 2)
-        // сравнит отпечаток с этим baseline: геометрия та же → pending не пишем.
-        CapturePartGeometryFingerprintBaseline(modelDoc);
+        // Случай 96 (продолжение 2): baseline на Save НЕ переснимаем. Инварианта та же,
+        // что в NotifyPartGeometryModified: baseline = отпечаток геометрии на момент
+        // ПОСЛЕДНЕГО ЭКСПОРТА DXF (пересъём только в ArmAfterDxfExport и при первом
+        // контакте). Пересъём на Save создавал второе окно стирания: genuine-правка уже
+        // записала pending (baseline ещё = экспортному отпечатку), Save сдвигал baseline
+        // на текущее состояние, а первый же regen после Save («Обновить», каскад сборки —
+        // фаза 2 Случая 62) приходил с fingerprint == baseline → ClearDxfPendingIfStale
+        // стирал законный pending (pending > export). С инвариантом «baseline = экспорт»
+        // regen после Save даёт diverged=YES → запись pending идемпотентна, стирание
+        // невозможно; каскад без правки геометрии по-прежнему даёт diverged=no.
 
         if (wasAbsorbing)
         {
+            // Случай 96: absorb-окно экспорта ещё поднято, но отпечаток геометрии до
+            // пересъёма baseline разошёлся — genuine-правка (вырез/отверстие, радиус,
+            // толщина) пришла до rebuild и live-гейтом была пропущена. Безусловная
+            // перифинализация здесь стёрла бы единственное свидетельство изменения
+            // (pending = export) — метрика «DXF устарел» молчала бы навсегда, в том
+            // числе после «Сохранить» и «Обновить». Сначала дописываем pending.
+            if (VelumDxfGeometryStampRules.ShouldWriteDxfPendingAfterAbsorbedSave(
+                    wasAbsorbingExportDirty: true,
+                    geometryChangedBeforeSave: geometryChangedBeforeSave,
+                    isFlatPatternFoldOnlyChange: foldOnlyChange,
+                    isActiveConfigurationOnlyChange: configOnlyChange))
+            {
+                string pendingConfigName =
+                    VelumDxfArtifactResolver.TryResolveDefaultExportConfigurationName(modelDoc);
+
+                bool pendingWritten = false;
+                RunWithGeometryPendingStampSyncSuppressed(() =>
+                    pendingWritten = TrySyncPendingGeometryStamp(modelDoc, pendingConfigName, out _));
+
+                if (pendingWritten)
+                {
+                    // Baseline не переснимаем (инварианта Случая 96: baseline = момент
+                    // экспорта) — повторный regen-каскад увидит diverged=YES и идемпотентно
+                    // подтвердит pending, а ClearDxfPendingIfStale его не сотрёт.
+                    Logger.Info(
+                        "Velum DXF pending after absorbed save (geometry changed before save, " +
+                        "absorb window was still armed)");
+                    return true;
+                }
+
+                Logger.Info(
+                    "Velum DXF pending after absorbed save FAILED (stamp write rejected), " +
+                    "falling back to stamp finalization");
+            }
+
             bool finalized = false;
             RunWithGeometryPendingStampSyncSuppressed(() =>
             {
@@ -1438,9 +1498,92 @@ _trackedDrawingDocKey = null;
     }
 
     /// <summary>
-    /// Комбинированный отпечаток геометрии детали (Случай 62) — эскизы + квантованный объём.
-    /// Токен эскизов ловит перемещение/изменение элементов; квантованный объём дополняет его
-    /// для add-правки радиуса/толщины, которая эскизы не меняет, но меняет mass-property.
+    /// Токен состава дерева фич детали (Случай 96): имя + тип + suppression каждой фичи
+    /// верхнего уровня. Добавление/удаление фичи (эскиз отверстия + «Вырезать», эскиз
+    /// бобышки + «Вытянуть») меняет его надёжно, в отличие от двух прежних каналов:
+    ///  - токен эскизов хеширует только <c>GetSketchPoints2()</c> — окружность/дуга
+    ///    (эллиптическая/коническая сущность) точек не имеет и токен не меняет;
+    ///  - квантованный объём (<c>volume * 1e9</c> в метрах³) на малом вырезе утонул в
+    ///    погрешности COM mass-property и «дрейфует» между пересчётами regen.
+    /// Имя фичи при добавлении получает rebuild, а тип/suppression — от самого события,
+    /// поэтому токен не зависит от того, успел ли прийти regen к моменту замера.
+    /// Запись свойств экспорта состав дерева не меняет — baseline не «сдвигает».
+    /// </summary>
+    private static long ComputePartFeatureTreeToken(ModelDoc2 modelDoc)
+    {
+      unchecked
+      {
+        long hash = 29L;
+        if (modelDoc == null)
+          return hash;
+
+        try
+        {
+          Feature feat = modelDoc.FirstFeature() as Feature;
+          int guard = 0;
+          while (feat != null && guard++ < 512)
+          {
+            hash = hash * 31L + HashFeatureIdentity(feat);
+            feat = feat.GetNextFeature() as Feature;
+          }
+        }
+        catch
+        {
+        }
+
+        return hash;
+      }
+    }
+
+    /// <summary>
+    /// Идентификация одной фичи для <see cref="ComputePartFeatureTreeToken"/>: имя, тип
+    /// (<c>Feature.GetTypeId</c>) и флаг подавления. Все чтения — в try/catch: сбой COM
+    /// не должен ронять поток событий SolidWorks.
+    /// </summary>
+    private static long HashFeatureIdentity(Feature feature)
+    {
+      unchecked
+      {
+        long hash = 5L;
+        if (feature == null)
+          return hash;
+
+        try
+        {
+          hash = hash * 31L + HashNormalizedString((feature.Name ?? string.Empty).Trim());
+        }
+        catch
+        {
+        }
+
+        try
+        {
+          // Тип фичи — строка (<c>IFeature.GetTypeName</c>, напр. "Cut-Extrude", "Boss-Extrude",
+          // "BaseFlange"). Численного <c>GetTypeId</c> в PIA 32.x нет (CS1061), тип именно строковый.
+          hash = hash * 31L + HashNormalizedString(feature.GetTypeName() ?? string.Empty);
+        }
+        catch
+        {
+        }
+
+        try
+        {
+          hash = hash * 31L + (feature.IsSuppressed() ? 1 : 0);
+        }
+        catch
+        {
+        }
+
+        return hash;
+      }
+    }
+
+    /// <summary>
+    /// Комбинированный отпечаток геометрии детали (Случай 62, дополнен Случаем 96) —
+    /// состав дерева фич + токены эскизов + квантованный объём.
+    /// Состав фич ловит добавление/удаление выреза и бобышки; токен эскизов — перемещение
+    /// и изменение элементов эскиза; квантованный объём — add-правку радиуса/толщины,
+    /// которая эскизы не меняет, но меняет mass-property.
     /// Объём квантуется грубо (<c>volume * 1e9</c>), чтобы не ложно срабатывать на COM-шум
     /// regen при неизменной геометрии (на regen «Обновить» объём постоянен).
     /// Только для одной детали / edit-target — дерево сборки не обходится.
@@ -1450,6 +1593,7 @@ _trackedDrawingDocKey = null;
       unchecked
       {
         long hash = ComputePartGeometryToken(modelDoc);
+        hash = hash * 31L + ComputePartFeatureTreeToken(modelDoc);
 
         double volume = TryReadPartVolume(modelDoc);
         long volumeBucket =
@@ -1485,9 +1629,10 @@ _trackedDrawingDocKey = null;
     }
 
     /// <summary>
-    /// Снимает baseline отпечатка геометрии детали на текущем <c>GetUpdateStamp</c>
-    /// (Случай 62): вызывается на Save/экспорте и после фактической записи pending.
-    /// Первый контакт (baseline не был известен) тоже фиксирует baseline, не порождая pending.
+    /// Снимает baseline отпечатка геометрии детали на текущем <c>GetUpdateStamp</c>.
+    /// Вызывается ТОЛЬКО на DXF-экспорте (<see cref="ArmAfterDxfExport"/>) и при первом
+    /// контакте с документом (инварианта Случая 96: baseline = отпечаток геометрии на
+    /// момент последнего экспорта). Первый контакт фиксирует baseline, не порождая pending.
     /// </summary>
     private static void CapturePartGeometryFingerprintBaseline(ModelDoc2 modelDoc)
     {
@@ -1506,6 +1651,21 @@ _trackedDrawingDocKey = null;
       _partGeometryFingerprintCached = fingerprint;
       _partGeometryFingerprintBaseline = fingerprint;
       _partGeometryFingerprintBaselineKnown = true;
+
+      // Диагностика Случая 96: по этой строке видно, какой отпечаток стал baseline и из
+      // каких каналов он собран (эскизы / состав фич / объём). Без неё нельзя различить
+      // «гейт не увидел правку» и «правка пришла до rebuild».
+      long baseSketch = ComputePartGeometryToken(modelDoc);
+      long baseTree = ComputePartFeatureTreeToken(modelDoc);
+      long baseVol = QuantizeVolumeBucket(TryReadPartVolume(modelDoc));
+
+      Logger.Info(
+          "Velum DXF fingerprint baseline captured: doc=" + key +
+          " stamp=" + currentStamp.ToString(CultureInfo.InvariantCulture) +
+          " fp=" + fingerprint.ToString(CultureInfo.InvariantCulture) +
+          " sketch=" + baseSketch.ToString(CultureInfo.InvariantCulture) +
+          " tree=" + baseTree.ToString(CultureInfo.InvariantCulture) +
+          " vol=" + baseVol.ToString(CultureInfo.InvariantCulture));
     }
 
     /// <summary>
@@ -1530,10 +1690,47 @@ _trackedDrawingDocKey = null;
       }
 
       long current = GetOrRefreshGeometryFingerprint(modelDoc, key, currentStamp);
-      return VelumDxfGeometryStampRules.ShouldWriteDxfPendingOnGeometryFingerprint(
+
+      bool diverged = VelumDxfGeometryStampRules.ShouldWriteDxfPendingOnGeometryFingerprint(
           baselineKnown: true,
           baselineFingerprint: _partGeometryFingerprintBaseline,
           currentFingerprint: current);
+
+      // Диагностика Случая 96: при «метрика молчит» по этой строке видно, разошёлся ли
+      // отпечаток и в каком именно канале — baseline (складывается в _partGeometryFingerprintBaseline)
+      // против текущего. Пишем один раз на деталь, чтобы не засорять лог на каждом событии.
+      if (diverged || !string.Equals(_dxfFingerprintMismatchLoggedKey, key, StringComparison.Ordinal))
+      {
+        Logger.Info(
+            "Velum DXF fingerprint gate: doc=" + key +
+            " stamp=" + currentStamp.ToString(CultureInfo.InvariantCulture) +
+            " diverged=" + (diverged ? "yes" : "no") +
+            " baseline=" + _partGeometryFingerprintBaseline.ToString(CultureInfo.InvariantCulture) +
+            " current=" + current.ToString(CultureInfo.InvariantCulture) +
+            " curSketch=" + ComputePartGeometryToken(modelDoc).ToString(CultureInfo.InvariantCulture) +
+            " curTree=" + ComputePartFeatureTreeToken(modelDoc).ToString(CultureInfo.InvariantCulture) +
+            " curVol=" + QuantizeVolumeBucket(TryReadPartVolume(modelDoc)).ToString(CultureInfo.InvariantCulture));
+        _dxfFingerprintMismatchLoggedKey = key;
+      }
+
+      return diverged;
+    }
+
+    /// <summary>
+    /// Ключ документа, для которого уже записана диагностика расхождения отпечатка
+    /// (Случай 96). Пишем один раз на деталь, чтобы не засорять лог на каждом событии.
+    /// </summary>
+    private static string _dxfFingerprintMismatchLoggedKey;
+
+    /// <summary>
+    /// Квантованный bucket объёма детали для диагностики отпечатка (Случай 96):
+    /// та же формула, что в <see cref="ComputePartGeometryFingerprint"/>.
+    /// </summary>
+    private static long QuantizeVolumeBucket(double volume)
+    {
+      return double.IsNaN(volume) || double.IsInfinity(volume)
+          ? 0L
+          : (long)Math.Round(volume * 1e9);
     }
 
     /// <summary>

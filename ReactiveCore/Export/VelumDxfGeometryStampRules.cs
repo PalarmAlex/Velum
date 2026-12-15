@@ -121,6 +121,48 @@ namespace Velum.ReactiveCore.Export
     }
 
     /// <summary>
+    /// Нужно ли после Save дописать DXF pending, если absorb-окно экспорта ещё было активно
+    /// (Случай 96).
+    /// <para>
+    /// Branch «после Save при absorb» раньше безусловно перифинализировал штампы
+    /// (<c>pending = export</c>) и игнорировал <c>geometryChangedBeforeSave</c>. Genuine-правка,
+    /// пришедшая до rebuild (добавление выреза/отверстия: <c>ModifyNotify</c> со СТАРЫМ
+    /// отпечатком), live-гейт пропускал; absorb к моменту Save оставался поднятым — и Save
+    /// стирал единственное свидетельство изменения геометрии. Метрика молчала навсегда,
+    /// в том числе после «Сохранить» и «Обновить» (regen отпечаток не меняет).
+    /// </para>
+    /// <para>
+    /// Дискриминатор тот же, что в не-absorb ветке: расхождение отпечатка геометрии,
+    /// снятое ДО пересъёма baseline. Fold/unfold и смена активной конфигурации
+    /// DXF-геометрию не меняют — pending не пишем.
+    /// </para>
+    /// </summary>
+    /// <param name="wasAbsorbingExportDirty">Absorb-окно DXF-экспорта было активно на момент Save.</param>
+    /// <param name="geometryChangedBeforeSave">
+    /// Отпечаток геометрии до пересъёма baseline разошёлся с ним — genuine-правка была.
+    /// </param>
+    /// <param name="isFlatPatternFoldOnlyChange">Изменилась только сигнатура fold развёртки.</param>
+    /// <param name="isActiveConfigurationOnlyChange">Сменилась только активная конфигурация.</param>
+    /// <returns>true — нужно дописать pending вместо перифинализации штампов.</returns>
+    internal static bool ShouldWriteDxfPendingAfterAbsorbedSave(
+        bool wasAbsorbingExportDirty,
+        bool geometryChangedBeforeSave,
+        bool isFlatPatternFoldOnlyChange,
+        bool isActiveConfigurationOnlyChange)
+    {
+      if (!wasAbsorbingExportDirty)
+        return false;
+
+      if (!geometryChangedBeforeSave)
+        return false;
+
+      if (isFlatPatternFoldOnlyChange || isActiveConfigurationOnlyChange)
+        return false;
+
+      return true;
+    }
+
+    /// <summary>
     /// Надёжный live-гейт записи DXF pending-штампа (Случай 62): писать pending только если
     /// комбинированный отпечаток геометрии (эскизы + квантованный объём) отличается от
     /// baseline, снятого на последнем Save/экспорте.
