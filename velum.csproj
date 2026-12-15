@@ -195,6 +195,9 @@
     <Compile Include="ReactiveCore\Cad\CadReplayPlan.cs" />
     <Compile Include="ReactiveCore\Cad\CadReplayResultsLog.cs" />
     <Compile Include="ReactiveCore\Cad\CadReplayGeometryRules.cs" />
+    <Compile Include="ReactiveCore\Cad\CadSessionLogRules.cs" />
+    <Compile Include="ReactiveCore\Cad\CadSessionLogWriter.cs" />   
+    <Compile Include="ReactiveCore\Cad\CadSessionCapture.cs" />
     <Compile Include="ReactiveCore\Cad\CadReplayEngine.cs" />
     <Compile Include="Isida\VelumIsidaHost.cs" />
     <Compile Include="Isida\VelumProblemContextHint.cs" />
@@ -549,6 +552,7 @@
     </Compile>
     <Compile Include="Common\ProductRegistry\VelumProductRegistryReportHtmlBuilder.cs" />
     <Compile Include="Common\Cad\VelumCadReplayQuickRun.cs" />
+    <Compile Include="Common\Cad\VelumCadSessionCaptureHost.cs" />
     <Compile Include="Common\Logs\VelumLogEntries.cs" />
     <Compile Include="Common\Logs\VelumLogFileSessionDeletion.cs" />
     <Compile Include="Common\Logs\VelumLogFileSessions.cs" />

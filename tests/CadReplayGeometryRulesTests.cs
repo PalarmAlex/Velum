@@ -237,6 +237,16 @@ namespace Velum.ReactiveCore.Tests
       Assert.Equal(10, CadReplayGeometryRules.InputDimensionValueOnCreateToggle);
       Assert.Equal(0.005, CadReplayGeometryRules.DimensionPlacementOffsetMeters);
       Assert.Equal(1e-9, CadReplayGeometryRules.DegenerateSegmentToleranceMeters);
+      Assert.Equal("Boss-Extrude", CadReplayGeometryRules.BossExtrudeTypeName);
+      Assert.Equal("Cut-Extrude", CadReplayGeometryRules.CutExtrudeTypeName);
+    }
+
+    [Fact]
+    public void ResolveFeatureOp_MapsCutAndExtrude()
+    {
+      // Слой 2: логгер живой сессии пишет op признака по признаку выреза.
+      Assert.Equal("feature.cut", CadReplayGeometryRules.ResolveFeatureOp(true));
+      Assert.Equal("feature.extrude", CadReplayGeometryRules.ResolveFeatureOp(false));
     }
 
     [Theory]

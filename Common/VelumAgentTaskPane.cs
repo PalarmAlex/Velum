@@ -129,6 +129,7 @@ namespace Velum.UI
       _flowHeaderHomeoButtons.Controls.Add(_btnHeaderHelp);
       ConfigureLogsButton();
       ConfigureCadReplayButton();
+      ConfigureCadLogButton();
       Load += VelumAgentTaskPane_Load;
       if (_txtMessageInput != null)
         _txtMessageInput.EnterRequested += OnMessageInputEnterRequested;
@@ -174,6 +175,11 @@ namespace Velum.UI
         _btnHeaderVelumProjectSettings.Click -= OnHeaderVelumProjectSettingsClick;
       if (_btnHeaderCadReplay != null)
         _btnHeaderCadReplay.Click -= OnCadReplayClick;
+      if (_btnHeaderCadLog != null)
+      {
+        _btnHeaderCadLog.Click -= OnCadLogClick;
+        _btnHeaderCadLog.MouseUp -= OnCadLogMouseUp;
+      }
       if (_btnToggleParamsAndStyles != null)
         _btnToggleParamsAndStyles.Click -= OnToggleParamsAndStylesClick;
       VelumSolidEnvironmentBridge.SolidCommandBufferChanged -= OnSolidCommandBufferChanged;
@@ -1787,6 +1793,82 @@ namespace Velum.UI
     }
 
     /// <summary>
+    /// Кнопка «CadLog» в шапке: запись живой Cad-сессии (Слой 2 ТЗ
+    /// <c>velum_tz_cadops_replay.md</c>). Левый клик — старт/стоп сессии, правый —
+    /// меню с пометкой ручной правки (<c>manual_patch</c>).
+    /// </summary>
+    private void ConfigureCadLogButton()
+    {
+      if (_btnHeaderCadLog == null)
+        return;
+      _btnHeaderCadLog.Text = string.Empty;
+      _btnHeaderCadLog.UseVisualStyleBackColor = true;
+      _btnHeaderCadLog.Cursor = Cursors.Hand;
+      _btnHeaderCadLog.TabStop = false;
+      Image icon = TryLoadHeaderIcon("Graf.png");
+      if (icon != null)
+      {
+        _btnHeaderCadLog.Image = icon;
+        _btnHeaderCadLog.ImageAlign = ContentAlignment.MiddleCenter;
+      }
+      else
+      {
+        _btnHeaderCadLog.Text = "L";
+      }
+
+      _btnHeaderCadLog.Click -= OnCadLogClick;
+      _btnHeaderCadLog.Click += OnCadLogClick;
+      _btnHeaderCadLog.MouseUp -= OnCadLogMouseUp;
+      _btnHeaderCadLog.MouseUp += OnCadLogMouseUp;
+
+      if (_parameterToolTip != null)
+        _parameterToolTip.SetToolTip(_btnHeaderCadLog,
+            "CadLog: записывать живую Cad-сессию в лог velum.cadlog/1.0 (ЛКМ — старт/стоп, ПКМ — ручная правка)");
+    }
+
+    private void OnCadLogClick(object sender, EventArgs e)
+    {
+      VelumCadSessionCaptureHost.Toggle(FindForm());
+      RefreshCadLogButtonState();
+    }
+
+    /// <summary>ПКМ по «CadLog» — меню: пометить ручную правку мимо DSL.</summary>
+    private void OnCadLogMouseUp(object sender, MouseEventArgs e)
+    {
+      if (e.Button != MouseButtons.Right)
+        return;
+
+      using (var menu = new ContextMenuStrip())
+      {
+        var patch = new ToolStripMenuItem("Ручная правка (manual_patch)");
+        patch.Click += OnCadLogManualPatchClick;
+        menu.Items.Add(patch);
+        menu.Show(_btnHeaderCadLog, e.Location);
+      }
+    }
+
+    private void OnCadLogManualPatchClick(object sender, EventArgs e)
+    {
+      VelumCadSessionCaptureHost.MarkManualPatch(FindForm(), "правка мимо DSL");
+      RefreshCadLogButtonState();
+    }
+
+    /// <summary>
+    /// Вид кнопки «CadLog» зависит от того, идёт ли запись сессии: подпись
+    /// подсказки меняется, чтобы оператор видел текущее состояние.
+    /// </summary>
+    private void RefreshCadLogButtonState()
+    {
+      if (_btnHeaderCadLog == null || _parameterToolTip == null)
+        return;
+
+      string tip = VelumCadSessionCaptureHost.IsRunning
+          ? "CadLog: запись идёт (ЛКМ — остановить, ПКМ — ручная правка)"
+          : "CadLog: записывать живую Cad-сессию в лог velum.cadlog/1.0 (ЛКМ — старт/стоп, ПКМ — ручная правка)";
+      _parameterToolTip.SetToolTip(_btnHeaderCadLog, tip);
+    }
+
+    /// <summary>
     /// Видимость шапки: команды Velum, строка состояния и кнопки Н/В.
     /// </summary>
     private void ApplyHeaderChromeForCurrentMode()
@@ -1852,6 +1934,8 @@ namespace Velum.UI
       // «Логи» доступны всегда, независимо от состояния пульсации.
       if (_btnHeaderLogs != null)
         _btnHeaderLogs.Enabled = true;
+
+      RefreshCadLogButtonState();
     }
 
     private void OnHeaderVelumPulseStartClick(object sender, EventArgs e)

@@ -41,6 +41,19 @@ namespace Velum.ReactiveCore
     /// <summary>Тип выбираемого объекта в <c>SelectByID2</c> (имя опорной плоскости).</summary>
     internal const string PlaneSelectionType = "PLANE";
 
+    /// <summary>
+    /// <c>GetTypeName()</c> выдавливания материала в дереве фич (<c>Boss-Extrude</c>).
+    /// В отличие от <see cref="SketchTypeName"/> (<c>GetTypeName2()</c>) это имя несёт
+    /// различие «бобышка/вырез», поэтому логгер живой сессии берёт признак выреза из него.
+    /// </summary>
+    internal const string BossExtrudeTypeName = "Boss-Extrude";
+
+    /// <summary>
+    /// <c>GetTypeName()</c> выреза выдавливанием в дереве фич (<c>Cut-Extrude</c>).
+    /// См. <see cref="BossExtrudeTypeName"/>.
+    /// </summary>
+    internal const string CutExtrudeTypeName = "Cut-Extrude";
+
     /// <summary>Тип выбираемого объекта в <c>SelectByID2</c> (сегмент эскиза).</summary>
     internal const string SketchSegmentSelectionType = "SKETCHSEGMENT";
 
@@ -482,6 +495,23 @@ namespace Velum.ReactiveCore
               NumberStyles.Float,
               CultureInfo.CurrentCulture,
               out valueMm);
+    }
+
+    /// <summary>
+    /// Имя операции DSL для фичи, созданной из эскиза: эскизный профиль —
+    /// <c>feature.extrude</c>, вырез — <c>feature.cut</c>.
+    /// </summary>
+    /// <remarks>
+    /// Отличить «бобышку» от «выреза» по <c>GetTypeName2()</c> нельзя: оба дают
+    /// <see cref="SketchTypeName"/>. Различие несёт только вызывающий код (логгер
+    /// берёт его из события, реплей — из поля <c>op</c> лога), поэтому правило сведено
+    /// к выбору по признаку, а не по типу фичи.
+    /// </remarks>
+    /// <param name="isCut">Признак выреза.</param>
+    /// <returns>Имя операции DSL.</returns>
+    internal static string ResolveFeatureOp(bool isCut)
+    {
+      return isCut ? "feature.cut" : "feature.extrude";
     }
   }
 }
