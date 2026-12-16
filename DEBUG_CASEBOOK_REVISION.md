@@ -835,3 +835,63 @@
 7. Гейт этапа 7 подтверждён живым прогоном: сессия `s_20261216_0815` — заголовок с `imageId: "183"`, provenance-запись, эпизод 7 (`TriggerId=26`, `ActionId=183`) в `episodic_tree.dat`, образ 183 в `action_images.dat`. Живой образ 183 не переписывался; новый прогон запишет санитизированный `fingerprint`.
 
 **Сборка/тесты:** `tools\Build-Velum.ps1 Debug` → EXIT=0; `dotnet test tests\Velum.ReactiveCore.Tests.csproj --no-restore` → **980/980**; ISIDA — сборка 0/0, `dotnet test tests\Isida.Tests\Isida.Tests.csproj` → 883/883.
+
+### 2026-12-16 — Случай 110, эвристика E171 (живой прогон Слоя 2: деталь и вырез окна не записаны — 0 операций; съём по событиям/тактам не сработал)
+
+1. Номер случая 110 и эвристики E171 свободны (последние занятые — 109 и E170; проверено поиском по всем `DEBUG_CASEBOOK_*.md`). Коллизий CB1/CB2/CB3 нет.
+2. E171 не противоречит существующим эвристикам: E170 — про подключение правила в рабочий путь, E167 — про полноту сериализации DSL, E166 — про эталон API SolidWorks; E171 — про **источник истории построения** (дерево фич в финале vs события/такты). Пересечение с E164 (обход дерева `ProfileFeature` при поиске эскиза в реплее) — согласовано: дерево фич уже используется как надёжный источник в реплее, теперь и в логгере.
+3. Тот же симптом не задублирован: случай 108 — дедупликация/вызов сервиса, случай 109 — формат `Params`, случай 110 — пустой лог сессии (съём не сработал).
+4. Якоря кода (правка): `ReactiveCore\Cad\CadSessionCapture.cs` (`CaptureFullHistoryOnUiThread`, `CaptureTree`, `ResolveFeatureTypeName`, поле `_doc`, сброс в `StopOnUiThread`), `Common\Cad\VelumCadSessionCaptureHost.cs` (`Stop` — вызов финального съёма до `FinalizeSessionImage`). Смежные якоря живы: `TryCaptureSketch`, `TryCaptureExtrudeFeature`, `TryCaptureFingerprint`, `CadSessionLogWriter.AppendOperation`/`OperationCount`, `CadSessionImageService.FinalizeSession`, `CadReplayGeometryRules.SketchTypeName`/`ResolveFeatureOp`.
+5. «Трёх заплаток на одну дыру» — нет: один корень (источник истории — события/такты, а не дерево) → финальный обход дерева фич в UI-потоке до создания образа.
+6. Уровень **[B]**: исправление подтверждено сборкой (EXIT=0) и зелёными тестами Velum (980/980), но регресс-тест невозможен без COM SolidWorks (обход дерева фич и `IFeature`-API целиком в COM-обвязке `CadSessionCapture`, чистых правил не добавлено); ожидается живой прогон в SolidWorks.
+7. Гейт этапа 7 не изменился: `CadSessionImageRulesTests` 16 тестов зелёные; после живого прогона ожидается непустой лог (`sketch.create` + `feature.cut`/`feature.extrude`), образ рецепта, `imageId` в заголовке, provenance и эпизод.
+
+**Сборка/тесты:** `tools\Build-Velum.ps1 Debug` → EXIT=0; `dotnet test tests\Velum.ReactiveCore.Tests.csproj --no-restore` → **980/980**.
+
+### 2026-12-16 — Случай 111, эвристика E172 (живой прогон: эскизы пишутся, выдавливание/вырез нет — `GetTypeName2` не даёт имя типа фичи)
+
+1. Номер случая 111 и эвристики E172 свободны (последние занятые — 110 и E171; проверено поиском по всем `DEBUG_CASEBOOK_*.md`). Коллизий CB1/CB2/CB3 нет.
+2. E172 уточняет E171(д) (проставлена пометка `⚠ УТОЧНЕНО случаем 111`) и согласуется с E165 (случай 104: по `GetTypeName2` бобышку и вырез не отличить) и с `VelumExportDocumentationGeometryStampHelper` (тип фичи — `GetTypeName`, «Cut-Extrude»/«Boss-Extrude»).
+3. Тот же симптом не задублирован: случай 110 — пустой лог (съём не сработал), случай 111 — эскизы есть, вытяжки/выреза нет (регрессия распознавания типа фичи в правке случая 110).
+4. Якоря кода (правка): `ReactiveCore\Cad\CadSessionCapture.cs` (`ResolveLegacyTypeName` — `GetTypeName` first; `TryCaptureExtrudeFeature(feature, doc, ...)`: `GetDepth(true)` → `GetDepth(false)` → сквозное условие `GetEndCondition` (1/2/9/11) + `ResolvePartMaxBoxSizeMeters`). Смежные якоря живы: `ResolveFeatureTypeName`, `TryCaptureSketch`, `CadReplayGeometryRules.BossExtrudeTypeName`/`CutExtrudeTypeName`/`SketchTypeName`, `CadLogParser`.
+5. «Трёх заплаток на одну дыру» — нет: один корень (смена источника имени типа фичи в случае 110) → возврат к `GetTypeName()` для вытяжки/выреза + явная глубина для «насквозь».
+6. Уровень **[B]**: сборка EXIT=0, тесты Velum 980/980, но регресс-тест невозможен без COM SolidWorks (тип фичи, глубина, условие завершения — COM-данные); ожидается живой прогон.
+7. Гейт этапа 7 не изменился: `CadSessionImageRulesTests` зелёные; ожидается в живом логе `sketch.create` + `feature.extrude` + `feature.cut`.
+
+**Сборка/тесты:** `tools\Build-Velum.ps1 Debug` → EXIT=0; `dotnet test tests\Velum.ReactiveCore.Tests.csproj --no-restore` → **980/980**.
+
+### 2026-12-16 — Случай 112, эвристика E173 (живой прогон: эскизы пишутся, но `feature.extrude`/`feature.cut` нет; `GetDefinition()` в PIA даёт `IExtrudeFeatureData2`, а не `IExtrudeFeatureData`; тактовый съём дублировал эскизы)
+
+1. Номер случая 112 и эвристики E173 свободны (последние занятые — 111 и E172; проверено поиском по всем `DEBUG_CASEBOOK_*.md`). Коллизий CB1/CB2/CB3 нет.
+2. E173 уточняет E172 (случай 111): имя типа фичи для вытяжки/выреза читается через `GetTypeName()` first (E172), но определение фичи — через `IExtrudeFeatureData2` (новый интерфейс PIA 32.x), а не `IExtrudeFeatureData` (старый). E173 также уточняет E171 (случай 110): тактовый съём по событиям SolidWorks дублирует эскизы, поэтому история построения снимается только финальным обходом дерева.
+3. Тот же симптом не задублирован: случай 110 — пустой лог (съём не сработал), случай 111 — нет вытяжки/выреза (имя типа через `GetTypeName2`), случай 112 — нет вытяжки/выреза (приведение `as IExtrudeFeatureData` даёт null для `IExtrudeFeatureData2`) + дубли эскизов (тактовый съём).
+4. Якоря кода (правка): `ReactiveCore\Cad\CadSessionCapture.cs` (`TryReadExtrudeDepth` — поддержка обоих интерфейсов PIA; `TickOnUiThread` больше не пишет операции — история снимается только финальным обходом дерева). Смежные якоря живы: `ResolveLegacyTypeName`, `CaptureFullHistoryOnUiThread`, `CaptureTree`, `CadReplayGeometryRules.BossExtrudeTypeName`/`CutExtrudeTypeName`/`SketchTypeName`.
+5. «Трёх заплаток на одну дыру» — нет: два независимых бага (приведение интерфейса PIA + дубли тактового съёма) → поддержка обоих интерфейсов + отключение тактового съёма в пользу финального обхода.
+6. Уровень **[B]**: сборка EXIT=0, тесты Velum 980/980, но регресс-тест невозможен без COM SolidWorks (тип фичи, глубина, условие завершения — COM-данные); ожидается живой прогон.
+7. Гейт этапа 7 не изменился: `CadSessionImageRulesTests` зелёные; ожидается в живом логе `sketch.create` + `feature.extrude` + `feature.cut` без дублей.
+
+**Сборка/тесты:** `tools\Build-Velum.ps1 Debug` → EXIT=0; `dotnet test tests\Velum.ReactiveCore.Tests.csproj --no-restore` → **980/980**.
+
+### 2026-12-16 — Случай 113, эвристика E174 (живой прогон: эскизы без дублей, но `feature.extrude`/`feature.cut` нет — `GetTypeName2()` у вытяжки/выреза = `ProfileFeature`, порядок классификации в `CaptureTree`)
+
+1. Номер случая 113 и эвристики E174 свободны (последние занятые — 112 и E173; проверено поиском по всем `DEBUG_CASEBOOK_*.md`). Коллизий CB1/CB2/CB3 нет.
+2. E174 уточняет E172 (случай 111): `GetTypeName()` для вытяжки/выреза — `Boss-Extrude`/`Cut-Extrude`; `GetTypeName2()` для них = `ProfileFeature` (как у эскиза), поэтому классифицировать фичи нужно по `GetTypeName()` или проверять вытяжку/вырез ДО эскиза. Согласуется с E165 (случай 104) и E173 (случай 112: интерфейс определения).
+3. Тот же симптом не задублирован: случай 110 — пустой лог; случай 111 — нет вытяжки/выреза (имя типа через `GetTypeName2`); случай 112 — нет вытяжки/выреза (`as IExtrudeFeatureData` → null) + дубли; случай 113 — нет вытяжки/выреза (вытяжка классифицирована как эскиз в `CaptureTree`), дублей нет.
+4. Якоря кода (правка): `ReactiveCore\Cad\CadSessionCapture.cs` (`CaptureTree`: вытяжка/вырез проверяются первыми через `TryCaptureExtrudeFeature`, эскиз — после). Смежные якоря живы: `TryCaptureExtrudeFeature`, `TryReadExtrudeDepth`, `ResolveLegacyTypeName`, `ResolveFeatureTypeName`, `TryCaptureSketch`.
+5. «Трёх заплаток на одну дыру» — нет: один корень (порядок классификации фич в `CaptureTree`) → проверка вытяжки/выреза первой.
+6. Уровень **[B]**: сборка EXIT=0, тесты Velum 980/980, но регресс-тест невозможен без COM SolidWorks (типы фич и глубина — COM-данные); ожидается живой прогон.
+7. Гейт этапа 7 не изменился: `CadSessionImageRulesTests` зелёные; ожидается в живом логе `sketch.create` + `feature.extrude` + `sketch.create` + `feature.cut`.
+
+**Сборка/тесты:** `tools\Build-Velum.ps1 Debug` → EXIT=0; `dotnet test tests\Velum.ReactiveCore.Tests.csproj --no-restore` → **980/980**.
+
+### 2026-12-16 — Случай 114, эвристика E175 (живой прогон: `feature.extrude`/`feature.cut` не пишутся — имя типа фичи не совпадает с `Boss-Extrude`/`Cut-Extrude`)
+
+1. Номер случая 114 и эвристики E175 свободны (последние занятые — 113 и E174; проверено поиском по всем `DEBUG_CASEBOOK_*.md`). Коллизий CB1/CB2/CB3 нет.
+2. E175 уточняет E174 (случай 113): порядок классификации в `CaptureTree` важен, но главный признак «вытяжка/вырез» — определение фичи (`GetDefinition()` → `IExtrudeFeatureData2`/`IExtrudeFeatureData`), а не имя типа; имена типов SolidWorks локализованы и не гарантированно английские. E172/E174 (имена типов) **уточнены**: точное сравнение с `Boss-Extrude`/`Cut-Extrude` ненадёжно, признак выреза — вхождение «cut»/«вырез» в имени.
+3. Тот же симптом не задублирован: случай 110 — пустой лог; 111 — нет вытяжки/выреза (имя типа через `GetTypeName2`); 112 — нет вытяжки/выреза (`as IExtrudeFeatureData` → null) + дубли; 113 — нет вытяжки/выреза (порядок классификации); 114 — нет вытяжки/выреза (строгое сравнение имени типа с английскими константами).
+4. Якоря кода (правка): `ReactiveCore\Cad\CadSessionCapture.cs` (`TryCaptureExtrudeFeature` — признак по `GetDefinition()`; `ResolveIsCutFeature` — вхождение «cut»/«вырез»). Смежные якоря живы: `TryReadExtrudeDepth`, `ResolveLegacyTypeName`, `ResolveFeatureTypeName`, `CaptureTree`, `CadReplayGeometryRules`.
+5. «Трёх заплаток на одну дыру» — нет: один корень (ненадёжный признак вытяжки/выреза) → признак по определению фичи + признак выреза по вхождению в имени.
+6. Уровень **[A]**: сборка EXIT=0, тесты Velum 980/980; регресс-тест невозможен без COM SolidWorks (тип фичи, глубина — COM-данные), но **живая проверка пройдена 2026-12-16**: сессия `s_20261216_0947.jsonl` содержит `sk_001` → `ft_001 feature.extrude (depth=11)` → `sk_002` → `ft_002 feature.cut (depth=50, сквозное → габарит детали)` с `fingerprint_after`; provenance с токенами `cad.feature.extrude`/`cad.feature.cut`, образ 187 и эпизод 25 записаны.
+7. Гейт этапа 7 подтверждён живым прогоном: полный цикл «эскиз → вытяжка → эскиз → вырез» записан в лог, образ рецепта и эпизод созданы.
+
+**Сборка/тесты:** `tools\Build-Velum.ps1 Debug` → EXIT=0; `dotnet test tests\Velum.ReactiveCore.Tests.csproj --no-restore` → **980/980**.

@@ -112,6 +112,17 @@ namespace Velum.UI.Cad
       _capture = null;
       StopTickTimer();
 
+      // Финальный съём истории построения по дереву (§3.2): если тактовый съём
+      // по событиям ничего не записал, история снимается обходом дерева фич.
+      try
+      {
+        capture.CaptureFullHistoryOnUiThread();
+      }
+      catch (Exception ex)
+      {
+        Logger.Warning("CadLog: финальный съём истории — " + ex.Message);
+      }
+
       // Этап «Образ сессии» (§3.7): образ рецепта, imageId в заголовок, provenance, эпизод.
       CadSessionFinalizeResult finalize = FinalizeSessionImage(capture);
 

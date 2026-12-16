@@ -49,6 +49,12 @@ namespace Velum.ReactiveCore
     /// <summary>Документ, на который навешаны подписки.</summary>
     private PartDoc _part;
 
+    /// <summary>
+    /// Документ детали, на которой начата сессия: используется финальным съёмом
+    /// истории построения по дереву, даже если оператор переключил активный документ.
+    /// </summary>
+    private ModelDoc2 _doc;
+
     /// <summary>Флаг «документ изменился»: ставится обработчиками событий, сбрасывается тактом съёма.</summary>
     private int _capturePending;
 
@@ -163,42 +169,191 @@ namespace Velum.ReactiveCore
       }
 
       _writer = null;
+      _doc = null;
       Interlocked.Exchange(ref _capturePending, 0);
     }
 
     /// <summary>
-    /// Такт съёма: если событие SolidWorks изменило документ с прошлого такта —
-    /// снимает DSL последнего эскиза и отпечаток геометрии, пишет запись <c>op</c> в лог.
+    /// Финальный съём истории построения (§3.2): обходит дерево фич документа от
+    /// <c>FirstFeature</c> до последней и записывает в лог все операции построения
+    /// в порядке дерева — эскизы (<c>sketch.create</c>) и выдавливания/вырезы
+    /// (<c>feature.extrude</c>/<c>feature.cut</c>) с глубиной и привязкой <c>from</c>
+    /// к эскизу.
     /// </summary>
-    /// <returns>Число записанных за такт операций.</returns>
+    /// <remarks>
+    /// Основной механизм съёма истории: тактовый съём по событиям SolidWorks может
+    /// не сработать (событие не пришло, документ не активен на такте), поэтому при
+    /// остановке сессии история строится заново по дереву построения — оно уже
+    /// содержит все созданные оператором эскизы и фичи. Если тактовый съём уже
+    /// записал операции, финальный обход их не дублирует.
+    /// <para>
+    /// Вызывается в UI-потоке панели задач до <c>CadSessionImageService.FinalizeSession</c>.
+    /// </para>
+    /// </remarks>
+    /// <returns>Число записанных за обход операций.</returns>
+    internal int CaptureFullHistoryOnUiThread()
+    {
+      if (_writer == null)
+        return 0;
+
+      // Тактовый съём уже что-то записал — историю построения не дублируем.
+      if (_writer.OperationCount > 0)
+        return 0;
+
+      ModelDoc2 doc = _doc ?? TryGetActivePartDoc();
+      if (doc == null)
+      {
+        AddError("финальный съём: документ детали недоступен");
+        return 0;
+      }
+
+      int written = 0;
+      try
+      {
+        written = CaptureTree(doc);
+      }
+      catch (Exception ex)
+      {
+        AddError("финальный съём: " + ex.Message);
+      }
+
+      _operationsWritten += written;
+      return written;
+    }
+
+    /// <summary>
+    /// Обходит дерево фич и записывает в лог операции построения в порядке дерева.
+    /// </summary>
+    /// <param name="doc">Документ детали.</param>
+    /// <returns>Число записанных операций.</returns>
+    private int CaptureTree(ModelDoc2 doc)
+    {
+      var features = new List<Feature>();
+      try
+      {
+        Feature feature = doc.FirstFeature() as Feature;
+        while (feature != null)
+        {
+          features.Add(feature);
+          feature = feature.GetNextFeature() as Feature;
+        }
+      }
+      catch (Exception ex)
+      {
+        AddError("обход дерева фич: " + ex.Message);
+        return 0;
+      }
+
+      // Отпечаток геометрии в финале один (документ уже построен) — его несёт
+      // последняя операция лога: реплей сравнивает последний непустой
+      // fingerprint_after (§3.2, §4).
+      CadFingerprint finalFingerprint = null;
+      string fingerprintError;
+      if (!TryCaptureFingerprint(doc, out finalFingerprint, out fingerprintError))
+      {
+        AddError(fingerprintError);
+        finalFingerprint = null;
+      }
+
+      var records = new List<CadLogRecord>();
+      int sketchOrdinal = 0;
+      int featureOrdinal = 0;
+      string currentSketchId = string.Empty;
+
+      foreach (Feature feature in features)
+      {
+        // Вытяжка/вырез проверяются ПЕРВЫМИ: их GetTypeName2() даёт "ProfileFeature"
+        // (как у эскиза, см. CadReplayGeometryRules.ResolveFeatureOp), а имя типа
+        // вытяжки/выреза несёт только GetTypeName() ("Boss-Extrude"/"Cut-Extrude").
+        bool isCut;
+        string depthExpr;
+        if (TryCaptureExtrudeFeature(feature, doc, out isCut, out depthExpr))
+        {
+          if (string.IsNullOrEmpty(currentSketchId))
+            continue;
+
+          var featureRecord = new CadLogRecord
+          {
+            Op = CadReplayGeometryRules.ResolveFeatureOp(isCut),
+            From = currentSketchId,
+            Dir = "normal",
+            DepthExpr = depthExpr,
+            Source = "human"
+          };
+          featureRecord.Id = CadSessionLogRules.BuildOperationId(featureRecord.Op, ++featureOrdinal);
+          records.Add(featureRecord);
+          continue;
+        }
+
+        string typeName = ResolveFeatureTypeName(feature);
+        if (string.IsNullOrEmpty(typeName))
+          continue;
+
+        if (string.Equals(typeName, CadReplayGeometryRules.SketchTypeName, StringComparison.OrdinalIgnoreCase))
+        {
+          CadSketchDsl dsl;
+          string plane;
+          string error;
+          if (!TryCaptureSketch(doc, feature, out dsl, out plane, out error))
+          {
+            AddError(error);
+            continue;
+          }
+
+          var sketchRecord = new CadLogRecord
+          {
+            Op = "sketch.create",
+            Plane = plane,
+            Source = "human",
+            Sketch = dsl
+          };
+          sketchRecord.Id = CadSessionLogRules.BuildOperationId(sketchRecord.Op, ++sketchOrdinal);
+          records.Add(sketchRecord);
+          currentSketchId = sketchRecord.Id;
+          continue;
+        }
+      }
+
+      if (records.Count == 0)
+        return 0;
+
+      if (finalFingerprint != null)
+        records[records.Count - 1].FingerprintAfter = finalFingerprint;
+
+      foreach (CadLogRecord record in records)
+      {
+        if (record.Sketch != null)
+        {
+          if (string.IsNullOrEmpty(record.Sketch.Id))
+            record.Sketch.Id = record.Id;
+          if (string.IsNullOrEmpty(record.Sketch.Plane))
+            record.Sketch.Plane = record.Plane;
+        }
+
+        _writer.AppendOperation(record);
+      }
+
+      if (!string.IsNullOrEmpty(currentSketchId))
+        _lastSketchId = currentSketchId;
+
+      return records.Count;
+    }
+
+    /// <summary>
+    /// Такт съёма: история построения снимается только в финале обходом дерева фич
+    /// (<see cref="CaptureFullHistoryOnUiThread"/>), так что такт операций не пишет —
+    /// иначе один и тот же эскиз записывался бы повторно и ломал порядок дерева.
+    /// Метод оставлен для совместимости с таймером панели.
+    /// </summary>
+    /// <returns>Всегда 0.</returns>
     internal int TickOnUiThread()
     {
       if (_writer == null)
         return 0;
 
-      if (Volatile.Read(ref _capturePending) == 0)
-        return 0;
-
-      ModelDoc2 doc = TryGetActivePartDoc();
-      if (doc == null)
-        return 0;
-
-      int written = 0;
-      try
-      {
-        written = CaptureDocument(doc);
-      }
-      catch (Exception ex)
-      {
-        AddError("съём документа: " + ex.Message);
-      }
-      finally
-      {
-        Interlocked.Exchange(ref _capturePending, 0);
-      }
-
-      _operationsWritten += written;
-      return written;
+      // Сброс флага события: съём идёт в финале, промежуточные такты не пишут.
+      Interlocked.Exchange(ref _capturePending, 0);
+      return 0;
     }
 
     /// <summary>
@@ -304,7 +459,7 @@ namespace Velum.ReactiveCore
 
         bool isCut;
         string depthExpr;
-        if (!TryCaptureExtrudeFeature(next, out isCut, out depthExpr))
+        if (!TryCaptureExtrudeFeature(next, doc, out isCut, out depthExpr))
           continue;
 
         var record = new CadLogRecord
@@ -334,49 +489,49 @@ namespace Velum.ReactiveCore
     /// Снимает параметры выдавливания/выреза фичи: признак выреза и глубину в мм.
     /// </summary>
     /// <param name="feature">Фича дерева SolidWorks.</param>
+    /// <param name="doc">Документ детали (для габарита при «насквозь»).</param>
     /// <param name="isCut">Признак выреза (<c>Cut-Extrude</c>).</param>
     /// <param name="depthExpr">Глубина в мм (инвариантная строка).</param>
     /// <returns><c>true</c>, если фича — выдавливание/вырез и параметры прочитаны.</returns>
-    private static bool TryCaptureExtrudeFeature(Feature feature, out bool isCut, out string depthExpr)
+    private static bool TryCaptureExtrudeFeature(Feature feature, ModelDoc2 doc, out bool isCut, out string depthExpr)
     {
       isCut = false;
       depthExpr = string.Empty;
 
-      string typeName;
+      // Признак «вытяжка/вырез» — определение фичи, а не имя типа: имена типов
+      // GetTypeName()/GetTypeName2() локализованы/различаются между версиями SW
+      // (см. случай 114/E175), а определение вытяжки/выреза реализует
+      // IExtrudeFeatureData2 (новая версия PIA) либо IExtrudeFeatureData.
+      object definition = null;
       try
       {
-        typeName = feature.GetTypeName() ?? string.Empty;
+        definition = feature.GetDefinition();
       }
       catch
       {
         return false;
       }
 
-      isCut = string.Equals(typeName, CadReplayGeometryRules.CutExtrudeTypeName, StringComparison.OrdinalIgnoreCase);
-      if (!isCut && !string.Equals(typeName, CadReplayGeometryRules.BossExtrudeTypeName, StringComparison.OrdinalIgnoreCase))
-        return false;
-
-      IExtrudeFeatureData data = null;
-      try
-      {
-        data = feature.GetDefinition() as IExtrudeFeatureData;
-      }
-      catch
-      {
-        return false;
-      }
-
-      if (data == null)
+      if (definition == null)
         return false;
 
       double depthMeters;
-      try
-      {
-        depthMeters = data.GetDepth(true);
-      }
-      catch
-      {
+      bool isThrough;
+      if (!TryReadExtrudeDepth(definition, out depthMeters, out isThrough))
         return false;
+
+      // Признак выреза — по имени типа фичи: GetTypeName()/GetTypeName2() содержат
+      // "Cut-Extrude"/"Boss-Extrude" (англ.) либо "Вырез-Вытянуть"/"Бобышка-Вытянуть" (рус.).
+      isCut = ResolveIsCutFeature(feature);
+
+      if (double.IsNaN(depthMeters) || depthMeters <= 0d)
+      {
+        // «Насквозь»/«до следующей»: глубина не задана — берём габарит детали
+        // (запас по всем направлениям гарантирует прохождение насквозь).
+        if (!isThrough || doc == null)
+          return false;
+
+        depthMeters = ResolvePartMaxBoxSizeMeters(doc);
       }
 
       if (double.IsNaN(depthMeters) || double.IsInfinity(depthMeters) || depthMeters <= 0d)
@@ -384,6 +539,289 @@ namespace Velum.ReactiveCore
 
       depthExpr = (depthMeters * 1000d).ToString("0.######", CultureInfo.InvariantCulture);
       return true;
+    }
+
+    /// <summary>
+    /// Читает глубину и признак сквозного условия завершения из определения
+    /// вытяжки/выреза: поддерживаются оба интерфейса PIA —
+    /// <c>IExtrudeFeatureData2</c> и <c>IExtrudeFeatureData</c>.
+    /// </summary>
+    /// <param name="definition">Определение фичи (<c>IFeature.GetDefinition</c>).</param>
+    /// <param name="depthMeters">Глубина в метрах (0, если не задана).</param>
+    /// <param name="isThrough">Сквозное условие завершения.</param>
+    /// <returns><c>true</c>, если определение распознано.</returns>
+    private static bool TryReadExtrudeDepth(object definition, out double depthMeters, out bool isThrough)
+    {
+      depthMeters = 0d;
+      isThrough = false;
+
+      var data2 = definition as IExtrudeFeatureData2;
+      if (data2 != null)
+      {
+        double depth = ReadDepthSafe2(data2);
+        int condition = ReadEndConditionSafe2(data2);
+        depthMeters = depth;
+        isThrough = IsThroughEndConditionCode(condition);
+        return true;
+      }
+
+      var data = definition as IExtrudeFeatureData;
+      if (data != null)
+      {
+        double depth = ReadDepthSafe(data);
+        int condition = ReadEndConditionSafe(data);
+        depthMeters = depth;
+        isThrough = IsThroughEndConditionCode(condition);
+        return true;
+      }
+
+      return false;
+    }
+
+    /// <summary>Читает глубину из <c>IExtrudeFeatureData2</c> (прямое/обратное направление).</summary>
+    /// <param name="data">Данные вытяжки/выреза.</param>
+    /// <returns>Глубина в метрах либо 0.</returns>
+    private static double ReadDepthSafe2(IExtrudeFeatureData2 data)
+    {
+      double depth = 0d;
+      try
+      {
+        depth = data.GetDepth(true);
+      }
+      catch
+      {
+        depth = 0d;
+      }
+
+      if (double.IsNaN(depth) || depth <= 0d)
+      {
+        try
+        {
+          depth = data.GetDepth(false);
+        }
+        catch
+        {
+          depth = 0d;
+        }
+      }
+
+      return depth;
+    }
+
+    /// <summary>Читает глубину из <c>IExtrudeFeatureData</c> (прямое/обратное направление).</summary>
+    /// <param name="data">Данные вытяжки/выреза.</param>
+    /// <returns>Глубина в метрах либо 0.</returns>
+    private static double ReadDepthSafe(IExtrudeFeatureData data)
+    {
+      double depth = 0d;
+      try
+      {
+        depth = data.GetDepth(true);
+      }
+      catch
+      {
+        depth = 0d;
+      }
+
+      if (double.IsNaN(depth) || depth <= 0d)
+      {
+        try
+        {
+          depth = data.GetDepth(false);
+        }
+        catch
+        {
+          depth = 0d;
+        }
+      }
+
+      return depth;
+    }
+
+    /// <summary>Читает условие завершения из <c>IExtrudeFeatureData2</c>.</summary>
+    /// <param name="data">Данные вытяжки/выреза.</param>
+    /// <returns>Код <c>swEndConditions_e</c> либо 0.</returns>
+    private static int ReadEndConditionSafe2(IExtrudeFeatureData2 data)
+    {
+      try
+      {
+        return data.GetEndCondition(true);
+      }
+      catch
+      {
+        return 0;
+      }
+    }
+
+    /// <summary>Читает условие завершения из <c>IExtrudeFeatureData</c>.</summary>
+    /// <param name="data">Данные вытяжки/выреза.</param>
+    /// <returns>Код <c>swEndConditions_e</c> либо 0.</returns>
+    private static int ReadEndConditionSafe(IExtrudeFeatureData data)
+    {
+      try
+      {
+        return data.GetEndCondition(true);
+      }
+      catch
+      {
+        return 0;
+      }
+    }
+
+    /// <summary>
+    /// Определяет, является ли код условия завершения сквозным:
+    /// <c>swEndCondThroughAll</c>=1, <c>swEndCondThroughNext</c>=2,
+    /// <c>swEndCondThroughAllBoth</c>=9, <c>swEndCondUpToNext</c>=11.
+    /// </summary>
+    /// <param name="condition">Код <c>swEndConditions_e</c>.</param>
+    /// <returns><c>true</c>, если условие сквозное.</returns>
+    private static bool IsThroughEndConditionCode(int condition)
+    {
+      return condition == 1 || condition == 2 || condition == 9 || condition == 11;
+    }
+
+    /// <summary>
+    /// Максимальный габарит детали в метрах (по <c>GetPartBox</c>) — используется
+    /// как глубина операций «насквозь» (реплей обязан выдать число).
+    /// </summary>
+    /// <param name="doc">Документ детали.</param>
+    /// <returns>Габарит в метрах либо 0, если не прочитан.</returns>
+    private static double ResolvePartMaxBoxSizeMeters(ModelDoc2 doc)
+    {
+      try
+      {
+        var part = doc as PartDoc;
+        if (part == null)
+          return 0d;
+
+        double[] box = part.GetPartBox(true) as double[];
+        if (box == null || box.Length < 6)
+          return 0d;
+
+        return Math.Max(box[3] - box[0], Math.Max(box[4] - box[1], box[5] - box[2]));
+      }
+      catch
+      {
+        return 0d;
+      }
+    }
+
+    /// <summary>
+    /// Возвращает тип фичи дерева SolidWorks: сначала <c>IFeature.GetTypeName2</c>
+    /// (например, <c>ProfileFeature</c>, <c>Boss-Extrude</c>, <c>Cut-Extrude</c>),
+    /// при пустом результате — <c>IFeature.GetTypeName</c>.
+    /// </summary>
+    /// <param name="feature">Фича дерева.</param>
+    /// <returns>Имя типа фичи либо пустая строка.</returns>
+    private static string ResolveFeatureTypeName(Feature feature)
+    {
+      if (feature == null)
+        return string.Empty;
+
+      string typeName = string.Empty;
+      try
+      {
+        typeName = feature.GetTypeName2() ?? string.Empty;
+      }
+      catch
+      {
+        typeName = string.Empty;
+      }
+
+      if (typeName.Length > 0)
+        return typeName;
+
+      try
+      {
+        return feature.GetTypeName() ?? string.Empty;
+      }
+      catch
+      {
+        return string.Empty;
+      }
+    }
+
+    /// <summary>
+    /// Определяет, является ли фича вырезом: имя типа фичи (<c>GetTypeName()</c> или
+    /// <c>GetTypeName2()</c>) содержит «cut»/«вырез» (англ. <c>Cut-Extrude</c>, рус.
+    /// «Вырез-Вытянуть»). Имена типов локализованы и различаются между версиями SW,
+    /// поэтому признак выреза берётся из имени, а не из точного совпадения.
+    /// </summary>
+    /// <param name="feature">Фича дерева SolidWorks.</param>
+    /// <returns><c>true</c>, если фича — вырез.</returns>
+    private static bool ResolveIsCutFeature(Feature feature)
+    {
+      if (feature == null)
+        return false;
+
+      string[] names = new string[2];
+      try
+      {
+        names[0] = feature.GetTypeName() ?? string.Empty;
+      }
+      catch
+      {
+        names[0] = string.Empty;
+      }
+
+      try
+      {
+        names[1] = feature.GetTypeName2() ?? string.Empty;
+      }
+      catch
+      {
+        names[1] = string.Empty;
+      }
+
+      foreach (string name in names)
+      {
+        if (string.IsNullOrEmpty(name))
+          continue;
+
+        if (name.IndexOf("cut", StringComparison.OrdinalIgnoreCase) >= 0)
+          return true;
+
+        if (name.IndexOf("вырез", StringComparison.OrdinalIgnoreCase) >= 0)
+          return true;
+      }
+
+      return false;
+    }
+
+    /// <summary>
+    /// Возвращает имя типа фичи для распознавания выдавливания/выреза: сначала
+    /// <c>IFeature.GetTypeName</c> (<c>Boss-Extrude</c>/<c>Cut-Extrude</c>), при
+    /// пустом результате — <c>IFeature.GetTypeName2</c>. Для этих фич имя типа
+    /// несёт именно <c>GetTypeName</c> (<c>GetTypeName2</c> его не даёт).
+    /// </summary>
+    /// <param name="feature">Фича дерева.</param>
+    /// <returns>Имя типа фичи либо пустая строка.</returns>
+    private static string ResolveLegacyTypeName(Feature feature)
+    {
+      if (feature == null)
+        return string.Empty;
+
+      string typeName = string.Empty;
+      try
+      {
+        typeName = feature.GetTypeName() ?? string.Empty;
+      }
+      catch
+      {
+        typeName = string.Empty;
+      }
+
+      if (typeName.Length > 0)
+        return typeName;
+
+      try
+      {
+        return feature.GetTypeName2() ?? string.Empty;
+      }
+      catch
+      {
+        return string.Empty;
+      }
     }
 
     /// <summary>
@@ -1085,6 +1523,7 @@ namespace Velum.ReactiveCore
     {
       UnhookPart();
 
+      _doc = doc;
       _part = doc as PartDoc;
       if (_part == null)
         return;
