@@ -86,6 +86,12 @@ namespace Velum.ReactiveCore
       get { return _writer == null ? string.Empty : _writer.FilePath; }
     }
 
+    /// <summary>Идентификатор текущей сессии (пустая строка — сессия не начата).</summary>
+    internal string SessionId
+    {
+      get { return _writer == null ? string.Empty : _writer.SessionId; }
+    }
+
     /// <summary>Помечена ли сессия как <c>dirty</c> (были ручные правки мимо DSL).</summary>
     internal bool IsDirty
     {

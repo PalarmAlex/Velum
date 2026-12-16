@@ -112,6 +112,9 @@ namespace Velum.UI.Cad
       _capture = null;
       StopTickTimer();
 
+      // Этап «Образ сессии» (§3.7): образ рецепта, imageId в заголовок, provenance, эпизод.
+      CadSessionFinalizeResult finalize = FinalizeSessionImage(capture);
+
       try
       {
         capture.StopOnUiThread(null);
@@ -126,11 +129,90 @@ namespace Velum.UI.Cad
           + System.Environment.NewLine + "Сессия dirty: " + capture.IsDirty
           + System.Environment.NewLine + "Лог: " + capture.LogPath;
 
+      string imageSummary = DescribeImageResult(finalize);
+      if (!string.IsNullOrEmpty(imageSummary))
+        text += System.Environment.NewLine + imageSummary;
+
       List<string> errors = capture.Errors;
       if (errors.Count > 0)
         text += System.Environment.NewLine + string.Join(System.Environment.NewLine, errors.ToArray());
 
       MessageBox.Show(owner, text, "CadLog", MessageBoxButtons.OK, MessageBoxIcon.Information);
+    }
+
+    /// <summary>
+    /// Завершает сессию как образ рецепта (§3.7): создаёт образ, пишет <c>imageId</c>
+    /// в заголовок лога, provenance и эпизод. Сбой сервиса не мешает остановке записи.
+    /// </summary>
+    /// <param name="capture">Останавливаемая сессия.</param>
+    /// <returns>Результат завершения либо <c>null</c>.</returns>
+    private static CadSessionFinalizeResult FinalizeSessionImage(CadSessionCapture capture)
+    {
+      try
+      {
+        int triggerId = AppGlobalState.LastTriggerStimulusID;
+        bool? replayOk = ResolveReplayOutcome(capture.SessionId);
+
+        using (var service = new CadSessionImageService(VelumAppConfig.BaseDataPath))
+          return service.FinalizeSession(capture.LogPath, triggerId, replayOk);
+      }
+      catch (Exception ex)
+      {
+        Logger.Warning("CadLog: образ сессии — " + ex.Message);
+        return null;
+      }
+    }
+
+    /// <summary>
+    /// Итог завершения сессии для сообщения оператору: <c>imageId</c> образа рецепта
+    /// и признак пропуска эпизода (<c>episode_skipped</c>).
+    /// </summary>
+    /// <param name="finalize">Результат завершения (может быть <c>null</c>).</param>
+    /// <returns>Строка итога либо пустая строка.</returns>
+    private static string DescribeImageResult(CadSessionFinalizeResult finalize)
+    {
+      if (finalize == null)
+        return string.Empty;
+
+      string text;
+      if (finalize.ImageAlreadyExists)
+        text = "Образ рецепта: уже существует (imageId=" + finalize.ImageId + ")";
+      else if (finalize.ImageCreated)
+        text = "Образ рецепта: imageId=" + finalize.ImageId;
+      else if (!string.IsNullOrEmpty(finalize.Error))
+        text = "Образ рецепта: не создан — " + finalize.Error;
+      else
+        text = string.Empty;
+
+      if (!string.IsNullOrEmpty(finalize.EpisodeSkipped))
+        text += System.Environment.NewLine + "Эпизод: пропущен (" + finalize.EpisodeSkipped + ")";
+      else if (finalize.EpisodeWritten)
+        text += System.Environment.NewLine + "Эпизод: записан";
+
+      return text;
+    }
+
+    /// <summary>
+    /// Исход последнего реплея сессии из <c>replay_results.jsonl</c> (<c>null</c> — нет данных).
+    /// </summary>
+    /// <param name="sessionId">Идентификатор сессии.</param>
+    /// <returns><c>true</c> — <c>ok</c>, <c>false</c> — иной вердикт, <c>null</c> — записей нет.</returns>
+    private static bool? ResolveReplayOutcome(string sessionId)
+    {
+      if (string.IsNullOrEmpty(sessionId))
+        return null;
+
+      try
+      {
+        string path = CadReplayResultsLog.ResolvePath(VelumAppConfig.BaseDataPath);
+        List<string> lines = CadReplayResultsLog.ReadLines(path);
+        return CadSessionImageRules.ResolveReplayVerdict(lines, sessionId);
+      }
+      catch (Exception ex)
+      {
+        Logger.Warning("CadLog: чтение исходов реплея — " + ex.Message);
+        return null;
+      }
     }
 
     /// <summary>
