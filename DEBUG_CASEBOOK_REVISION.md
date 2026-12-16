@@ -823,3 +823,15 @@
 7. Гейт этапа 7 (§6.1 ТЗ `velum_tz_cadops_replay.md`): тесты дублей ПОСЛЕ РЕСТАРТА (`DuplicateSession_AfterRestart_SeesImageIdInHeader` — новый экземпляр реестра + `ResolveHeaderImageId`), fallback `triggerId = 0` → `episode_skipped: "no_trigger"` (персистентно в реестре), стадия `< 4` → `stage_below_4`, незавершённая сессия (`0` операций) образа не создаёт. На стороне ISIDA — `CadRecipeImageTests` (7 тестов): `CreateRecipeImage`, `SaveNewEpisode` при стадии `< 4` (−1) и `= 4` (значимость читается через `ObjectImportanceService.GetObjectImportanceValue`), отсутствие записи в `CommandPatternIdList`.
 
 **Сборка/тесты:** `tools\Build-Velum.ps1 Debug` → EXIT=0; `dotnet test tests\Velum.ReactiveCore.Tests.csproj --no-restore` → **980/980** (было 964 до правок + 16 новых).
+
+### 2026-12-16 — Случай 109, эвристика E170 (живой прогон §3.7: санитизация `Params` не подключена в рабочий путь сервиса)
+
+1. Номер случая 109 и эвристики E170 свободны (последние занятые — 108 и E169; проверено поиском по всем `DEBUG_CASEBOOK_*.md`). Коллизий CB1/CB2/CB3 нет.
+2. E170 не противоречит существующим эвристикам: это про **подключение правила в рабочий путь** (мёртвая защита), а не про источник истины ключа (E169) или сборку (E168). E169(е) **уточнена**: санитизация на стороне Velum — дополнительная защита, гарантирует инвариант публичный API движка (isida случай 56 / E60). В E169(е) проставлена пометка `⚠ УТОЧНЕНО случаем 109`.
+3. Тот же симптом не задублирован: случай 108 — дедупликация/вызов сервиса, случай 109 — формат значений `Params` (разные корни).
+4. Якоря кода (правка): `ReactiveCore\Cad\CadSessionImageService.cs` (`FinalizeSession` — вызов `CadSessionImageRules.SanitizeParamValue` перед `CreateRecipeImage`); смежные: `ReactiveCore\Cad\CadSessionImageRules.cs` (`SanitizeParamValue`, `BuildRecipeParams`), ISIDA `Psychic\Automatism\ActionsImagesSystem.cs` (`CreateRecipeImage`, `SanitizeRecipeParamValue`).
+5. «Трёх заплаток на одну дыру» — нет: один корень (правило не подключено в точку вызова) → подключение правила + правка движка (владелец формата).
+6. Уровень **[A]**: воспроизведено живыми данными (`action_images.dat`, образ 183), подтверждено зелёными тестами (Velum 980/980; ISIDA 883/883, в т.ч. round-trip `ParamsToString`/`ParseParams`).
+7. Гейт этапа 7 подтверждён живым прогоном: сессия `s_20261216_0815` — заголовок с `imageId: "183"`, provenance-запись, эпизод 7 (`TriggerId=26`, `ActionId=183`) в `episodic_tree.dat`, образ 183 в `action_images.dat`. Живой образ 183 не переписывался; новый прогон запишет санитизированный `fingerprint`.
+
+**Сборка/тесты:** `tools\Build-Velum.ps1 Debug` → EXIT=0; `dotnet test tests\Velum.ReactiveCore.Tests.csproj --no-restore` → **980/980**; ISIDA — сборка 0/0, `dotnet test tests\Isida.Tests\Isida.Tests.csproj` → 883/883.

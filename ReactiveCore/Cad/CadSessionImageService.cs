@@ -111,10 +111,12 @@ namespace Velum.ReactiveCore
       {
         if (ActionsImagesSystem.IsInitialized)
         {
+          // Значения Params не могут содержать `;` (разделитель формата без экранирования,
+          // §3.7 ТЗ) — fingerprint вида `mass=…;vol=…` санитизируется до записи.
           var created = ActionsImagesSystem.Instance.CreateRecipeImage(
-              sessionId,
-              tokenSequence,
-              lastFingerprint,
+              CadSessionImageRules.SanitizeParamValue(sessionId),
+              CadSessionImageRules.SanitizeParamValue(tokenSequence),
+              CadSessionImageRules.SanitizeParamValue(lastFingerprint),
               checkUnicum: true);
 
           imageId = created.Id;
