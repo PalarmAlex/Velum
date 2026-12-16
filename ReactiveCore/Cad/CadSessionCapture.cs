@@ -5,6 +5,7 @@ using System.Threading;
 using ISIDA.Common;
 using SolidWorks.Interop.sldworks;
 using SolidWorks.Interop.swconst;
+using Velum.UI.DocumentTemplates;
 
 namespace Velum.ReactiveCore
 {
@@ -512,8 +513,254 @@ namespace Velum.ReactiveCore
         built.Points.Add(points[reference]);
 
       CaptureConstraints(segments, built);
+      CaptureDimensions(sketchFeature, built, points, pointOrder);
       dsl = built;
       return true;
+    }
+
+    /// <summary>
+    /// Снимает размеры эскиза: перебор <c>IFeature.GetFirstDisplayDimension</c> /
+    /// <c>GetNextDisplayDimension</c>, определение вида (длина отрезка <c>length</c> /
+    /// расстояние точка–точка <c>distance</c>) через <c>IAnnotation.GetAttachedEntities3</c>,
+    /// значение — из <c>IDimension.SystemValue</c> (метры → мм).
+    /// </summary>
+    /// <param name="sketchFeature">Фича эскиза в дереве SolidWorks.</param>
+    /// <param name="dsl">DSL, куда добавляются размеры.</param>
+    /// <param name="points">Снятые точки по <c>ref</c>.</param>
+    /// <param name="pointOrder">Порядок появления точек.</param>
+    private static void CaptureDimensions(
+        Feature sketchFeature,
+        CadSketchDsl dsl,
+        IDictionary<string, CadSketchPoint> points,
+        IList<string> pointOrder)
+    {
+      // ISketch.GetDimensions отсутствует в PIA 32.x — размеры перебираются
+      // через Feature.GetFirstDisplayDimension / GetNextDisplayDimension
+      // (как в VelumTemplateParameterSyncHelper.ReadSketchDimensions).
+      // Примечание: в PIA 32.x эти методы возвращают object — требуется приведение.
+      DisplayDimension dispDim = null;
+      try
+      {
+        dispDim = sketchFeature.GetFirstDisplayDimension() as DisplayDimension;
+      }
+      catch (Exception ex)
+      {
+        Logger.Warning("CadSessionCapture: GetFirstDisplayDimension — " + ex.Message);
+        return;
+      }
+
+      int dimOrdinal = 0;
+      while (dispDim != null)
+      {
+        Dimension dim = null;
+        try
+        {
+          dim = dispDim.GetDimension() as Dimension;
+        }
+        catch
+        {
+          dispDim = sketchFeature.GetNextDisplayDimension(dispDim) as DisplayDimension;
+          continue;
+        }
+
+        if (dim == null)
+        {
+          dispDim = sketchFeature.GetNextDisplayDimension(dispDim) as DisplayDimension;
+          continue;
+        }
+
+        // Линейные размеры: swDimensionParamTypeDoubleLinear = 0.
+        // Угловые (1) и целочисленные (2) — вне MVP контракта (§3.3).
+        int dimType;
+        try
+        {
+          dimType = dim.GetType();
+        }
+        catch
+        {
+          dispDim = sketchFeature.GetNextDisplayDimension(dispDim) as DisplayDimension;
+          continue;
+        }
+
+        if (dimType != VelumTemplateUnitsRules.SwDimensionParamTypeDoubleLinear)
+        {
+          dispDim = sketchFeature.GetNextDisplayDimension(dispDim) as DisplayDimension;
+          continue;
+        }
+
+        double valueMm;
+        try
+        {
+          // IDimension.SystemValue — в метрах (системные единицы SolidWorks).
+          valueMm = dim.SystemValue * 1000d;
+        }
+        catch
+        {
+          dispDim = sketchFeature.GetNextDisplayDimension(dispDim) as DisplayDimension;
+          continue;
+        }
+
+        if (double.IsNaN(valueMm) || double.IsInfinity(valueMm))
+        {
+          dispDim = sketchFeature.GetNextDisplayDimension(dispDim) as DisplayDimension;
+          continue;
+        }
+
+        // Определяем вид размера через IAnnotation.GetAttachedEntities3
+        // (Dimension.GetLinkedEntities2 отсутствует в PIA 32.x).
+        string kind = string.Empty;
+        var lengthTarget = string.Empty;
+        var distanceTargets = new List<string>();
+
+        object[] attachedEntities = null;
+        try
+        {
+          // GetAnnotation() возвращает object в PIA 32.x — требуется приведение.
+          Annotation ann = dispDim.GetAnnotation() as Annotation;
+          attachedEntities = ann.GetAttachedEntities3() as object[];
+        }
+        catch
+        {
+          dispDim = sketchFeature.GetNextDisplayDimension(dispDim) as DisplayDimension;
+          continue;
+        }
+
+        if (attachedEntities != null && attachedEntities.Length == 2)
+        {
+          // Проверяем: оба конца — это SketchPoint? → distance.
+          // Иначе — ищем совпадение с отрезком → length.
+          var p1 = attachedEntities[0] as SketchPoint;
+          var p2 = attachedEntities[1] as SketchPoint;
+
+          if (p1 != null && p2 != null)
+          {
+            string ref1 = FindPointRefByCoords(p1, points, pointOrder);
+            string ref2 = FindPointRefByCoords(p2, points, pointOrder);
+            if (!string.IsNullOrEmpty(ref1) && !string.IsNullOrEmpty(ref2))
+            {
+              kind = CadReplayGeometryRules.DistanceDimensionKind;
+              distanceTargets.Add(ref1);
+              distanceTargets.Add(ref2);
+            }
+          }
+        }
+
+        if (string.IsNullOrEmpty(kind))
+        {
+          // Проверяем совпадение с сегментами: если оба конца размеров
+          // совпадают с start/end (или end/start) одного сегмента — это length.
+          foreach (CadSketchSegment seg in dsl.Segments)
+          {
+            if (seg.Start == seg.End)
+              continue;
+
+            bool matchesDirect = AreSketchPointsEqual(attachedEntities, 0, seg.Start, points)
+                && AreSketchPointsEqual(attachedEntities, 1, seg.End, points);
+            bool matchesReverse = AreSketchPointsEqual(attachedEntities, 0, seg.End, points)
+                && AreSketchPointsEqual(attachedEntities, 1, seg.Start, points);
+
+            if (matchesDirect || matchesReverse)
+            {
+              kind = CadReplayGeometryRules.LengthDimensionKind;
+              lengthTarget = seg.Ref;
+              break;
+            }
+          }
+        }
+
+        if (string.IsNullOrEmpty(kind))
+        {
+          dispDim = sketchFeature.GetNextDisplayDimension(dispDim) as DisplayDimension;
+          continue;
+        }
+
+        var dimEntry = new CadSketchDimension
+        {
+          Ref = "dim" + (dimOrdinal + 1).ToString("D1", CultureInfo.InvariantCulture),
+          Kind = kind,
+          Expr = valueMm.ToString("0.######", CultureInfo.InvariantCulture)
+        };
+
+        if (string.Equals(kind, CadReplayGeometryRules.LengthDimensionKind, StringComparison.Ordinal))
+          dimEntry.Target = lengthTarget;
+        else
+          dimEntry.Targets.AddRange(distanceTargets);
+
+        dsl.Dimensions.Add(dimEntry);
+        dimOrdinal++;
+
+        dispDim = sketchFeature.GetNextDisplayDimension(dispDim) as DisplayDimension;
+      }
+    }
+
+    /// <summary>
+    /// Ищет <c>ref</c> точки DSL по координатам <c>SketchPoint</c>.
+    /// </summary>
+    /// <param name="point">Точка SolidWorks.</param>
+    /// <param name="points">Уже снятые точки.</param>
+    /// <param name="pointOrder">Порядок появления точек.</param>
+    /// <returns><c>ref</c> точки или пустая строка.</returns>
+    private static string FindPointRefByCoords(SketchPoint point,
+        IDictionary<string, CadSketchPoint> points,
+        IList<string> pointOrder)
+    {
+      const double ToleranceMm = 1e-3;
+      double px;
+      double py;
+      try
+      {
+        px = point.X * 1000d;
+        py = point.Y * 1000d;
+      }
+      catch
+      {
+        return string.Empty;
+      }
+
+      foreach (string reference in pointOrder)
+      {
+        CadSketchPoint p = points[reference];
+        if (Math.Abs(p.X - px) <= ToleranceMm && Math.Abs(p.Y - py) <= ToleranceMm)
+          return reference;
+      }
+
+      return string.Empty;
+    }
+
+    /// <summary>
+    /// Проверяет, совпадает ли N-й связанный с размером объект с точкой DSL по <c>ref</c>.
+    /// </summary>
+    private static bool AreSketchPointsEqual(
+        object[] linkedEntities,
+        int index,
+        string refName,
+        IDictionary<string, CadSketchPoint> points)
+    {
+      if (linkedEntities == null || index < 0 || index >= linkedEntities.Length)
+        return false;
+
+      if (string.IsNullOrEmpty(refName) || !points.ContainsKey(refName))
+        return false;
+
+      var sketchPoint = linkedEntities[index] as SketchPoint;
+      if (sketchPoint == null)
+        return false;
+
+      double px;
+      double py;
+      try
+      {
+        px = sketchPoint.X * 1000d;
+        py = sketchPoint.Y * 1000d;
+      }
+      catch
+      {
+        return false;
+      }
+
+      CadSketchPoint target = points[refName];
+      const double ToleranceMm = 1e-3;
+      return Math.Abs(target.X - px) <= ToleranceMm && Math.Abs(target.Y - py) <= ToleranceMm;
     }
 
     /// <summary>
