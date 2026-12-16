@@ -33,8 +33,6 @@ namespace Velum.UI
       this._btnHeaderVelumPulseStop = new System.Windows.Forms.Button();
       this._btnHeaderVelumProjectSettings = new System.Windows.Forms.Button();
       this._btnHeaderLogs = new System.Windows.Forms.Button();
-      this._btnHeaderCadReplay = new System.Windows.Forms.Button();
-      this._btnHeaderCadLog = new System.Windows.Forms.Button();
       this._btnHeaderNormHomeostasis = new System.Windows.Forms.Button();
       this._btnHeaderReviveAgent = new System.Windows.Forms.Button();
       this._scrollPanel = new System.Windows.Forms.Panel();
@@ -238,8 +236,6 @@ namespace Velum.UI
       this._flowHeaderHomeoButtons.Controls.Add(this._btnHeaderVelumPulseStop);
       this._flowHeaderHomeoButtons.Controls.Add(this._btnHeaderVelumProjectSettings);
       this._flowHeaderHomeoButtons.Controls.Add(this._btnHeaderLogs);
-      this._flowHeaderHomeoButtons.Controls.Add(this._btnHeaderCadReplay);
-      this._flowHeaderHomeoButtons.Controls.Add(this._btnHeaderCadLog);
       this._flowHeaderHomeoButtons.Controls.Add(this._btnHeaderNormHomeostasis);
       this._flowHeaderHomeoButtons.Controls.Add(this._btnHeaderReviveAgent);
       this._flowHeaderHomeoButtons.Dock = System.Windows.Forms.DockStyle.Fill;
@@ -290,26 +286,6 @@ namespace Velum.UI
       this._btnHeaderLogs.Size = new System.Drawing.Size(24, 24);
       this._btnHeaderLogs.TabIndex = 3;
       this._btnHeaderLogs.UseVisualStyleBackColor = true;
-      // 
-      // _btnHeaderCadReplay
-      // 
-      this._btnHeaderCadReplay.FlatStyle = System.Windows.Forms.FlatStyle.Flat;
-      this._btnHeaderCadReplay.Location = new System.Drawing.Point(104, 2);
-      this._btnHeaderCadReplay.Margin = new System.Windows.Forms.Padding(0, 0, 2, 0);
-      this._btnHeaderCadReplay.Name = "_btnHeaderCadReplay";
-      this._btnHeaderCadReplay.Size = new System.Drawing.Size(24, 24);
-      this._btnHeaderCadReplay.TabIndex = 4;
-      this._btnHeaderCadReplay.UseVisualStyleBackColor = true;
-      // 
-      // _btnHeaderCadLog
-      // 
-      this._btnHeaderCadLog.FlatStyle = System.Windows.Forms.FlatStyle.Flat;
-      this._btnHeaderCadLog.Location = new System.Drawing.Point(130, 2);
-      this._btnHeaderCadLog.Margin = new System.Windows.Forms.Padding(0, 0, 2, 0);
-      this._btnHeaderCadLog.Name = "_btnHeaderCadLog";
-      this._btnHeaderCadLog.Size = new System.Drawing.Size(24, 24);
-      this._btnHeaderCadLog.TabIndex = 5;
-      this._btnHeaderCadLog.UseVisualStyleBackColor = true;
       // 
       // _btnHeaderNormHomeostasis
       // 
@@ -906,8 +882,6 @@ namespace Velum.UI
     private System.Windows.Forms.Button _btnHeaderVelumPulseStop;
     private System.Windows.Forms.Button _btnHeaderVelumProjectSettings;
     private System.Windows.Forms.Button _btnHeaderLogs;
-    private System.Windows.Forms.Button _btnHeaderCadReplay;
-    private System.Windows.Forms.Button _btnHeaderCadLog;
     private System.Windows.Forms.Button _btnHeaderNormHomeostasis;
     private System.Windows.Forms.Button _btnHeaderReviveAgent;
     private System.Windows.Forms.Panel _scrollPanel;

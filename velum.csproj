@@ -554,8 +554,6 @@
       <DependentUpon>VelumProductRegistryFolderPickerForm.cs</DependentUpon>
     </Compile>
     <Compile Include="Common\ProductRegistry\VelumProductRegistryReportHtmlBuilder.cs" />
-    <Compile Include="Common\Cad\VelumCadReplayQuickRun.cs" />
-    <Compile Include="Common\Cad\VelumCadSessionCaptureHost.cs" />
     <Compile Include="Common\Logs\VelumLogEntries.cs" />
     <Compile Include="Common\Logs\VelumLogFileSessionDeletion.cs" />
     <Compile Include="Common\Logs\VelumLogFileSessions.cs" />
