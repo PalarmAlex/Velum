@@ -799,3 +799,27 @@
 5. Якоря кода (правка): `ReactiveCore\Cad\CadSessionCapture.cs` — `TryCaptureSketch` (перенос точек в `built.Points`), `TryCaptureExtrudeFeature` (типы фич через константы); `ReactiveCore\Cad\CadReplayGeometryRules.cs` — `BossExtrudeTypeName`, `CutExtrudeTypeName`; якоря смежных случаев живы: `CadSessionLogWriter.AppendOperation`, `CadSessionLogRules.SerializeSketch`, `CadReplayGeometryRules.ResolveFeatureOp`.
 6. «Трёх заплаток на одну дыру» — нет: один корень (вторая половина сборки DSL не реализована) → одна правка в одном методе + вынос двух строковых литералов в константы (профилактика, не заплатка).
 7. Отмечено, но **не правлено** (вне объёма): `ResolveSketchPlane(Sketch)` для MVP всегда возвращает `
+
+### 2026-12-16 — Случай 107, эвристика E168 (агент в урезанном окружении не может собрать проект: «vswhere не найден», `path1`, MSBuild в `C:\WINDOWS`)
+
+1. Номер случая 107 и эвристики E168 свободны (последние занятые — 106 и E167; проверено поиском по всем `DEBUG_CASEBOOK_*.md`). Коллизий CB1/CB2/CB3 нет.
+2. E168 не противоречит существующим эвристикам: это новый слой — **окружение запуска агента** (урезанные базовые переменные `ProgramFiles(x86)`, `USERPROFILE`, `TEMP`), а не код проекта и не COM. Пересечений с эвристиками о коде нет.
+3. Тот же симптом не задублирован: в базе нет случаев про сборочную инфраструктуру/окружение агента.
+4. Якоря кода (правка): `tools\Build-Velum.ps1` — `Get-SystemDrive`, `Get-ProgramFilesX86` (окружение → реестр → стандартный путь), `Find-VsWhere`, `Find-MsBuildByPaths` (обход типовых путей VS 2017–2026), probe-подбор `TEMP`/`TMP` с fallback `.build-temp`, параметры `-Configuration`/`-MsBuildPath`/`-VsWherePath`; `.gitignore` — `.build-temp/`.
+5. «Трёх заплаток на одну дыру» — нет: один корень (зависимость скрипта от переменных окружения без fallback) → правка одного скрипта + одна строка в `.gitignore`.
+6. Отмечено, но **не правлено** (вне объёма, на стороне агента): `dotnet restore` тестового проекта в пустом окружении падает с `Value cannot be null. (Parameter 'path1')` (`NuGet.targets(782,5)`) — лечится только восстановлением `USERPROFILE`/`LOCALAPPDATA`/`TEMP` в окружении запуска gigacode, правкой проекта не чинится. Фикс E168(г) зафиксирован в базе как диагностика.
+7. Статус в указателе CB3 = «исправлено (проверено в `env -i`)»; исход: **[B]** (воспроизведение и фикс проверены прогонами `env -i` на машине разработчика; автотест невозможен — дефект в окружении, а не в коде).
+
+**Сборка:** `cmd /c Build.cmd Debug` (полное окружение) → EXIT=0; `env -i … Build-Velum.ps1 Debug` (имитация gigacode) → MSBuild найден, сборка успешна, EXIT=0.
+
+### 2026-12-16 — Случай 108, эвристика E169 (этап «Образ сессии» §3.7: дедупликация по заголовку лога, а не по provenance-реестру)
+
+1. Номер случая 108 и эвристики E169 свободны (последние занятые — 107 и E168; проверено поиском по всем `DEBUG_CASEBOOK_*.md`). Коллизий CB1/CB2/CB3 нет.
+2. E169 не противоречит существующим эвристикам: E168 — про окружение сборки, E167 — про полноту сериализации DSL, E166 — про эталон API SolidWorks; E169 — про **источник истины персистентного ключа** (первичный носитель vs производный индекс). Пересечение с §3.6 (provenance) уточняет роль реестра: он остаётся индексом и получает поле `episode_skipped`.
+3. Тот же симптом не задублирован: в базе нет случаев про `CadSessionImageService`/`CadProvenanceRegistry`/`imageId` в заголовке лога.
+4. Якоря кода (правка): `ReactiveCore\Cad\CadSessionImageRules.cs` (`ResolveHeaderImageId`, `ShouldCreateImage`, `BuildRecipeParams`, `SanitizeParamValue`, `ResolveEpisodeSkipReason`, `ResolveEpisodeEffect`, `ResolveReplayVerdict`), `ReactiveCore\Cad\CadSessionImageService.cs` (`FinalizeSession`), `ReactiveCore\Cad\CadProvenanceRegistry.cs` (`EpisodeSkipped`, `Upsert`), `ReactiveCore\Cad\CadSessionCapture.cs` (`SessionId`), `Common\Cad\VelumCadSessionCaptureHost.cs` (`FinalizeSessionImage`, `DescribeImageResult`, `ResolveReplayOutcome`). Смежные якоря живы: `CadSessionLogRules.TryUpdateHeaderImageId`, `CadLogParser.ParseFile`, `CadLogTokenizer.TokenizeSession`/`BuildPattern`, `CadReplayResultsLog.ReadLines`.
+5. «Трёх заплаток на одну дыру» — нет: один корень (дедупликация по производному индексу + невызванный сервис) → вынесены чистые правила (тестируемые), исправлен сервис, подключена точка остановки, добавлено персистентное поле `episode_skipped`.
+6. Уровень **[A]**: подтверждено зелёным регресс-тестом (`CadSessionImageRulesTests`, 16 тестов) и чтением кода HEAD; живой COM-прогон кнопки «CadLog» (реальное завершение сессии в SolidWorks) — ручная проверка, ожидается.
+7. Гейт этапа 7 (§6.1 ТЗ `velum_tz_cadops_replay.md`): тесты дублей ПОСЛЕ РЕСТАРТА (`DuplicateSession_AfterRestart_SeesImageIdInHeader` — новый экземпляр реестра + `ResolveHeaderImageId`), fallback `triggerId = 0` → `episode_skipped: "no_trigger"` (персистентно в реестре), стадия `< 4` → `stage_below_4`, незавершённая сессия (`0` операций) образа не создаёт. На стороне ISIDA — `CadRecipeImageTests` (7 тестов): `CreateRecipeImage`, `SaveNewEpisode` при стадии `< 4` (−1) и `= 4` (значимость читается через `ObjectImportanceService.GetObjectImportanceValue`), отсутствие записи в `CommandPatternIdList`.
+
+**Сборка/тесты:** `tools\Build-Velum.ps1 Debug` → EXIT=0; `dotnet test tests\Velum.ReactiveCore.Tests.csproj --no-restore` → **980/980** (было 964 до правок + 16 новых).
