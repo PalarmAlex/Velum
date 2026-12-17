@@ -202,6 +202,8 @@
     <Compile Include="ReactiveCore\Cad\CadProvenanceRegistry.cs" />
     <Compile Include="ReactiveCore\Cad\CadSessionImageService.cs" />
     <Compile Include="ReactiveCore\Cad\CadSessionImageRules.cs" />
+    <Compile Include="ReactiveCore\Cad\CadChainSegmentationRules.cs" />
+    <Compile Include="ReactiveCore\Cad\CadChainBuilder.cs" />
     <Compile Include="ReactiveCore\Cad\CadReplayEngine.cs" />
     <Compile Include="Isida\VelumIsidaHost.cs" />
     <Compile Include="Isida\VelumProblemContextHint.cs" />

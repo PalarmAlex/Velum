@@ -1,0 +1,146 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using Velum.ReactiveCore;
+using Xunit;
+
+namespace Velum.ReactiveCore.Tests
+{
+  /// <summary>
+  /// Тесты сегментации учебной CAD-сессии на звенья цепочки (ТЗ CadOps D12/R9): граница
+  /// сегмента — создание эскиза либо фича, ссылающаяся на эскиз вне сегмента; самодостаточный
+  /// сегмент содержит эскиз и хотя бы одну фичу на этом эскизе.
+  /// </summary>
+  public class CadChainSegmentationRulesTests : IDisposable
+  {
+    private readonly List<string> _tempFolders = new List<string>();
+
+    public void Dispose()
+    {
+      foreach (string folder in _tempFolders)
+      {
+        try
+        {
+          if (Directory.Exists(folder))
+            Directory.Delete(folder, true);
+        }
+        catch (IOException)
+        {
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
+      }
+
+      _tempFolders.Clear();
+    }
+
+    private static CadParseResult ParseFixture()
+    {
+      return CadLogParser.ParseFile(Path.Combine(AppContext.BaseDirectory, "CadFixtures", "cad_session_static.jsonl"));
+    }
+
+    [Fact]
+    public void Split_StaticFixture_TwoSelfContainedSegments()
+    {
+      List<CadChainSegment> segments = CadChainSegmentationRules.Split(ParseFixture().Operations);
+
+      Assert.Equal(2, segments.Count);
+      Assert.Equal(new[] { 1, 2 }, new[] { segments[0].SeqFrom, segments[0].SeqTo });
+      Assert.Equal(new[] { 3, 4 }, new[] { segments[1].SeqFrom, segments[1].SeqTo });
+      Assert.Equal("sk_001", segments[0].SketchId);
+      Assert.Equal("sk_002", segments[1].SketchId);
+
+      string reason;
+      Assert.True(CadChainSegmentationRules.IsSelfContained(segments[0], out reason));
+      Assert.True(CadChainSegmentationRules.IsSelfContained(segments[1], out reason));
+    }
+
+    [Fact]
+    public void Split_FeatureWithoutSketch_IsRejected()
+    {
+      // Хвост, продолжающий эскиз без результата (нет фичи), автономно не исполняется (D12).
+      var records = new List<CadLogRecord>
+      {
+        new CadLogRecord
+        {
+          Seq = 1,
+          Id = "sk_009",
+          Op = "sketch.create",
+          Kind = CadLogRecordKind.Operation,
+          Sketch = new CadSketchDsl { Id = "sk_009" }
+        }
+      };
+
+      List<CadChainSegment> segments = CadChainSegmentationRules.Split(records);
+      string reason;
+
+      Assert.Single(segments);
+      Assert.False(CadChainSegmentationRules.IsSelfContained(segments[0], out reason));
+      Assert.Contains("не содержит фичи", reason);
+    }
+
+    [Fact]
+    public void Split_FeatureOnForeignSketch_StartsNewSegment()
+    {
+      // Фича, ссылающаяся на чужой эскиз, — граница нового сегмента; в сегменте нет
+      // своего эскиза, поэтому звеном оно не станет.
+      var records = new List<CadLogRecord>
+      {
+        new CadLogRecord
+        {
+          Seq = 1, Id = "sk_001", Op = "sketch.create", Kind = CadLogRecordKind.Operation,
+          Sketch = new CadSketchDsl { Id = "sk_001" }
+        },
+        new CadLogRecord
+        {
+          Seq = 2, Id = "ft_001", Op = "feature.extrude", Kind = CadLogRecordKind.Operation,
+          From = "sk_001"
+        },
+        new CadLogRecord
+        {
+          Seq = 3, Id = "ft_002", Op = "feature.cut", Kind = CadLogRecordKind.Operation,
+          From = "sk_404"
+        }
+      };
+
+      List<CadChainSegment> segments = CadChainSegmentationRules.Split(records);
+
+      Assert.Equal(2, segments.Count);
+      Assert.Equal(2, segments[0].Records.Count);
+      Assert.Single(segments[1].Records);
+      Assert.Equal(3, segments[1].SeqFrom);
+    }
+
+    [Fact]
+    public void Slice_ProducesReplayablePlanForFirstSegment()
+    {
+      // R10: звено = валидированный план реплея слайса; слайс сегмента должен строиться.
+      CadParseResult parsed = ParseFixture();
+      CadChainSegment segment = CadChainSegmentationRules.Split(parsed.Operations).First();
+
+      CadReplayPlan plan = CadReplayPlanner.BuildPlan(CadChainSegmentationRules.Slice(parsed, segment));
+
+      Assert.True(plan.CanReplay);
+      Assert.Equal(new[] { 1, 2 }, plan.Steps.Select(step => step.Seq));
+      Assert.Equal("s_static_stage0", plan.SessionId);
+    }
+
+    [Fact]
+    public void Slice_EmptySegment_ReturnsNull()
+    {
+      CadParseResult parsed = ParseFixture();
+
+      Assert.Null(CadChainSegmentationRules.Slice(parsed, new CadChainSegment()));
+      Assert.Null(CadChainSegmentationRules.Slice(null, CadChainSegmentationRules.Split(parsed.Operations).First()));
+    }
+
+    [Fact]
+    public void Split_NoOperations_ReturnsEmpty()
+    {
+      Assert.Empty(CadChainSegmentationRules.Split(null));
+      Assert.Empty(CadChainSegmentationRules.Split(new List<CadLogRecord>()));
+    }
+  }
+}

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Windows.Forms;
 using ISIDA.Common;
+using ISIDA.Psychic.Automatism;
 using ISIDA.Reflexes;
 using ISIDA.Sensors;
 using SolidWorks.Interop.sldworks;
@@ -218,6 +219,11 @@ namespace Velum.UI.Cad
       // Этап «Образ сессии» (§3.7): образ рецепта, imageId в заголовок, provenance, эпизод.
       CadSessionFinalizeResult finalize = FinalizeSessionImage(capture);
 
+      // Фаза E ТЗ CadOps (R9): ретроспективный конструктор цепочки — сегменты дельт,
+      // сдвиг-автоматизмы и цепочка. Идёт после образа сессии: звенья ссылаются на образы
+      // дельт, а не на образ всей сессии.
+      string chainSummary = BuildChainsFromSession(capture);
+
       // Снимок итога ДО остановки: StopOnUiThread закрывает writer, и LogPath после неё пуст.
       string logPath = capture.LogPath;
       int operationsWritten = capture.OperationsWritten;
@@ -244,6 +250,9 @@ namespace Velum.UI.Cad
       string imageSummary = DescribeImageResult(finalize);
       if (!string.IsNullOrEmpty(imageSummary))
         text += System.Environment.NewLine + imageSummary;
+
+      if (!string.IsNullOrEmpty(chainSummary))
+        text += System.Environment.NewLine + chainSummary;
 
       if (errors.Count > 0)
         text += System.Environment.NewLine + string.Join(System.Environment.NewLine, errors.ToArray());
@@ -395,6 +404,57 @@ namespace Velum.UI.Cad
         text += System.Environment.NewLine + "Эпизод: записан";
 
       return text;
+    }
+
+    /// <summary>
+    /// Ретроспективно собирает цепочку автоматизмов по логу завершённой сессии
+    /// (фаза E ТЗ CadOps, R9–R11): сегменты самодостаточных дельт → рецепты дельт →
+    /// сдвиг-автоматизмы → цепочка + <c>ValidateChain</c>.
+    /// </summary>
+    /// <param name="capture">Останавливаемая сессия (источник лога).</param>
+    /// <returns>Строка итога сборки либо пустая строка (сборка не требуется).</returns>
+    /// <remarks>
+    /// Гейт — тот же <see cref="_teachingEnabledAtStart"/>: без авторитарной записи агент
+    /// не доучивается по сессиям оператора. Сбой сборки не мешает остановке записи.
+    /// </remarks>
+    private static string BuildChainsFromSession(CadSessionCapture capture)
+    {
+      if (!_teachingEnabledAtStart)
+        return string.Empty;
+
+      if (!AutomatizmSystem.IsInitialized || !AutomatizmChainsSystem.IsInitialized)
+      {
+        Logger.Info("CadOps-цепочка: пропущено (системы автоматизмов не инициализированы)");
+        return string.Empty;
+      }
+
+      try
+      {
+        var channel = SensorySystem.IsInitialized ? SensorySystem.Instance.CadOpsChannel : null;
+        CadChainBuildResult built = new CadChainBuilder().BuildFromSession(capture.LogPath, channel);
+
+        if (built.ChainId <= 0)
+        {
+          Logger.Info("CadOps-цепочка: не собрана — " + built.Error);
+          return "Цепочка: не собрана (" + built.Error + ")";
+        }
+
+        string text = "Цепочка: chainId=" + built.ChainId + ", звеньев=" + built.LinkCount
+            + ", старт-автоматизм=" + built.StartAutomatizmId
+            + ", валидна=" + built.IsValid;
+
+        if (built.Skipped.Count > 0)
+          text += System.Environment.NewLine + "Сегменты пропущены: "
+              + string.Join("; ", built.Skipped.ToArray());
+
+        Logger.Info("CadLog: " + text);
+        return text;
+      }
+      catch (Exception ex)
+      {
+        Logger.Warning("CadLog: цепочка автоматизмов — " + ex.Message);
+        return "Цепочка: сбой — " + ex.Message;
+      }
     }
 
     /// <summary>

@@ -907,3 +907,20 @@
 7. Гейт этапа 7 подтверждён живым прогоном 2026-12-17 12:46: сессия `s_20261217_0645` — `CadOps-токены: пуш 8 токенов в канал CadOps`, `CadOps-образ: imageId=214 (узел=8)`, `Образ рецепта: imageId=215`, 4 операции, терминатор — выключение флажка; узлы в `CadOpWords.dat`/`CadOpPhrases.dat`. `episode_skipped (stage_below_4)` — ожидаемо для стадии 2.
 
 **Сборка/тесты:** MSBuild `velum.csproj -t:Build -p:Configuration=Debug` → EXIT=0; Velum **981/981**; ISIDA 0 ошибок/0 предупреждений, **887/887**.
+
+### 2026-12-17 — Случай 116, эвристика E177 (`AddAutomatizmChain` не связывает звенья — цепочка «валидна», но неисполнима)
+
+**Повод.** Фаза E ТЗ CadOps (R9–R10). При сборке цепочки из сегментов сессии интеграционный тест гейта приёмки в isida показал `GetChainLinks` = 0 звеньев при `IsValid=true`: `AddAutomatizmChain` со списком звеньев не проставляет `SuccessNextLink`/`FailureNextLink`.
+
+1. **Номера свободны:** случай 116 и эвристика E177 ранее не использовались (последние занятые — 115 и E176; проверено поиском по всем `DEBUG_CASEBOOK_*.md` в обоих репозиториях).
+2. **Новая эвристика не противоречит старым:** E177 — про проверку структуры составного объекта после создания; E171–E175 — про источник/классификацию данных съёма, E176 — про точку проверки флага-гейта. Пересечений нет, пометок `⚠ УТОЧНЕНО` не потребовалось.
+3. **Тот же симптом не задублирован:** в velum нет случаев про `AutomatizmChainsSystem`/`CadChainBuilder`; случай 108 — про дедупликацию образов рецепта (другой слой). Смежный дефект (`ValidateChain` сверял `ActionsImageId` с ID автоматизма) разобран как **случай 57** в кейсбуке ISIDA — корень там в движке, здесь в Velum — в обвязке; дублирования нет, случаи связаны перекрёстными ссылками.
+4. **Якоря кода живы:** `ReactiveCore\Cad\CadChainBuilder.cs` — `BuildFromSession`, `LinkSequentialLinks` (новый), `CreateDeltaImage`, `ResolvePhraseId`; `ReactiveCore\Cad\CadChainSegmentationRules.cs` — `Split`, `IsSelfContained`, `Slice`; `Common\Cad\VelumCadSessionCaptureHost.cs` — `BuildChainsFromSession`. Смежные якоря в isida: `AddAutomatizmChain`, `UpdateChainLink`, `ValidateChain`, `DoesActionsImageExist` (`AutomatizmChainsSystem.cs`).
+5. **«Трёх заплаток на одну дыру» — нет:** один корень (контракт `AddAutomatizmChain` не включает связывание) → один явный шаг связности в хосте. Правка движка сознательно не вносилась (сохранение поведения `AutomatizmChainsSystem`), решение зафиксировано в случае 116.
+6. **Статус в указателе CB3** — строка 116 со статусом «исправлено», соответствует исходу.
+7. **Счётчики тестов:** `987/987` — корректно (`X ≤ Y`). Арифметика: 981 (случай 115) + 6 новых `CadChainSegmentationRulesTests` = 987; получено полным прогоном. ISIDA: 887 + 8 (`CadOpsChainBuilderTests`) = **895/895**.
+8. **Уровень [A]:** корень подтверждён чтением кода `AddAutomatizmChain` и тестом «до/после» на живом движке ISIDA.
+
+**Сборка/тесты:** MSBuild `velum.csproj -t:Rebuild -p:Configuration=Debug` → EXIT=0; Velum **987/987**; ISIDA 0 ошибок/0 предупреждений, **895/895**.
+
+**Не проверено (риск):** живой прогон фазы E в SolidWorks (реальная учебная сессия → цепочка) не выполнялся — открыто до фазы F; уровень сценарной части **[C]**.

@@ -103,6 +103,7 @@
     <Compile Include="..\ReactiveCore\Cad\CadSessionLogWriter.cs" Link="src\CadSessionLogWriter.cs" />
     <Compile Include="..\ReactiveCore\Cad\CadSessionImageRules.cs" Link="src\CadSessionImageRules.cs" />
     <Compile Include="..\ReactiveCore\Cad\CadProvenanceRegistry.cs" Link="src\CadProvenanceRegistry.cs" />
+    <Compile Include="..\ReactiveCore\Cad\CadChainSegmentationRules.cs" Link="src\CadChainSegmentationRules.cs" />
   </ItemGroup>
 
   <!-- Статический лог Cad-сессии (Этап 0 ТЗ velum_tz_cadops_replay): контракт DSL эскиза -->
@@ -189,6 +190,7 @@
     <Compile Include="CadReplayGeometryRulesTests.cs" />
     <Compile Include="CadSessionLogWriterTests.cs" />
     <Compile Include="CadSessionImageRulesTests.cs" />
+    <Compile Include="CadChainSegmentationRulesTests.cs" />
   </ItemGroup>
 
 </Project>

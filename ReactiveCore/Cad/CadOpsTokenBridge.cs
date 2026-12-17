@@ -30,6 +30,8 @@ namespace Velum.ReactiveCore
     /// <summary>
     /// Пушит последовательность токенов в канал и возвращает ID распознанного узла
     /// <c>CadOpPhrases</c> для полной последовательности (0 — фраза не собрана).
+    /// Порядок вызова предписан ТЗ CadOps R8: <c>ResolvePrimaryIds</c> (резолв токенов в узлы
+    /// дерева слов, отсутствующие регистрируются) → <c>ProcessPhrase</c> → <c>phraseId</c>.
     /// </summary>
     /// <param name="channel">CadOps-канал движка (<see cref="SensorySystem.CadOpsChannel"/>).</param>
     /// <param name="tokens">Токены в порядке воспроизведения (из <see cref="CadLogTokenizer.TokenizeSession"/>).</param>
@@ -39,17 +41,19 @@ namespace Velum.ReactiveCore
       if (channel == null || tokens == null)
         return 0;
 
-      var wordIds = new List<int>();
+      var tokenList = new List<string>();
       foreach (string token in tokens)
       {
         if (string.IsNullOrWhiteSpace(token))
           continue;
 
-        int? wordId = channel.ProcessWord(token);
-        if (wordId.HasValue)
-          wordIds.Add(wordId.Value);
+        tokenList.Add(token);
       }
 
+      if (tokenList.Count == 0)
+        return 0;
+
+      var wordIds = channel.ResolvePrimaryIds(tokenList);
       if (wordIds.Count == 0)
         return 0;
 

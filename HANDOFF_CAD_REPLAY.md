@@ -198,10 +198,9 @@ Y ≈ 0 (и, судя по срабатыванию проверки, у `p3` т
   `CadReplayEngine` вызывают только тесты. Интеграция `StartChain` + слайс-режим — **фаза F**.
 - **Слой 5 (`CadDreamMode` / внутренний ОР-сон)** — исключён из MVP решением D3 ревизии 6.4;
   остаётся фаза G (провайдер гипотез для `ThinkingCyclesSystem`).
-- **Остаток контура имитационного обучения** (`CreateShiftAutomatizm`, `IsChainExecutionLocked`,
-  слайс-режим `CadReplayEngine`, `SetTitle2`-маркер R14) — **фазы E–F** ревизии 6.5;
-  **фазы B, C, D сделаны**, подробности и контракт «движок → Velum» для по-звенного реплея —
-  в ревизии 6.5 (R10, R14).
+- **Остаток контура имитационного обучения** (`IsChainExecutionLocked`, слайс-режим
+  `CadReplayEngine`, `SetTitle2`-маркер R14) — **фаза F** ревизии 6.5; **фазы B, C, D, E сделаны**,
+  подробности и контракт «движок → Velum» для по-звенного реплея — в ревизии 6.5 (R10, R14).
   - **Фаза C (isida, 2026-12-17) — сделана по ТЗ R6 (вариант Г' с `ChannelId`), сборка 0/0, тесты 884/884:**
     `PerceptionImage.ChannelId` (int, 6-е поле формата, fallback 0=Legacy для старых файлов) +
     `PerceptionChannel` (Legacy=0/Verbal=1/CadOps=2); параметр `channelId` в `AddPerceptionImage`;
@@ -265,6 +264,40 @@ Y ≈ 0 (и, судя по срабатыванию проверки, у `p3` т
     звена вместо стадийного дефолта; без вердикта по таймауту применяется дефолт стадии 2 (0);
     вердикт чужого автоматизма отклоняется (R15). Итог: isida 887/887, velum 981/981, сборки 0 ошибок.
     _Точка вызова в velum появится в фазе F_ — продакшн-реплей пока не запускается.
+  - **Фаза E (конструктор цепочек, 2026-12-17) — сделана по ТЗ R8–R11, сборки 0 ошибок, тесты isida 895/895, velum 987/987:**
+    - **R8 (isida):** `VerbalSensorChannel.ResolvePrimaryIds(List<string>)` — резолв токенов дельты
+      в узлы дерева слов без порога распознавания (разбор идёт по записанным данным, а не по
+      наблюдению среды); токен вне словаря первичников регистрируется в песочнице, но в результат
+      не попадает (дельта из него не собирается). Провод `CadOpsTokenBridge.PushTokens` (velum)
+      переведён на порядок R8: `ResolvePrimaryIds` → `ProcessPhrase` → `phraseId` (цикл `ProcessWord`
+      убран — он зависел от авторитарного режима и терял токены вне дерева).
+    - **R11 (isida):** `AutomatizmSystem.CreateShiftAutomatizm(phraseId, actionsImageId, evolutionStage)` —
+      ветка привязки `2000000 + phraseId` (согласовано с классификацией `BranchID` движка),
+      `CreateNewAutomatizm(..., role: Shift)` с `checkUnicum: false` (повторный разбор сессии
+      должен давать новый сдвиг), роль/полезность/надёжность — через `GetInitialUsefulness(Shift, stage)`
+      / `GetInitialCount`; гейты: `phraseId <= 0`, `actionsImageId <= 0`, стадия < 2.
+    - **R9/R10 (velum):** `ReactiveCore\Cad\CadChainSegmentationRules.cs` — чистые правила сегментации
+      (граница — `cad.sketch.create` или фича на чужой эскиз; самодостаточность — эскиз + хотя бы
+      одна фича на нём, D12) + `Slice` для провалидирования плана звена штатным `CadReplayPlanner`;
+      `ReactiveCore\Cad\CadChainBuilder.cs` — обвязка: сегменты → рецепты дельт (`CreateRecipeImage`
+      с `sessionId`/`token_sequence`/`fingerprint`) → `CreateShiftAutomatizm` → `AddAutomatizmChain`
+      → линейные связи → `ValidateChain` → `AttachChainToAutomatizm`. Невалидный сегмент (план не
+      строится) в звено не попадает — причина в `Skipped`.
+    - **Точка входа (velum):** `VelumCadSessionCaptureHost.BuildChainsFromSession` — после образа
+      сессии, под тем же гейтом `_teachingEnabledAtStart`; итог сборки (`chainId`, число звеньев,
+      старт-автоматизм, валидность, пропущенные сегменты) добавляется в диалог и лог.
+    - **Найденный дефект движка (исправлен):** `AutomatizmChainsSystem.ValidateChain` сверял
+      `ActionsImageId` звена с ID **автоматизма** (`GetAllAutomatizms().Any(a => a.ID == link.ActionsImageId)`) —
+      это разные пространства ID, поэтому валидация проваливалась почти всегда (гейт фазы E был
+      недостижим). Теперь проверяется существование образа действия (`DoesActionsImageExist`).
+    - **Найденное ограничение (учтено в конструкторе):** `AddAutomatizmChain` со списком звеньев
+      не связывает их последовательно (`SuccessNextLink` остаётся 0 — каждое звено «конечное»),
+      поэтому `CadChainBuilder` проставляет линейность отдельным проходом через `UpdateChainLink`.
+      Без этого `ValidateChain` формально проходит, но исполнение не пойдёт дальше первого звена.
+    - Тесты: isida `CadOpsChainBuilderTests` (8 тестов — `ResolvePrimaryIds`, `CreateShiftAutomatizm`
+      включая гейты, сборка цепочки с валидностью по `ValidateChain`, отбраковка несуществующего
+      образа); velum `CadChainSegmentationRulesTests` (6 тестов — сегментация фикстуры на два
+      сегмента, хвост без фичи, фича на чужой эскиз, слайс и его план реплея, пустые входы).
 - `dof_ok=false` — следствие `AddToDB=true` (нет авто-привязки первой точки к origin); по
   предыдущему решению вне MVP, но перед приёмкой этапа 0 требует отдельного решения (полное
   определение эскиза — условие гейта).
