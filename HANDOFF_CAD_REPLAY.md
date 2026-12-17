@@ -194,13 +194,13 @@ Y ≈ 0 (и, судя по срабатыванию проверки, у `p3` т
 **Не сделано / требует решения:**
 - ~~**Продакшн-точки входа нет**~~ — **закрыто фазой B (2026-12-17):** хост capture восстановлен,
   терминаторы R7 и провод токенов в `SensorySystem.CadOpsChannel` работают под `TeachingSwitch`.
-- **Продакшн-вызов реплея** (`CadReplayEngine`) — точки входа у Cad-реплея по-прежнему нет:
-  `CadReplayEngine` вызывают только тесты. Интеграция `StartChain` + слайс-режим — **фаза F**.
+- ~~**Продакшн-вызов реплея** (`CadReplayEngine`)~~ — **закрыто фазой F (2026-12-17):** слайс-режим
+  `CadReplayEngine.ReplaySlice`, документ-реплей живёт между звеньями, диспатч звена —
+  `CadReplayChainRunner` из `RecipeDispatcher`. **Живой гейт приёмки F не выполнен** (нужен SolidWorks).
 - **Слой 5 (`CadDreamMode` / внутренний ОР-сон)** — исключён из MVP решением D3 ревизии 6.4;
   остаётся фаза G (провайдер гипотез для `ThinkingCyclesSystem`).
-- **Остаток контура имитационного обучения** (`IsChainExecutionLocked`, слайс-режим
-  `CadReplayEngine`, `SetTitle2`-маркер R14) — **фаза F** ревизии 6.5; **фазы B, C, D, E сделаны**,
-  подробности и контракт «движок → Velum» для по-звенного реплея — в ревизии 6.5 (R10, R14).
+- ~~**Остаток контура имитационного обучения** (`IsChainExecutionLocked`, слайс-режим
+  `CadReplayEngine`, `SetTitle2`-маркер R14)~~ — **фаза F сделана (2026-12-17)**; подробности ниже.
 - **Персистентность данных обучения при закрытии SolidWorks** (случай 117 / E178) — цепочки,
   автоматизмы и образы CadOps теперь сохраняются в точке сборки, но **остальные контуры**
   (эпизодическая память, образы вне CadOps) по-прежнему пишутся только из `IsidaContext.Dispose`,
@@ -323,6 +323,57 @@ Y ≈ 0 (и, судя по срабатыванию проверки, у `p3` т
       канал → цепочки → автоматизмы → образы сразу в точке сборки; замечания (в т.ч. отказ записи)
       печатаются в итоговом окне как `Замечания: …`. Тест: `CadOpsChannel_Save_WritesPhraseToDisk`
       (isida 897/897), velum 987/987. **Живой повторный прогон с осмотром файлов не выполнен.**
+  - **Фаза F (исполнение цепочек + slice-режим, 2026-12-17) — код готов, сборки 0 ошибок,
+    тесты isida 900/900, velum 995/995; живой гейт приёмки не выполнен (нужен SolidWorks):**
+    - **R10 (isida):** `Psychic\Automatism\CadOpsLinkContract.cs` — публичный контракт `Params`
+      звена (`session_id`, `seq_from`, `seq_to`, `fingerprint_after`, `token_sequence`):
+      `IsCadLinkParams`, `TryResolve`, `BuildLinkParams` (санитизация `;`→`,` — формат `Params`
+      использует `;` как разделитель без экранирования). `ActionsImagesSystem.CreateDeltaRecipeImage`
+      — образ звена (без моторных действий и фраз, носитель данных — только `Params`).
+      `CadChainBuilder` (velum) переведён на него: дублирующая санитизация убрана.
+    - **R10 (isida, исполнение):** `AutomatizmExecutionGate.CanAutoExecute` и
+      `AutomatismExecutionService.ExecuteChainLink` распознают звено по `Params` образа
+      (`CadOpsLinkContract.IsCadLinkParams`) и разрешают запуск без рецепта/фраз; `ApplyAction`
+      переносит `Params` образа в активное действие — движок CAD-семантику не знает.
+      Активное звено помечается `ActiveAutomatizmChain.IsCadExecution`.
+    - **R15 (isida):** при `AppGlobalState.IsNewConditions` цепочка в режиме исполнения
+      (`IsCadExecution`) не прерывается сменой условий; окно ожидания вердикта хоста не
+      закрывается стадийным дефолтом, а ждёт до `CadExecutionHardLimitPulses` (60 пульсов —
+      страховка от зависшего хоста). Вердикт через `TryApplyChainAssessment` сбрасывает режим.
+    - **Двойной реплей первого звена (исправлено):** стартовый автоматизм цепочки исполнял свой
+      мотор и одновременно открывал цепочку — первое звено реплеилось дважды. Теперь
+      `ExecuteAutomatizmWithChains` для стартового автоматизма только ставит
+      `_pendingChainActivation` (мотор не исполняется).
+    - **R10 (velum, slice-режим):** `CadChainSegmentationRules.SliceByRange(source, seqFrom, seqTo)`
+      — слайс по диапазону `seq` с сохранением заголовка; `CadReplayEngine.ReplaySlice` —
+      слайс-реплей в **общем** документе цепочки (`EnsureChainDocument`/`_chainDocument`),
+      документ между звеньями **не закрывается**; закрытие — `CadReplayChainRunner.CloseChainDocument`
+      (при переходе к другой сессии и в `RecipeDispatcher.ResetMotorDispatchState`).
+      Метод `Replay` декомпозирован на `RunPlanSteps`/`CompareFingerprint`/`NewOutcome`.
+    - **R14 (velum):** `CadReplayDocumentMarker` — заголовок `velum_replay_<sessionId>`;
+      движок ставит его `SetTitle2` сразу после `NewDocument` (`MarkReplayDocument`), хост записи
+      (`VelumCadSessionCaptureHost.Start`) не подписывается на документ-реплей — иначе контур
+      обучения замыкается на самого себя.
+    - **R7 (velum):** `CadFingerprintRules` переведён на **абсолютный** допуск (решение архитектора
+      ревизии 6.5): габариты — абсолютные 1 мм (`DefaultBboxAbsToleranceMeters = 1e-3` м),
+      масса/объём — гибрид «абсолютный пол + относительный потолок» (`WithinHybridTolerance`,
+      пол 1e-5 кг / 1e-8 м³): относительный допуск на растущей по цепочке массе маскирует
+      накопление малых ошибок. Формат лога §5.1 (`max_rel_err.bbox`) не менялся.
+    - **Точка входа (velum):** `ReactiveCore\Cad\CadReplayChainRunner.cs` — распознаёт моторное
+      действие-носитель звена, резолвит лог сессии и шаблон по `session_id` (заголовок лога;
+      `VelumPathExists` — проверка в UI-потоке), исполняет слайс в UI-потоке SolidWorks
+      (`VelumSolidEnvironmentBridge.RunOnTaskPaneUiThread`), возвращает вердикт звену через
+      `AutomatismResultTracker.NotifyMotorCompletedWithAssessment(startAutomatizmId, ToAssessment(verdict))`
+      и закрывает мотор (`NotifyMotorCompleted`). Вызывается из `RecipeDispatcher` **до** поиска
+      рецепта (у звена рецепта нет). Защита от повторного диспатча — набор ключей
+      `actionId|activationPulse|seqFrom`.
+    - Тесты: isida `CadRecipeImageTests` (+3 — контракт `Params` звена, гейты диапазона,
+      отбраковка неполных `Params`); velum `CadReplayOutcomeTests` (+2 — абсолютный допуск
+      габаритов, гибридное правило массы), `CadChainSegmentationRulesTests` (+2 — `SliceByRange`),
+      `CadReplayDocumentMarkerTests` (новый файл, 4 теста).
+    - **Гейт приёмки F («повторная сессия запускает цепочку, звенья получают вердикты, дрейф
+      ловится на звене») — НЕ проверен живым прогоном.** Требует SolidWorks; проверять после
+      сборки адаптера, при включённом флажке «Авторитарная запись».
 - `dof_ok=false` — следствие `AddToDB=true` (нет авто-привязки первой точки к origin); по
   предыдущему решению вне MVP, но перед приёмкой этапа 0 требует отдельного решения (полное
   определение эскиза — условие гейта).

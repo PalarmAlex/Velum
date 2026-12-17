@@ -33,6 +33,19 @@ namespace Velum.ReactiveCore
     private readonly string _resultsLogPath;
 
     /// <summary>
+    /// Документ цепочки: живёт между звеньями слайс-реплея (ТЗ CadOps R10) — состояние
+    /// звена N сохраняется для звена N+1. Закрывается вызывающим через <see cref="CloseChainDocument"/>.
+    /// </summary>
+    private ModelDoc2 _chainDocument;
+
+    /// <summary>
+    /// Идентификатор сессии реплея. Используется для заголовка документа-реплея
+    /// (<see cref="CadReplayDocumentMarker"/>), по которому хост записи отличает собственные
+    /// реплеи агента от сессий оператора (ТЗ CadOps R14).
+    /// </summary>
+    internal string SessionId { get; set; }
+
+    /// <summary>
     /// Создаёт движок реплея.
     /// </summary>
     /// <param name="sw">COM-объект SolidWorks.</param>
@@ -120,102 +133,10 @@ namespace Velum.ReactiveCore
           return outcome;
         }
 
-        foreach (CadReplayStep step in plan.Steps)
-        {
-          string error;
-          if (step.Kind == CadReplayStepKind.CreateSketch)
-          {
-            CadContourCheckResult contour = CadSketchContourRules.CheckClosedContour(step.Record.Sketch);
-            if (!contour.IsValid)
-            {
-              AddStepErrors(outcome, step.Seq, contour.Errors);
-              verdict = CadReplayVerdict.InvalidContour;
-              seqFailed = step.Seq;
-              break;
-            }
-
-            closedContourOk = true;
-
-            bool fullyConstrained;
-            if (!TryBuildSketch(doc, step.Record.Sketch, out fullyConstrained, out error))
-            {
-              AddStepErrors(outcome, step.Seq, new[] { error });
-              verdict = CadReplayVerdict.SwError;
-              seqFailed = step.Seq;
-              break;
-            }
-
-            dofOk = dofOk && fullyConstrained;
-            continue;
-          }
-
-          double depthMm;
-          if (!CadReplayGeometryRules.TryResolveLengthMm(step.Record.DepthExpr, out depthMm))
-          {
-            AddStepErrors(outcome, step.Seq, new[] { "глубина операции не является числом: " + step.Record.DepthExpr });
-            verdict = CadReplayVerdict.SwError;
-            seqFailed = step.Seq;
-            break;
-          }
-
-          Feature feature = step.Kind == CadReplayStepKind.Extrude
-              ? TryExtrude(doc, depthMm, step.Record.Dir)
-              : TryCut(doc, depthMm, step.Record.Dir);
-
-          if (feature == null)
-          {
-            AddStepErrors(outcome, step.Seq, new[] { "SolidWorks не построил признак по операции '" + step.Id + "'" });
-            verdict = CadReplayVerdict.SwError;
-            seqFailed = step.Seq;
-            break;
-          }
-        }
+        RunPlanSteps(doc, plan, outcome, out verdict, out seqFailed, out closedContourOk, out dofOk);
 
         if (verdict == CadReplayVerdict.Ok)
-        {
-          CadFingerprint actual;
-          string fingerprintError;
-          if (!TryComputeFingerprint(doc, out actual, out fingerprintError))
-          {
-            verdict = CadReplayVerdict.SwError;
-            outcome.Errors.Add(fingerprintError);
-          }
-          else
-          {
-            CadFingerprint expected = FindExpectedFingerprint(parsed);
-            if (expected == null || expected.IsEmpty)
-            {
-              // В логе нет отпечатка для сравнения — проверять нечего, геометрия построена.
-              outcome.FingerprintOk = true;
-            }
-            else
-            {
-              double massErr;
-              double volumeErr;
-              double bboxErr;
-              bool matches = CadFingerprintRules.Matches(
-                  expected,
-                  actual,
-                  CadFingerprintRules.DefaultRelTolerance,
-                  out massErr,
-                  out volumeErr,
-                  out bboxErr);
-
-              outcome.MassRelErr = massErr;
-              outcome.VolumeRelErr = volumeErr;
-              outcome.BboxRelErr = bboxErr;
-              outcome.FingerprintOk = matches;
-
-              if (!matches)
-              {
-                verdict = CadReplayVerdict.FingerprintMismatch;
-                outcome.Errors.Add(
-                    "отпечаток не совпал: mass=" + actual.Mass.ToString("R", System.Globalization.CultureInfo.InvariantCulture)
-                    + ";vol=" + actual.Volume.ToString("R", System.Globalization.CultureInfo.InvariantCulture));
-              }
-            }
-          }
-        }
+          CompareFingerprint(doc, parsed, outcome, ref verdict);
       }
       catch (Exception ex)
       {
@@ -235,6 +156,242 @@ namespace Velum.ReactiveCore
       return outcome;
     }
 
+    /// <summary>
+    /// Реплей слайса звена цепочки (ТЗ CadOps R10/R12): диапазон <c>[seqFrom, seqTo]</c> записей
+    /// лога в <em>общем</em> документе цепочки. Документ между звеньями не закрывается — звено N
+    /// продолжает состояние звена N−1; закрывает его вызывающий (<see cref="CloseChainDocument"/>).
+    /// </summary>
+    /// <param name="parsed">Полный разбор лога сессии.</param>
+    /// <param name="seqFrom">Первая операция слайса (включительно).</param>
+    /// <param name="seqTo">Последняя операция слайса (включительно).</param>
+    /// <returns>Результат реплея звена (эталон — <c>fingerprint_after</c> последней записи слайса).</returns>
+    internal CadReplayOutcome ReplaySlice(CadParseResult parsed, int seqFrom, int seqTo)
+    {
+      CadParseResult slice = CadChainSegmentationRules.SliceByRange(parsed, seqFrom, seqTo);
+      if (slice == null)
+      {
+        var empty = NewOutcome(parsed, string.Empty, string.Empty);
+        empty.Errors.Add("слайс [" + seqFrom + ".." + seqTo + "] пуст: в логе нет таких записей");
+        Record(empty);
+        return empty;
+      }
+
+      CadReplayPlan plan = CadReplayPlanner.BuildPlan(slice);
+      var outcome = NewOutcome(parsed, plan.SessionId, plan.Pattern);
+
+      if (!plan.CanReplay)
+      {
+        foreach (string error in plan.Errors)
+          outcome.Errors.Add(error);
+        Record(outcome);
+        return outcome;
+      }
+
+      CadReplayVerdict verdict = CadReplayVerdict.Ok;
+      int seqFailed = 0;
+      bool closedContourOk = false;
+      bool dofOk = true;
+
+      try
+      {
+        ModelDoc2 doc = EnsureChainDocument();
+        if (doc == null)
+        {
+          outcome.Errors.Add("не удалось создать деталь из шаблона: " + (_templatePath ?? string.Empty));
+          Record(outcome);
+          return outcome;
+        }
+
+        RunPlanSteps(doc, plan, outcome, out verdict, out seqFailed, out closedContourOk, out dofOk);
+
+        if (verdict == CadReplayVerdict.Ok)
+          CompareFingerprint(doc, slice, outcome, ref verdict);
+      }
+      catch (Exception ex)
+      {
+        verdict = CadReplayVerdict.ReplayException;
+        outcome.Errors.Add("исключение реплея звена: " + ex.Message);
+      }
+
+      outcome.ClosedContourOk = closedContourOk;
+      outcome.DofOk = dofOk;
+      outcome.SeqFailed = seqFailed;
+      outcome.Verdict = verdict;
+      Record(outcome);
+      return outcome;
+    }
+
+    /// <summary>
+    /// Закрывает документ цепочки без сохранения (вызывается после завершения цепочки).
+    /// </summary>
+    internal void CloseChainDocument()
+    {
+      ModelDoc2 doc = _chainDocument;
+      _chainDocument = null;
+
+      if (doc == null)
+        return;
+
+      CloseDocument(doc);
+    }
+
+    /// <summary>Собирает пустой результат реплея звена с идентификаторами сессии.</summary>
+    /// <param name="parsed">Разбор сессии (источник <c>session_id</c>).</param>
+    /// <param name="sessionId">Имя сессии для результата.</param>
+    /// <param name="pattern">Токен-последовательность для результата.</param>
+    /// <returns>Новый результат реплея.</returns>
+    private static CadReplayOutcome NewOutcome(CadParseResult parsed, string sessionId, string pattern)
+    {
+      return new CadReplayOutcome
+      {
+        SessionId = string.IsNullOrEmpty(sessionId)
+            ? (parsed != null && parsed.Header != null ? parsed.Header.SessionId ?? string.Empty : string.Empty)
+            : sessionId,
+        Pattern = pattern ?? string.Empty,
+        Verdict = CadReplayVerdict.SwError
+      };
+    }
+
+    /// <summary>
+    /// Выполняет шаги плана в документе: эскизы и фичи, остановка на первом сбое.
+    /// </summary>
+    /// <param name="doc">Документ детали.</param>
+    /// <param name="plan">План реплея.</param>
+    /// <param name="outcome">Результат — сюда добавляются ошибки шагов.</param>
+    /// <param name="verdict">Вердикт исполнения шагов.</param>
+    /// <param name="seqFailed">Номер упавшей операции (0 — все пройдены).</param>
+    /// <param name="closedContourOk">Замкнутость контуров.</param>
+    /// <param name="dofOk">Полная определённость эскизов.</param>
+    private void RunPlanSteps(
+        ModelDoc2 doc,
+        CadReplayPlan plan,
+        CadReplayOutcome outcome,
+        out CadReplayVerdict verdict,
+        out int seqFailed,
+        out bool closedContourOk,
+        out bool dofOk)
+    {
+      verdict = CadReplayVerdict.Ok;
+      seqFailed = 0;
+      closedContourOk = false;
+      dofOk = true;
+
+      foreach (CadReplayStep step in plan.Steps)
+      {
+        string error;
+        if (step.Kind == CadReplayStepKind.CreateSketch)
+        {
+          CadContourCheckResult contour = CadSketchContourRules.CheckClosedContour(step.Record.Sketch);
+          if (!contour.IsValid)
+          {
+            AddStepErrors(outcome, step.Seq, contour.Errors);
+            verdict = CadReplayVerdict.InvalidContour;
+            seqFailed = step.Seq;
+            return;
+          }
+
+          closedContourOk = true;
+
+          bool fullyConstrained;
+          if (!TryBuildSketch(doc, step.Record.Sketch, out fullyConstrained, out error))
+          {
+            AddStepErrors(outcome, step.Seq, new[] { error });
+            verdict = CadReplayVerdict.SwError;
+            seqFailed = step.Seq;
+            return;
+          }
+
+          dofOk = dofOk && fullyConstrained;
+          continue;
+        }
+
+        double depthMm;
+        if (!CadReplayGeometryRules.TryResolveLengthMm(step.Record.DepthExpr, out depthMm))
+        {
+          AddStepErrors(outcome, step.Seq, new[] { "глубина операции не является числом: " + step.Record.DepthExpr });
+          verdict = CadReplayVerdict.SwError;
+          seqFailed = step.Seq;
+          return;
+        }
+
+        Feature feature = step.Kind == CadReplayStepKind.Extrude
+            ? TryExtrude(doc, depthMm, step.Record.Dir)
+            : TryCut(doc, depthMm, step.Record.Dir);
+
+        if (feature == null)
+        {
+          AddStepErrors(outcome, step.Seq, new[] { "SolidWorks не построил признак по операции '" + step.Id + "'" });
+          verdict = CadReplayVerdict.SwError;
+          seqFailed = step.Seq;
+          return;
+        }
+      }
+    }
+
+    /// <summary>
+    /// Снимает отпечаток документа и сверяет его с эталоном лога (<c>fingerprint_after</c>
+    /// последней записи разбора). Заполняет погрешности в результате.
+    /// </summary>
+    /// <param name="doc">Документ детали.</param>
+    /// <param name="reference">Разбор (сессия или слайс), из которого берётся эталон.</param>
+    /// <param name="outcome">Результат — сюда пишутся погрешности и ошибки.</param>
+    /// <param name="verdict">Вердикт: меняется на <see cref="CadReplayVerdict.FingerprintMismatch"/> при расхождении.</param>
+    private void CompareFingerprint(
+        ModelDoc2 doc,
+        CadParseResult reference,
+        CadReplayOutcome outcome,
+        ref CadReplayVerdict verdict)
+    {
+      CadFingerprint actual;
+      string fingerprintError;
+      if (!TryComputeFingerprint(doc, out actual, out fingerprintError))
+      {
+        verdict = CadReplayVerdict.SwError;
+        outcome.Errors.Add(fingerprintError);
+        return;
+      }
+
+      CadFingerprint expected = FindExpectedFingerprint(reference);
+      if (expected == null || expected.IsEmpty)
+      {
+        // В логе нет отпечатка для сравнения — проверять нечего, геометрия построена.
+        outcome.FingerprintOk = true;
+        return;
+      }
+
+      double massErr;
+      double volumeErr;
+      double bboxErr;
+      // Допуски по умолчанию: масса/объём — гибрид «абсолютный пол + относительный потолок»,
+      // габариты — абсолютные 1 мм (решение архитектора ревизии 6.5, ТЗ CadOps R7).
+      bool matches = CadFingerprintRules.Matches(
+          expected,
+          actual,
+          CadFingerprintRules.DefaultRelTolerance,
+          CadFingerprintRules.DefaultBboxAbsToleranceMeters,
+          out massErr,
+          out volumeErr,
+          out bboxErr);
+
+      outcome.MassRelErr = massErr;
+      outcome.VolumeRelErr = volumeErr;
+      // В контракте лога поле bbox осталось относительным (max_rel_err.bbox) — пишем
+      // относительную погрешность по максимальному габариту, формат §5.1 не меняем.
+      double bboxBase = Math.Max(
+          Math.Max(Math.Abs(expected.BboxX), Math.Abs(expected.BboxY)),
+          Math.Max(Math.Abs(expected.BboxZ), 1e-9));
+      outcome.BboxRelErr = bboxErr / bboxBase;
+      outcome.FingerprintOk = matches;
+
+      if (!matches)
+      {
+        verdict = CadReplayVerdict.FingerprintMismatch;
+        outcome.Errors.Add(
+            "отпечаток не совпал: mass=" + actual.Mass.ToString("R", System.Globalization.CultureInfo.InvariantCulture)
+            + ";vol=" + actual.Volume.ToString("R", System.Globalization.CultureInfo.InvariantCulture));
+      }
+    }
+
     /// <summary>Создаёт деталь из шаблона (<c>SldWorks.NewDocument</c>).</summary>
     /// <returns>Документ детали либо <c>null</c> при сбое.</returns>
     private ModelDoc2 CreateDocument()
@@ -244,12 +401,54 @@ namespace Velum.ReactiveCore
 
       try
       {
-        return _sw.NewDocument(_templatePath, 0, 0d, 0d) as ModelDoc2;
+        ModelDoc2 doc = _sw.NewDocument(_templatePath, 0, 0d, 0d) as ModelDoc2;
+        MarkReplayDocument(doc);
+        return doc;
       }
       catch (Exception ex)
       {
         Logger.Warning("CadReplay: NewDocument failed — " + ex.Message);
         return null;
+      }
+    }
+
+    /// <summary>
+    /// Возвращает документ цепочки, создавая его при первом звене (слайс-режим, ТЗ CadOps R10).
+    /// </summary>
+    /// <returns>Документ цепочки либо <c>null</c> при сбое.</returns>
+    private ModelDoc2 EnsureChainDocument()
+    {
+      if (_chainDocument != null)
+        return _chainDocument;
+
+      _chainDocument = CreateDocument();
+      return _chainDocument;
+    }
+
+    /// <summary>
+    /// Ставит заголовок документа-реплея <c>velum_replay_&lt;sessionId&gt;</c> (ТЗ CadOps R14).
+    /// Без этого маркера хост записи не отличает реплей агента от сессии оператора, и контур
+    /// самообучения замыкается на самого себя. Документ-реплей на диск не сохраняется, поэтому
+    /// переименование при save не возникает (приём — см. <c>VelumSolidWorksSaveFileNameHelper</c>).
+    /// </summary>
+    /// <param name="doc">Документ, созданный из шаблона.</param>
+    private void MarkReplayDocument(ModelDoc2 doc)
+    {
+      if (doc == null)
+        return;
+
+      string title = CadReplayDocumentMarker.BuildTitle(SessionId);
+
+      try
+      {
+        if (doc.SetTitle2(title))
+          return;
+
+        Logger.Warning("CadReplay: SetTitle2 вернул false — документ не помечен (" + title + ")");
+      }
+      catch (Exception ex)
+      {
+        Logger.Warning("CadReplay: SetTitle2 — " + ex.Message);
       }
     }
 

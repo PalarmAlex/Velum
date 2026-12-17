@@ -291,8 +291,9 @@ namespace Velum.ReactiveCore
     }
 
     /// <summary>
-    /// Создаёт образ рецепта дельты сегмента (§3.7: <c>Params</c> = <c>sessionId</c>,
-    /// <c>token_sequence</c>, <c>fingerprint</c>). Дедупликация — на стороне движка.
+    /// Создаёт образ звена — рецепт дельты сегмента (ТЗ CadOps R10: <c>Params</c> =
+    /// <c>session_id</c>, <c>token_sequence</c>, <c>seq_from</c>, <c>seq_to</c>,
+    /// <c>fingerprint_after</c>). Дедупликация — на стороне движка.
     /// </summary>
     /// <param name="sessionId">Идентификатор сессии.</param>
     /// <param name="segment">Сегмент-дельта.</param>
@@ -303,10 +304,12 @@ namespace Velum.ReactiveCore
       try
       {
         string fingerprint = ResolveLastFingerprint(segment);
-        var created = ActionsImagesSystem.Instance.CreateRecipeImage(
-            CadSessionImageRules.SanitizeParamValue(sessionId),
-            CadSessionImageRules.SanitizeParamValue(pattern),
-            CadSessionImageRules.SanitizeParamValue(fingerprint),
+        var created = ActionsImagesSystem.Instance.CreateDeltaRecipeImage(
+            sessionId,
+            pattern,
+            fingerprint,
+            segment.SeqFrom,
+            segment.SeqTo,
             checkUnicum: true);
 
         return created.Id;

@@ -25,6 +25,10 @@ namespace Velum.ReactiveCore
     {
       RecipeExecutor.ResetExecutionState();
       HideWaitingIndicator();
+
+      // Документ-реплей цепочки не должен висеть после сброса диспатча (остановка пульсации,
+      // сброс сна, отключение надстройки) — состояние цепочки больше не поддерживается.
+      CadReplayChainRunner.CloseChainDocument();
     }
 
     /// <summary>
@@ -80,6 +84,17 @@ namespace Velum.ReactiveCore
         Logger.Info(
             "Velum motor skipped (echo commentary): action=" + adaptiveActionId.ToString(CultureInfo.InvariantCulture));
         return false;
+      }
+
+      // Звено CadOps-цепочки (ТЗ CadOps R10/R12): у образа звена нет ни рецепта, ни моторных
+      // действий — слайс описан в Params, мотор исполняет CadReplayChainRunner (слайс-реплей
+      // в документе агента + вердикт звену цепочки). Штатный поиск рецепта здесь неприменим.
+      if (CadReplayChainRunner.TryRunLink(action))
+      {
+        Logger.Info(
+            "CadOps-звено: исполнено диспатчером, рецепт не ищется, action=" +
+            adaptiveActionId.ToString(CultureInfo.InvariantCulture));
+        return true;
       }
 
       RecipeDefinition recipe = RecipeCatalog.FindByAdaptiveActionId(adaptiveActionId);

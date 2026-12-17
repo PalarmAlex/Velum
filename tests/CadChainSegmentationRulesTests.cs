@@ -142,5 +142,48 @@ namespace Velum.ReactiveCore.Tests
       Assert.Empty(CadChainSegmentationRules.Split(null));
       Assert.Empty(CadChainSegmentationRules.Split(new List<CadLogRecord>()));
     }
+
+    /// <summary>
+    /// R10: слайс-звено по диапазону <c>seq_from</c>/<c>seq_to</c> вырезает только записи
+    /// диапазона, сохраняет заголовок (планировщик требует <c>session_id</c>) и строит план.
+    /// </summary>
+    [Fact]
+    public void SliceByRange_KeepsHeaderAndRangeRecords()
+    {
+      CadParseResult parsed = ParseFixture();
+
+      CadParseResult slice = CadChainSegmentationRules.SliceByRange(parsed, 2, 3);
+
+      Assert.NotNull(slice);
+      Assert.Same(parsed.Header, slice.Header);
+      Assert.Equal(new[] { 2, 3 }, slice.Records.Select(record => record.Seq));
+
+      // Слайс [2..3] рвёт самодостаточный сегмент (эскиз 1 вне диапазона), поэтому
+      // планировщик обязан отказать, а не строить «реплей» без исходного эскиза.
+      CadReplayPlan brokenPlan = CadReplayPlanner.BuildPlan(slice);
+      Assert.False(brokenPlan.CanReplay);
+
+      // Целый сегмент по диапазону — реплейный план.
+      CadReplayPlan plan = CadReplayPlanner.BuildPlan(
+          CadChainSegmentationRules.SliceByRange(parsed, 1, 2));
+      Assert.True(plan.CanReplay);
+      Assert.Equal(new[] { 1, 2 }, plan.Steps.Select(step => step.Seq));
+      Assert.Equal("s_static_stage0", plan.SessionId);
+    }
+
+    /// <summary>
+    /// R10: некорректные границы и пустой диапазон дают <c>null</c> — звено не должно
+    /// реплеить «пустой» слайс с вердиктом ok.
+    /// </summary>
+    [Fact]
+    public void SliceByRange_InvalidRange_ReturnsNull()
+    {
+      CadParseResult parsed = ParseFixture();
+
+      Assert.Null(CadChainSegmentationRules.SliceByRange(null, 1, 2));
+      Assert.Null(CadChainSegmentationRules.SliceByRange(parsed, 0, 2));
+      Assert.Null(CadChainSegmentationRules.SliceByRange(parsed, 3, 2));
+      Assert.Null(CadChainSegmentationRules.SliceByRange(parsed, 99, 100));
+    }
   }
 }

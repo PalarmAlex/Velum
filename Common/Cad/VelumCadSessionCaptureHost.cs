@@ -139,6 +139,15 @@ namespace Velum.UI.Cad
           return;
         }
 
+        // Фильтр документов агента (ТЗ CadOps R14): capture не подписывается на собственные
+        // реплеи агента, иначе контур обучения замыкается на самого себя. Маркер ставит
+        // реплей-движок (CadReplayDocumentMarker), здесь сверяется заголовок активного документа.
+        if (IsReplayDocument(sw))
+        {
+          Logger.Info("CadLog: сессия не начата — активный документ является реплеем агента (velum_replay_*)");
+          return;
+        }
+
         var capture = new CadSessionCapture(sw, VelumAppConfig.BaseDataPath, AgentMode);
         bool started = capture.StartOnUiThread();
         if (!started)
@@ -614,6 +623,29 @@ namespace Velum.UI.Cad
 
       Logger.Info("CadLog: терминатор сессии — команда оператора");
       StopSession(owner, "команда оператора");
+    }
+
+    /// <summary>
+    /// Является ли активный документ реплеем агента (ТЗ CadOps R14): заголовок начинается
+    /// с <see cref="CadReplayDocumentMarker.Prefix"/>. Вызывается в UI-потоке SolidWorks.
+    /// </summary>
+    /// <param name="sw">COM-объект SolidWorks.</param>
+    /// <returns><c>true</c> — активный документ создан реплеем агента.</returns>
+    private static bool IsReplayDocument(SldWorks sw)
+    {
+      if (sw == null)
+        return false;
+
+      try
+      {
+        ModelDoc2 doc = sw.IActiveDoc2 as ModelDoc2;
+        return doc != null && CadReplayDocumentMarker.IsReplayDocumentTitle(doc.GetTitle());
+      }
+      catch (Exception ex)
+      {
+        Logger.Warning("CadLog: проверка документа-реплея — " + ex.Message);
+        return false;
+      }
     }
 
     /// <summary>COM-объект SolidWorks процесса надстройки (<c>null</c>, если связи нет).</summary>

@@ -56,11 +56,53 @@ namespace Velum.ReactiveCore.Tests
       double massErr;
       double volumeErr;
       double bboxErr;
-      bool ok = CadFingerprintRules.Matches(expected, actual, CadFingerprintRules.DefaultRelTolerance,
+      bool ok = CadFingerprintRules.Matches(
+          expected, actual,
+          CadFingerprintRules.DefaultRelTolerance,
+          CadFingerprintRules.DefaultBboxAbsToleranceMeters,
           out massErr, out volumeErr, out bboxErr);
 
       Assert.True(ok);
       Assert.True(massErr <= CadFingerprintRules.DefaultRelTolerance);
+      Assert.Equal(0d, bboxErr, 12);
+    }
+
+    /// <summary>
+    /// R7: габариты сравниваются по абсолютному допуску (1 мм). Расхождение на 0.5 мм
+    /// проходит, на 2 мм — нет, независимо от относительной погрешности.
+    /// </summary>
+    [Fact]
+    public void Matches_Bbox_AbsoluteToleranceInMeters()
+    {
+      CadFingerprint expected = Fingerprint(0.785, 0.00001, 0.04, 0.025, 0.01);
+      CadFingerprint within = Fingerprint(0.785, 0.00001, 0.04 + 5e-4, 0.025, 0.01);
+      CadFingerprint beyond = Fingerprint(0.785, 0.00001, 0.04 + 2e-3, 0.025, 0.01);
+
+      Assert.True(CadFingerprintRules.Matches(expected, within));
+      Assert.False(CadFingerprintRules.Matches(expected, beyond));
+    }
+
+    /// <summary>
+    /// R7: гибрид массы/объёма — абсолютный пол прощает шум решателя даже при превышении
+    /// относительного потолка; дрейф выше пола при превышении потолка — расхождение.
+    /// </summary>
+    [Fact]
+    public void WithinHybridTolerance_AbsFloorForgivesSolverNoise()
+    {
+      // Относительная погрешность выше потолка (1e-6), но абсолютное отклонение ниже пола.
+      double relErr;
+      bool noise = CadFingerprintRules.WithinHybridTolerance(
+          0.785, 0.785 + 5e-6, CadFingerprintRules.DefaultMassAbsFloorKg, 1e-6, out relErr);
+      Assert.True(noise);
+
+      // Дрейф выше пола и выше потолка — расхождение.
+      bool drift = CadFingerprintRules.WithinHybridTolerance(
+          0.785, 0.785 + 5e-4, CadFingerprintRules.DefaultMassAbsFloorKg, 1e-6, out relErr);
+      Assert.False(drift);
+
+      // Точное совпадение всегда проходит.
+      bool equal = CadFingerprintRules.WithinHybridTolerance(1.0, 1.0, 1e-5, 1e-6, out relErr);
+      Assert.True(equal);
     }
 
     [Fact]

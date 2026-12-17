@@ -161,5 +161,35 @@ namespace Velum.ReactiveCore
 
       return slice;
     }
+
+    /// <summary>
+    /// Вырезает из разбора сессии слайс по диапазону <c>seq</c> (контракт звена CadOps, R10:
+    /// ключи <c>seq_from</c>/<c>seq_to</c> в <c>Params</c> образа звена). Заголовок сохраняется —
+    /// планировщик требует его для <c>session_id</c> и токенов слайса.
+    /// </summary>
+    /// <param name="source">Полный разбор сессии.</param>
+    /// <param name="seqFrom">Первая операция слайса (включительно).</param>
+    /// <param name="seqTo">Последняя операция слайса (включительно).</param>
+    /// <returns>Разбор с записями диапазона либо <c>null</c>, если диапазон пуст.</returns>
+    internal static CadParseResult SliceByRange(CadParseResult source, int seqFrom, int seqTo)
+    {
+      if (source == null || seqFrom <= 0 || seqTo < seqFrom)
+        return null;
+
+      var slice = new CadParseResult { Header = source.Header };
+      foreach (CadLogRecord record in source.Operations)
+      {
+        if (record == null)
+          continue;
+
+        if (record.Seq >= seqFrom && record.Seq <= seqTo)
+          slice.Records.Add(record);
+      }
+
+      if (slice.Records.Count == 0)
+        return null;
+
+      return slice;
+    }
   }
 }
