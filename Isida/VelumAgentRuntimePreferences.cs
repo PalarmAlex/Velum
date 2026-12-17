@@ -13,6 +13,10 @@ namespace Velum.Isida
     internal static void ApplyFromVelumConfig()
     {
       AppGlobalState.ObservationMode = VelumAppConfig.ObservationMode;
+      // Флажок «авторитарная запись» (ТЗ CadOps R4) живёт на панели задач пульта
+      // (_chkVerbalAuthoritative → ApplyAuthoritativeModesFromPanel): он задаёт
+      // AppGlobalState.TeachingSwitch и запись CAD-сессий. Из конфига не перезаписывается —
+      // иначе перезагрузка движка сбрасывала бы флажок пульта.
       VelumSolidCommandBuffer.SyncRecordingFromConfig();
     }
   }

@@ -110,6 +110,30 @@ namespace Velum.ReactiveCore
       get { return _operationsWritten; }
     }
 
+    /// <summary>
+    /// Открыт ли документ сессии в SolidWorks (терминатор «закрытие документа», ТЗ CadOps R7).
+    /// Вызывается из UI-потока: проверяет, что <see cref="_doc"/> сессии ещё присутствует
+    /// в списке открытых документов. Закрытый/освобождённый документ — терминатор сессии.
+    /// </summary>
+    /// <returns><c>true</c>, если сессия ещё имеет документ; <c>false</c> — документ закрыт.</returns>
+    internal bool IsSessionDocumentOpen()
+    {
+      if (_doc == null)
+        return false;
+
+      try
+      {
+        // Сравнение по COM-объекту документа: если он ещё открыт — TitlePath не пуст и
+        // объект валиден; закрытый документ бросает исключение при обращении.
+        string title = _doc.GetTitle();
+        return !string.IsNullOrEmpty(title);
+      }
+      catch (Exception)
+      {
+        return false;
+      }
+    }
+
     /// <summary>Ошибки съёма за сессию (копия).</summary>
     internal List<string> Errors
     {

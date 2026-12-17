@@ -1,13 +1,15 @@
 # CadReplay: быстрое введение в курс дела
 
-> Файл создан 2026-12-15 как точка передачи контекста. Актуальное состояние кода Слоя 4
-> (реплей Cad-лога в SolidWorks) и открытая проблема. Репозиторий на момент коммита —
-> «глючная версия»: код компилируется и тесты зелёные, но живой прогон в SolidWorks
-> до конца не доходит.
+> Файл создан 2026-12-15 как точка передачи контекста. **Обновлён 2026-12-17** по сверке с
+> кодом HEAD (`main`, коммит `c32efca`): Слои 2–4 и §3.7 реализованы, отладочный UI удалён.
+> Актуальное состояние кода Cad-слоя (логгер живой сессии, образ рецепта, provenance, реплей
+> в SolidWorks) и что осталось сделать. Итоговый статус имитационного обучения — в
+> `isida\ТЗ VELUM CADOPS-реплей.md` (ревизия 6.4); этот файл — только про Velum-сторону и реплей.
 
 ## 1. Что это и где
 
-- **ТЗ:** `velum_tz_cadops_replay.md` (в корне `isida`, ревизия 6.3). Слой 4 — реплей
+- **ТЗ:** `velum_tz_cadops_replay.md` (в корне `isida`, ревизия 6.3) + `ТЗ VELUM CADOPS-реплей.md`
+  (ревизия 6.4 — имитационное обучение; актуальный статус и фазы B–G — там). Слой 4 — реплей
   Cad-лога (`velum.cadlog/1.0`) через SolidWorks API.
 - **Чистое ядро (без COM):** `ReactiveCore\Cad\`
   - `CadLogModels.cs` — модели лога (`CadSketchPoint`, `CadSketchSegment`, `CadSketchConstraint`,
@@ -17,16 +19,30 @@
     `CadReplayResultsLog.cs` (`replay_results.jsonl` в `%ProgramData%\VELUM\CadSessions\`).
   - `CadReplayGeometryRules.cs` — чистые правила геометрии (плоскости, единицы, направления,
     точка постановки размера, вырожденность отрезка).
+  - **Слой 2 (логгер живой сессии):** `CadSessionCapture.cs` (COM-съём операций по событиям
+    `PartDoc`, финальный обход дерева фич, `fingerprint_after`), `CadSessionLogWriter.cs`
+    (писатель JSONL), `CadSessionLogRules.cs` (чистые правила лога).
+  - **§3.7 (образ рецепта + provenance):** `CadProvenanceRegistry.cs` (реестр сессий по
+    `tokenSequence`), `CadSessionImageService.cs` (создание образа рецепта через `CreateRecipeImage`
+    движка + запись эпизода, дедуп по `imageId` в заголовке лога), `CadSessionImageRules.cs`
+    (чистые правила: `episode_skipped`, санитизация `Params`).
 - **COM-обвязка:** `ReactiveCore\Cad\CadReplayEngine.cs` (`SldWorks`, `NewDocument`, `SelectByID2`,
   `InsertSketch`, `CreateLine`, `SketchAddConstraints`, `AddDimension`, `FeatureExtrusion2`,
   `FeatureCut3`, `GetMassProperties2`, `GetPartBox`).
-- **UI:** кнопка **CadReplay** на панели задач (`Common\VelumAgentTaskPane.cs` +
-  `.Designer.cs`), обработчик `Common\Cad\VelumCadReplayQuickRun.cs`.
+- **UI — УДАЛЁН (коммит `c32efca`, 2026-12-16).** Кнопка **CadReplay** на панели задач,
+  `VelumCadReplayQuickRun.cs` (158 строк) и `VelumCadSessionCaptureHost.cs` (338 строк) стёрты,
+  правки убраны из `VelumAgentTaskPane.cs`/`.Designer.cs`, `velum.csproj` и справки. **Сейчас у
+  Cad-слоя нет продакшн-точки входа** — остались библиотека `ReactiveCore\Cad\` и тесты. Восстановление
+  хоста/кнопки — это фаза B ревизии 6.4 (см. §5).
 - **Тесты:** `tests\Cad*Tests.cs` (net8.0, `EnableDefaultCompileItems=false`, чистые классы
   линкуются из `ReactiveCore\Cad\`). Фикстура лога — `tests\CadFixtures\cad_session_static.jsonl`.
+  Cad-тестов сейчас **108** (`CadLogParser`, `CadReplayGeometryRules`, `CadReplayOutcome`,
+  `CadReplayPlan`, `CadSessionImageRules`, `CadSessionLogWriter`, `CadSketchContourRules`,
+  `CadTokenCatalog`).
 - **Сборка:** `./tools/Build-Velum.ps1 Debug` (MSBuild, не `dotnet build`; csproj не SDK-style —
   новые файлы регистрируются вручную в `velum.csproj`).
-- **Тесты:** `dotnet test tests\Velum.ReactiveCore.Tests.csproj` — на момент коммита **948/948**.
+- **Тесты:** `dotnet test tests\Velum.ReactiveCore.Tests.csproj` — весь набор зелёный (на момент
+  ревизии 6.3 было 948/948; после Слоёв 2–4 и §3.7 — больше, точное число смотреть прогоном).
 
 ## 2. Что уже проверено на живом SolidWorks
 
@@ -66,8 +82,8 @@
 
 **Живой прогон 11 (2026-12-15 21:43):** `seq_failed=0`, `verdict=ok`, `fingerprint_ok=true`,
 `max_rel_err` нулевые (масса/объём/габариты), `closed_contour_ok=true`; DXF-гейт даёт `curVol=9200`
-(10000 − вырез 20×10×4 мм). Гейт Слоя 4 (§6.1 ТЗ) закрыт. Кнопка **CadReplay** на панели задач
-остаётся штатным способом прогонов.
+(10000 − вырез 20×10×4 мм). Гейт Слоя 4 (§6.1 ТЗ) закрыт. Штатный способ прогонов на момент прогона
+— кнопка **CadReplay** на панели задач; **позже UI удалён** (коммит `c32efca`, см. §1 и §5).
 
 Корень: `TryCut` передавал в `FeatureCut3` направление как для бобышки (`Dir=false`, `Flip` по
 полю `dir` лога). Дефолт направления у выреза **противоположен** нормали эскиза («The default
@@ -94,10 +110,11 @@ direction for cut operations is opposite the sketch normal»), поэтому `d
 эскиз → `FeatureCut3` получала неверный профиль и возвращала `null` без исключения; результат
 `Select2` не проверялся. Исправление: обход `FirstFeature`/`GetNextFeature` с отбором последней
 фичи `GetTypeName2() == "ProfileFeature"` (`CadReplayGeometryRules.SketchTypeName`), проверка
-`Select2`, диагностика в лог (`TryCut`/`TryExtrude` рапортруют имя/тип профиля и хвостовую фичу).
+`Select2`, диагностика в лог (`TryCut`/`TryExtrude` рапортуют имя/тип профиля и хвостовую фичу).
 Тест: факт `SketchTypeName == "ProfileFeature"` в `CadReplayGeometryRulesTests`. Тесты 949/949,
-`tools\Build-Velum.ps1 Debug` → EXIT=0. **Осталось:** живой прогон кнопкой «CadReplay»
-(ожидается `seq 4`, `curVol` 10000 → 8000 и сверка отпечатка).
+`tools\Build-Velum.ps1 Debug` → EXIT=0. **Осталось:** живой прогон (ожидается `seq 4`,
+`curVol` 10000 → 8000 и сверка отпечатка) — на момент этой записи кнопкой «CadReplay», затем
+удалённой (см. §1).
 
 ### 3.1. Предыдущий слой — случай 102 / E163 (ЗАКРЫТ, живая проверка пройдена)
 
@@ -160,20 +177,86 @@ Y ≈ 0 (и, судя по срабатыванию проверки, у `p3` т
 (опция «не закрывать документ» / сохранение копии `.SLDPRT` / показ отчёта до закрытия);
 в ТЗ не заложено, требует явного решения.
 
-## 5. Незавершённое
+## 5. Незавершённое (актуально на 2026-12-17)
 
+**Сделано (реализовано и покрыто тестами, но без продакшн-точки входа):**
 - **Гейт Слоя 4** (ТЗ §6.1) — **пройден 2026-12-15** (прогон 11: `verdict=ok`, `fingerprint_ok=true`,
-  `curVol` 10000 → 9200; см. §3). Кнопка «CadReplay» остаётся для дальнейших тестов.
+  `curVol` 10000 → 9200; см. §3).
+- **Слой 2 (логгер живой сессии)** — `CadSessionCapture` + `CadSessionLogWriter` + `CadSessionLogRules`;
+  финальный обход дерева фич и распознавание вытяжки/выреза по типу фичи (коммиты `ca40fa4`,
+  `0e3e3a6`, `1012632`, случаи 110–114).
+- **§3.7 (образ рецепта + provenance)** — `CadProvenanceRegistry` + `CadSessionImageService`
+  (`CreateRecipeImage` в isida + `SaveNewEpisode` + дедуп по `imageId` в `session_header`,
+  `episode_skipped`; санитизация `Params` — случай 109/E170). Коммиты `a15ef2a`, `cf8dd6d`.
+- **Слой 3, библиотека** — `CadTokenCatalog` (8 токенов CadOps + токенизация сессии),
+  ре-индексация по `tokenSequence` в `CadProvenanceRegistry`.
+
+**Не сделано / требует решения:**
+- **Продакшн-точки входа нет** (см. §1): хост capture и кнопка CadReplay удалены. Восстановление
+  хоста, терминаторов сессии и **провода токенов в `SensorySystem.CadOpsChannel`** — это **фаза B**
+  ревизии 6.4. Сейчас `CadTokenCatalog` существует, но ни один продакшн-код velum не вызывает
+  `CadOpsChannel` (обращение только в тестах) — гейт приёмки фазы B без этого недостижим.
+- **Слой 3, поток токенов** — см. выше: токены не доводятся до канала движка вживую.
+- **Слой 5 (`CadDreamMode` / внутренний ОР-сон)** — исключён из MVP решением D3 ревизии 6.4;
+  остаётся фаза G (провайдер гипотез для `ThinkingCyclesSystem`).
+- **Контур имитационного обучения** (`ChannelId`, `TeachingSwitch`, `ResolvePrimaryIds`,
+  `CreateShiftAutomatizm`, `NotifyMotorCompletedWithAssessment`, `IsChainExecutionLocked`) —
+  фазы C–F ревизии 6.5; **фаза C сделана (вариант Г'), ядро фазы B (провод токенов) готово**;
+  подробности и контракт «движок → Velum» для по-звенного реплея — в ревизии 6.5 (R10, R14).
+  - **Фаза C (isida, 2026-12-17) — сделана по ТЗ R6 (вариант Г' с `ChannelId`), сборка 0/0, тесты 884/884:**
+    `PerceptionImage.ChannelId` (int, 6-е поле формата, fallback 0=Legacy для старых файлов) +
+    `PerceptionChannel` (Legacy=0/Verbal=1/CadOps=2); параметр `channelId` в `AddPerceptionImage`;
+    учёт канала в `IsArePerceptionImage`/`PerceptionImagesEqual`; `FileValidator` — колонка `ChannelId`
+    + валидатор разрешает 6 полей; `PerceptionImagesSystem.RemoveImagesByChannel(channelId)`
+    (channel-scoped cleanup, R3); `SensorySystem.OnCadOpsPhrasesCleared` больше не no-op — удаляет
+    образы `ChannelId=CadOps`. Тесты: `ClearCadOpsChannel_RemovesOnlyCadOpsChannelImages` (R3),
+    `CadOpsTokenBridge_PushesTokens_AndCreatesCadOpChannelImage` (провод, R6/Q9).
+    _Примечание:_ первоначальная реализация фазы C использовала fallback-вариант Б
+    (`CadOpPatternIdList`); переработана на `ChannelId` (вариант Г' по ТЗ) до начала фазы B,
+    т.к. цепочки/реплей (фазы D) опираются на `PhraseIdList`+`ChannelId`, а не на параллельный список.
+  - **Ядро фазы B (провод токенов, 2026-12-17) — готово, сборка isida 0/0 + velum 0 ошибок, тесты 884/884:**
+    `AppGlobalState.TeachingSwitch` (независимый флаг R4; `TeachingMode`/mood-привязка не тронуты —
+    CAD-гейт смотрит на `TeachingSwitch`, а не на настроение); `ReactiveCore\Cad\CadOpsTokenBridge.cs`
+    (velum): `PushTokens` (токены → `ProcessWord`/`ProcessPhrase` в авторитарном режиме канала) +
+    `CreateCadOpImage` (`AddPerceptionImage` с `PhraseIdList=[узел CadOpPhrases]`, `ChannelId=CadOps`).
+    Зарегистрирован в `velum.csproj`. Интеграционный тест провода — в isida-тестах (живой движок).
+  - **Velum-хост фазы B (2026-12-17) — восстановлен и собран (velum 0 ошибок, 0 предупреждений):**
+    `Common\Cad\VelumCadSessionCaptureHost.cs` (восстановлен из `1012632`, зарегистрирован в
+    `velum.csproj`): при остановке сессии метод `BridgeTokensToEngine` вводит токены CadOps-сессии
+    в канал (`CadLogParser`→`CadLogTokenizer.TokenizeSession`→`CadOpsTokenBridge.PushTokens`→
+    `CreateCadOpImage`) **под гейтом `AppGlobalState.TeachingSwitch`** (R4/R6/Q9); авторитарный режим
+    канала выставляется на время пуша и восстанавливается; проверка `SensorySystem/PerceptionImagesSystem.IsInitialized`.
+    Управление — флажок «Авторитарная запись» на панели задач (см. «Точка запуска сессии» ниже);
+    чекбокс в `VelumProjectSettingsForm` и `VelumAppConfig.CadTeachingSwitch` удалены.
+  - **Терминаторы сессии R7 (2026-12-17) — готовы, velum 0 ошибок:** `ResolveSessionTerminator`
+    (опрос на такте таймера): выкл. `TeachingSwitch` / закрытие документа сессии
+    (`CadSessionCapture.IsSessionDocumentOpen`) / таймаут неактивности (60 тактов ≈ 60 с,
+    счётчики `_idleTicks`/`_lastOperationCount` сбрасываются при `Start`); программные точки
+    входа `StopByReset` («сброс» — обязательный терминатор) и `StopByOperatorCommand`
+    («команда оператора»). Перегрузка `Stop(owner, reason)`: при `owner == null`
+    (авто-остановка по терминатору) итог только в лог, MessageBox не показывается.
+  - **Точка запуска сессии (2026-12-17, решение пользователя) — существующий флажок
+    «Авторитарная запись» пульта (`VelumAgentTaskPane._chkVerbalAuthoritative`), без кнопки
+    и без чекбокса в настройках:** `ApplyAuthoritativeModesFromPanel` дополнительно выставляет
+    `AppGlobalState.TeachingSwitch = v` и вызывает `VelumCadSessionCaptureHost.SyncWithTeachingSwitch(this)`:
+    включён и сессии нет → старт на потоке UI SolidWorks через `RunOnTaskPaneUiThread`
+    (при недоступном SW — только лог); выключен → запущенная сессия останавливается сразу
+    с терминатором «выключение авторитарного обучения» (итог только в лог). Чекбокс
+    `_chkCadTeachingSwitch` из `VelumProjectSettingsForm` и настройка `VelumAppConfig.CadTeachingSwitch`
+    УДАЛЕНЫ (единственный источник управления — флажок пульта); `VelumAgentRuntimePreferences.ApplyFromVelumConfig`
+    больше не перезаписывает `TeachingSwitch` из конфига (иначе перезагрузка движка сбрасывала бы
+    флажок пульта). Справка: `docs\help\forms\agent-taskpane.html`.
+    **Гейт приёмки B** («нарисованная деталь даёт токены в `CadOpPhrases` и сессию в реестре»)
+    требует живого SolidWorks — проверены сборка isida (884/884) + velum (0 ошибок)
+    и логика провода интеграционным тестом на живом движке; живой прогон надстройки — вручную
+    (первый прогон 2026-12-17: сессия писалась в `CadSessions` — провод работает).
 - `dof_ok=false` — следствие `AddToDB=true` (нет авто-привязки первой точки к origin); по
   предыдущему решению вне MVP, но перед приёмкой этапа 0 требует отдельного решения (полное
   определение эскиза — условие гейта).
 - Двойное срабатывание fingerprint-гейта (`stamp=146` и `stamp=150` дважды с разницей ~0.5–0.9 с)
   — реплей будит экспортный ритуал Velum дважды на событие; не блокер, нужен флаг подавления.
-- Слои 2 (логгер сессий), 3 (токенизация в канал CadOps, provenance), 5 (`CadDreamMode`),
-  §3.7 (`ActionsImage` в isida + `SaveNewEpisode` + `imageId` в `session_header`) — не начаты.
-- Открытые вопросы ТЗ §8.1–8.4.
-- Справка `docs\help\forms\agent-taskpane.html` — кнопка CadReplay описана; поддерживать при
-  изменениях UI.
+- Справка `docs\help\forms\agent-taskpane.html` — упоминание кнопки CadReplay уже убрано вместе с
+  UI (`c32efca`); при возврате кнопки страницу справки восстановить.
 
 ## 6. Правила и грабли
 
