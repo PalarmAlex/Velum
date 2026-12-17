@@ -31,6 +31,17 @@ namespace Velum.ReactiveCore
 
     /// <summary>Ошибка сборки (пусто — сборка выполнена или не требовалась).</summary>
     public string Error { get; set; }
+
+    /// <summary>
+    /// Добавляет предупреждение конструктора (не влияет на <see cref="IsValid"/>:
+    /// валидность определяется только <c>ValidateChain</c>).
+    /// </summary>
+    /// <param name="message">Текст предупреждения.</param>
+    public void Warning(string message)
+    {
+      if (!string.IsNullOrWhiteSpace(message))
+        Issues.Add(message);
+    }
   }
 
   /// <summary>
@@ -181,12 +192,59 @@ namespace Velum.ReactiveCore
       if (startAutomatizmId > 0)
         AutomatizmSystem.Instance.AttachChainToAutomatizm(startAutomatizmId, created.ChainId);
 
+      // Данные сессии фиксируются на диске сразу: сохранение цепочек/автоматизмов/образов
+      // в движке привязано только к Dispose контекста, а выгрузка при закрытии SolidWorks
+      // не гарантирована — без этого шага собранная цепочка жила бы одну сессию
+      // (живой прогон 2026-12-17: файлы не обновились, цепочка пропала).
+      PersistCreatedData(created.ChainId, result, channel);
+
       Logger.Info("CadChainBuilder: цепочка " + created.ChainId + " — звеньев " + links.Count
           + ", старт-автоматизм " + startAutomatizmId
           + ", валидна=" + isValid
           + ", пропущено сегментов " + result.Skipped.Count);
 
       return result;
+    }
+
+    /// <summary>
+    /// Сохраняет созданные данные (канал, цепочки, автоматизмы, образы) на диск.
+    /// </summary>
+    /// <param name="chainId">ID созданной цепочки (для сообщения в логе).</param>
+    /// <param name="result">Результат сборки — сюда попадают предупреждения о неудачной записи.</param>
+    /// <param name="channel">CadOps-канал сессии (деревья слов/фраз и песочницы).</param>
+    /// <remarks>
+    /// Порядок соответствует выгрузке движка: канал (фразы, на которые ссылаются звенья) →
+    /// цепочки → автоматизмы → образы. Отказ записи не считается сбоем сборки — цепочка
+    /// остаётся валидной в памяти, а причина уходит в лог и в <see cref="CadChainBuildResult.Issues"/>.
+    /// </remarks>
+    private static void PersistCreatedData(int chainId, CadChainBuildResult result, VerbalSensorChannel channel)
+    {
+      try
+      {
+        // Канал — первым: цепочка и сдвиг-автоматизмы хранят фразы по ID, и без записи
+        // дерева фраз эти ID после перезапуска хоста указывают в пустоту.
+        channel?.Save();
+
+        var chains = AutomatizmChainsSystem.Instance.SaveAutomatizmChains();
+        if (!chains.Success)
+          result.Warning("цепочки не сохранены: " + chains.ErrorMessage);
+
+        var automatizms = AutomatizmSystem.Instance.SaveAutomatizm();
+        if (!automatizms.Success)
+          result.Warning("автоматизмы не сохранены: " + automatizms.ErrorMessage);
+
+        var images = ActionsImagesSystem.Instance.SaveAllActionsImages();
+        if (!images.Success)
+          result.Warning("образы не сохранены: " + images.ErrorMessage);
+
+        if (chains.Success && automatizms.Success && images.Success)
+          Logger.Info("CadChainBuilder: цепочка " + chainId + " сохранена на диск");
+      }
+      catch (Exception ex)
+      {
+        result.Warning("сохранение данных цепочки " + chainId + " — " + ex.Message);
+        Logger.Warning("CadChainBuilder: сохранение данных — " + ex.Message);
+      }
     }
 
     /// <summary>

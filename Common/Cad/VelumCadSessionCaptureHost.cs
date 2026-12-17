@@ -447,6 +447,12 @@ namespace Velum.UI.Cad
           text += System.Environment.NewLine + "Сегменты пропущены: "
               + string.Join("; ", built.Skipped.ToArray());
 
+        // Предупреждения конструктора (в т.ч. отказ записи на диск, случай 117/E178) — в итог:
+        // валидность цепочки они не меняют, но оператор должен видеть, что данные не сохранены.
+        if (built.Issues.Count > 0)
+          text += System.Environment.NewLine + "Замечания: "
+              + string.Join("; ", built.Issues.ToArray());
+
         Logger.Info("CadLog: " + text);
         return text;
       }
