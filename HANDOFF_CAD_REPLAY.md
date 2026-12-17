@@ -192,17 +192,16 @@ Y ≈ 0 (и, судя по срабатыванию проверки, у `p3` т
   ре-индексация по `tokenSequence` в `CadProvenanceRegistry`.
 
 **Не сделано / требует решения:**
-- **Продакшн-точки входа нет** (см. §1): хост capture и кнопка CadReplay удалены. Восстановление
-  хоста, терминаторов сессии и **провода токенов в `SensorySystem.CadOpsChannel`** — это **фаза B**
-  ревизии 6.4. Сейчас `CadTokenCatalog` существует, но ни один продакшн-код velum не вызывает
-  `CadOpsChannel` (обращение только в тестах) — гейт приёмки фазы B без этого недостижим.
-- **Слой 3, поток токенов** — см. выше: токены не доводятся до канала движка вживую.
+- ~~**Продакшн-точки входа нет**~~ — **закрыто фазой B (2026-12-17):** хост capture восстановлен,
+  терминаторы R7 и провод токенов в `SensorySystem.CadOpsChannel` работают под `TeachingSwitch`.
+- **Продакшн-вызов реплея** (`CadReplayEngine`) — точки входа у Cad-реплея по-прежнему нет:
+  `CadReplayEngine` вызывают только тесты. Интеграция `StartChain` + слайс-режим — **фаза F**.
 - **Слой 5 (`CadDreamMode` / внутренний ОР-сон)** — исключён из MVP решением D3 ревизии 6.4;
   остаётся фаза G (провайдер гипотез для `ThinkingCyclesSystem`).
-- **Контур имитационного обучения** (`ChannelId`, `TeachingSwitch`, `ResolvePrimaryIds`,
-  `CreateShiftAutomatizm`, `NotifyMotorCompletedWithAssessment`, `IsChainExecutionLocked`) —
-  фазы C–F ревизии 6.5; **фаза C сделана (вариант Г'), ядро фазы B (провод токенов) готово**;
-  подробности и контракт «движок → Velum» для по-звенного реплея — в ревизии 6.5 (R10, R14).
+- **Остаток контура имитационного обучения** (`CreateShiftAutomatizm`, `IsChainExecutionLocked`,
+  слайс-режим `CadReplayEngine`, `SetTitle2`-маркер R14) — **фазы E–F** ревизии 6.5;
+  **фазы B, C, D сделаны**, подробности и контракт «движок → Velum» для по-звенного реплея —
+  в ревизии 6.5 (R10, R14).
   - **Фаза C (isida, 2026-12-17) — сделана по ТЗ R6 (вариант Г' с `ChannelId`), сборка 0/0, тесты 884/884:**
     `PerceptionImage.ChannelId` (int, 6-е поле формата, fallback 0=Legacy для старых файлов) +
     `PerceptionChannel` (Legacy=0/Verbal=1/CadOps=2); параметр `channelId` в `AddPerceptionImage`;
@@ -247,9 +246,25 @@ Y ≈ 0 (и, судя по срабатыванию проверки, у `p3` т
     больше не перезаписывает `TeachingSwitch` из конфига (иначе перезагрузка движка сбрасывала бы
     флажок пульта). Справка: `docs\help\forms\agent-taskpane.html`.
     **Гейт приёмки B** («нарисованная деталь даёт токены в `CadOpPhrases` и сессию в реестре»)
-    требует живого SolidWorks — проверены сборка isida (884/884) + velum (0 ошибок)
-    и логика провода интеграционным тестом на живом движке; живой прогон надстройки — вручную
-    (первый прогон 2026-12-17: сессия писалась в `CadSessions` — провод работает).
+**пройден живым прогоном 2026-12-17 12:46** (сессия `s_20261217_0645`): лог даёт
+`CadOps-токены: пуш 8 токенов в канал CadOps` → `CadOps-образ: imageId=214 (узел=8)`,
+`Образ рецепта: imageId=215`, `Операций записано: 4`, терминатор — «выключение авторитарного
+обучения». `episode_skipped (stage_below_4)` — ожидаемое поведение для стадии 2.
+Попутно исправлено: итог `StopSession` собирался после `StopOnUiThread`, и `LogPath` (пустеющий
+вместе с закрытым writer'ом) попадал в сообщение пустым — снимок итога (`logPath`,
+`operationsWritten`, `isDirty`, `errors`) теперь берётся **до** остановки.
+  - **Фаза D (мост «вердикт → assessment», 2026-12-17) — сделана по ТЗ R10/R12:**
+    isida: `ActiveAutomatizmChain.StartAutomatizmId` (заполняется в `StartAutomatizmChain` из
+    `AutomatizmChain.StartAutomatizmId`), `AutomatismExecutionService.TryApplyChainAssessment(automatizmId,
+    assessment)` — пишет `LastEvaluation` активного звена **до** таймаута (отклоняет вердикт чужого
+    автоматизма, нормализует знак к ±1/0); `AutomatismResultTracker.NotifyMotorCompletedWithAssessment`
+    + `SetAutomatismExecutionService` (связка в `IsidaEngine` после шага 35 — без `*.Instance` в
+    логике движка). velum: `CadReplayOutcome.ToAssessment(verdict)` — `ok → +1`,
+    `fingerprint_mismatch → −1`, сбои исполнения (контур/API/исключение) → `0`.
+    Тесты: `AutomatizmChainAssessmentTests` (isida, живой движок) — вердикт двигает `Usefulness`
+    звена вместо стадийного дефолта; без вердикта по таймауту применяется дефолт стадии 2 (0);
+    вердикт чужого автоматизма отклоняется (R15). Итог: isida 887/887, velum 981/981, сборки 0 ошибок.
+    _Точка вызова в velum появится в фазе F_ — продакшн-реплей пока не запускается.
 - `dof_ok=false` — следствие `AddToDB=true` (нет авто-привязки первой точки к origin); по
   предыдущему решению вне MVP, но перед приёмкой этапа 0 требует отдельного решения (полное
   определение эскиза — условие гейта).

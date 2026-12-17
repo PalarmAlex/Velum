@@ -167,5 +167,19 @@ namespace Velum.ReactiveCore.Tests
       Assert.NotNull(errors);
       Assert.Contains(CadContourErrorCodes.NotClosed, errors.Select(token => token.ToString()));
     }
+
+    /// <summary>
+    /// Мост «вердикт → оценка звена» (ТЗ CadOps R10/R12): совпадение отпечатка даёт +1,
+    /// расхождение −1, сбои исполнения (контур/API/исключение) — нейтральный 0.
+    /// </summary>
+    [Fact]
+    public void ToAssessment_MapsVerdictToChainAssessment()
+    {
+      Assert.Equal(1, CadReplayOutcome.ToAssessment(CadReplayVerdict.Ok));
+      Assert.Equal(-1, CadReplayOutcome.ToAssessment(CadReplayVerdict.FingerprintMismatch));
+      Assert.Equal(0, CadReplayOutcome.ToAssessment(CadReplayVerdict.InvalidContour));
+      Assert.Equal(0, CadReplayOutcome.ToAssessment(CadReplayVerdict.SwError));
+      Assert.Equal(0, CadReplayOutcome.ToAssessment(CadReplayVerdict.ReplayException));
+    }
   }
 }

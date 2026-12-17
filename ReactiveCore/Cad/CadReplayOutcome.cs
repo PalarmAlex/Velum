@@ -109,6 +109,33 @@ namespace Velum.ReactiveCore
     }
 
     /// <summary>
+    /// Мост «вердикт реплея → оценка звена цепочки» (ТЗ CadOps R10/R12). Оценка уходит в
+    /// <c>AutomatismResultTracker.NotifyMotorCompletedWithAssessment</c> и двигает полезность звена:
+    /// совпал отпечаток — <c>+1</c>, разошёлся — <c>−1</c>.
+    /// <para>
+    /// Прочие вердикты (разомкнутый контур, ошибка API, исключение) дают <c>0</c>: построение не
+    /// дошло до сверки отпечатка, и засчитывать провал геометрии было бы неверным — это сбой
+    /// исполнения, а не расхождение формы.
+    /// </para>
+    /// </summary>
+    /// <param name="verdict">Вердикт реплея звена.</param>
+    /// <returns>Оценка звена: <c>+1</c>, <c>−1</c> или <c>0</c>.</returns>
+    internal static int ToAssessment(CadReplayVerdict verdict)
+    {
+      switch (verdict)
+      {
+        case CadReplayVerdict.Ok:
+          return 1;
+
+        case CadReplayVerdict.FingerprintMismatch:
+          return -1;
+
+        default:
+          return 0;
+      }
+    }
+
+    /// <summary>
     /// Имя вердикта в контракте лога исходов (<c>ok</c>, <c>fingerprint_mismatch</c>, …).
     /// </summary>
     /// <param name="verdict">Вердикт реплея.</param>
