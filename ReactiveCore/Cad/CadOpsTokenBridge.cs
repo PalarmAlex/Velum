@@ -12,7 +12,8 @@ namespace Velum.ReactiveCore
   /// (<c>SensorySystem.CadOpsChannel</c>) через <c>ProcessWord</c>/<c>ProcessPhrase</c> в
   /// авторитарном режиме — дерево токенов и паттернов строится вживую. При распознавании фразы
   /// (узла <c>CadOpPhrases</c>) создаётся CAD-образ восприятия (<see cref="PerceptionImagesSystem.AddPerceptionImage"/>
-  /// с <c>PhraseIdList = [узел]</c> и <c>ChannelId = CadOps</c>) — явным вызовом из Velum (R6/Q9),
+  /// с <c>CadPhraseId = узел</c> и <c>ChannelId = CadOps</c>; <c>PhraseIdList</c> остаётся пустым —
+  /// PLAN-4 D21) — явным вызовом из Velum (R6/Q9),
   /// под гейтом <see cref="AppGlobalState.TeachingSwitch"/> (R4/R6).
   /// </summary>
   /// <remarks>
@@ -62,11 +63,18 @@ namespace Velum.ReactiveCore
     }
 
     /// <summary>
-    /// Создаёт CAD-образ восприятия для распознанного узла <c>CadOpPhrases</c> (R6/Q9):
-    /// <c>PhraseIdList = [branchNodeId]</c>, <c>ChannelId = CadOps</c>. Вызывается явным образом
-    /// из Velum в момент распознавания; дедупликация <see cref="PerceptionImagesSystem"/> защищает
-    /// от дублей при повторных вызовах. Возвращает ID образа (0 — образ не создан).
+    /// Создаёт CAD-образ восприятия для распознанного узла <c>CadOpPhrases</c> (R6/Q9, PLAN-4 D21):
+    /// <c>CadPhraseId = branchNodeId</c>, <c>ChannelId = CadOps</c>, <c>PhraseIdList</c> пуст.
+    /// Вызывается явным образом из Velum в момент распознавания; дедупликация
+    /// <see cref="PerceptionImagesSystem"/> защищает от дублей при повторных вызовах.
+    /// Возвращает ID образа (0 — образ не создан).
     /// </summary>
+    /// <remarks>
+    /// CAD-узел кладётся в отдельное поле <c>CadPhraseId</c>, а не в <c>PhraseIdList</c>:
+    /// это разные пространства ID (дерево <c>CadOpPhrases</c> против вербального), и
+    /// <c>PhraseIdList</c> навсегда остаётся чисто вербальным — иначе резолв имён
+    /// (тултипы журнала) читает CAD-ID через вербальный канал и даёт мусор.
+    /// </remarks>
     /// <param name="images">Система образов восприятия.</param>
     /// <param name="branchNodeId">ID узла дерева <c>CadOpPhrases</c> (результат <see cref="PushTokens"/>).</param>
     /// <returns>ID созданного/существующего образа; 0 — если вход невалиден.</returns>
@@ -75,13 +83,13 @@ namespace Velum.ReactiveCore
       if (images == null || branchNodeId <= 0)
         return 0;
 
-      var phraseIdList = new List<int> { branchNodeId };
       return images.AddPerceptionImage(
           new List<int>(),
-          phraseIdList,
+          new List<int>(),
           AgentVisualColor.White,
           null,
-          PerceptionImagesSystem.PerceptionChannel.CadOps);
+          PerceptionImagesSystem.PerceptionChannel.CadOps,
+          branchNodeId);
     }
   }
 }

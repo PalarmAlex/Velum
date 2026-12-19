@@ -68,6 +68,49 @@ namespace Velum.Isida
         out string errorMessage,
         out bool stimulusApplied)
     {
+      return TrySendOperatorStimulus(
+          normalizedVerbalLine,
+          normalizedCommandLine,
+          operatorInfluenceActionIds,
+          toneId,
+          moodId,
+          commandOnlyFlush,
+          cadPhraseId: 0,
+          out errorMessage,
+          out stimulusApplied);
+    }
+
+    /// <summary>
+    /// Распознаёт речь и команды отдельно, применяет операторские воздействия через
+    /// <see cref="InfluenceActionSystem.ApplyMultipleInfluenceActions"/>.
+    /// </summary>
+    /// <param name="normalizedVerbalLine">Нормализованная строка вербального канала (может быть пустой).</param>
+    /// <param name="normalizedCommandLine">Нормализованная строка Command-канала (может быть пустой).</param>
+    /// <param name="operatorInfluenceActionIds">ID воздействий с пульта оператора (EA).</param>
+    /// <param name="toneId">ID тона сообщения.</param>
+    /// <param name="moodId">ID настроения.</param>
+    /// <param name="commandOnlyFlush">
+    /// Idle-flush Command-буфера: при 0% распознавании стимул не отправляется, буфер уже снят — возврат success;
+    /// при частичном распознавании в ISIDA уходят только распознанные pattern id, нераспознанные токены — warning в лог.
+    /// </param>
+    /// <param name="cadPhraseId">
+    /// Узел CAD-фразы (<c>CadOpPhrases</c>) для активации дерева автоматизмов (PLAN-4 D27, фаза D);
+    /// 0 — CAD-стимула нет. Пробрасывается в <c>ApplyMultipleInfluenceActions</c> как есть:
+    /// recognition в CAD-канале уже выполнен (PushTokensOnSend), здесь только доставка сигнала.
+    /// </param>
+    /// <param name="errorMessage">Текст ошибки при неуспехе.</param>
+    /// <param name="stimulusApplied">false при command-only flush с 0% распознаванием команд.</param>
+    public static bool TrySendOperatorStimulus(
+        string normalizedVerbalLine,
+        string normalizedCommandLine,
+        IReadOnlyList<int> operatorInfluenceActionIds,
+        int toneId,
+        int moodId,
+        bool commandOnlyFlush,
+        int cadPhraseId,
+        out string errorMessage,
+        out bool stimulusApplied)
+    {
       errorMessage = null;
       stimulusApplied = false;
       var influenceIds = (operatorInfluenceActionIds ?? Array.Empty<int>())
@@ -77,9 +120,9 @@ namespace Velum.Isida
 
       bool hasVerbal = !string.IsNullOrWhiteSpace(normalizedVerbalLine);
       bool hasCommand = !string.IsNullOrWhiteSpace(normalizedCommandLine);
-      if (!hasVerbal && !hasCommand && influenceIds.Count == 0)
+      if (!hasVerbal && !hasCommand && influenceIds.Count == 0 && cadPhraseId <= 0)
       {
-        errorMessage = "Пустой стимул: нет текста, команд и не выбраны воздействия.";
+        errorMessage = "Пустой стимул: нет текста, команд, CAD-стимула и не выбраны воздействия.";
         return false;
       }
 
@@ -137,7 +180,7 @@ namespace Velum.Isida
 
         if (commandPatternIds == null || commandPatternIds.Count == 0)
         {
-          if (influenceIds.Count == 0 && !hasVerbal)
+          if (influenceIds.Count == 0 && !hasVerbal && cadPhraseId <= 0)
           {
             if (commandOnlyFlush)
             {
@@ -163,7 +206,7 @@ namespace Velum.Isida
 
       if (hasVerbal && (phraseIds == null || phraseIds.Count == 0))
       {
-        if (influenceIds.Count == 0 && commandPatternIds.Count == 0)
+        if (influenceIds.Count == 0 && commandPatternIds.Count == 0 && cadPhraseId <= 0)
         {
           errorMessage =
               "Текст не распознан как паттерн (нет точного совпадения в дереве фраз). " +
@@ -174,7 +217,7 @@ namespace Velum.Isida
         phraseIds = new List<int>();
       }
 
-      if (phraseIds.Count == 0 && commandPatternIds.Count == 0 && influenceIds.Count == 0)
+      if (phraseIds.Count == 0 && commandPatternIds.Count == 0 && influenceIds.Count == 0 && cadPhraseId <= 0)
       {
         errorMessage = "Нет данных для применения стимула.";
         return false;
@@ -194,7 +237,8 @@ namespace Velum.Isida
             verbalAuthoritative || commandAuthoritative,
             toneId,
             moodId,
-            visualColorId: visualColorId);
+            visualColorId: visualColorId,
+            cadPhraseId: cadPhraseId);
 
         if (!success)
         {

@@ -2148,12 +2148,18 @@ namespace Velum.UI
           .Distinct()
           .ToList();
 
+      // CAD-канал — такой же источник стимула, как текст и буфер команд: если в CadOps-сессии
+      // есть операции, нажатие осмысленно и без ввода текста (иначе токены уходили бы
+      // только fallback'ом при остановке сессии).
+      bool hasCadTokens = Velum.UI.Cad.VelumCadSessionCaptureHost.HasPushableCadTokens();
+
       if (string.IsNullOrWhiteSpace(verbalPreview) &&
           string.IsNullOrWhiteSpace(commandPreviewLine) &&
-          influenceSnapshot.Count == 0)
+          influenceSnapshot.Count == 0 &&
+          !hasCadTokens)
       {
         MessageBox.Show(
-            "Нет текста для отправки, буфер команд SolidWorks пуст и не выбраны воздействия на параметры.",
+            "Нет текста для отправки, буфер команд SolidWorks пуст, не выбраны воздействия на параметры и в CadOps-сессии нет операций.",
             "Velum",
             MessageBoxButtons.OK,
             MessageBoxIcon.Information);
@@ -2168,6 +2174,18 @@ namespace Velum.UI
         QueueCommandPrimariesToBufferIfAutoAddFromLine(commandLine);
 
       _txtMessageInput.Clear();
+
+      // Шаг 1: отправка CadOps-токенов (если CadLog-сессия идёт)
+      int cadOpImageId = 0;
+      bool cadOpDuplicateSkipped = false;
+      try
+      {
+        cadOpImageId = Velum.UI.Cad.VelumCadSessionCaptureHost.PushTokensOnSend(out cadOpDuplicateSkipped);
+      }
+      catch (Exception ex)
+      {
+        Logger.Warning("CadOps-токены: сбой при нажатии Отправить — " + ex.Message);
+      }
 
       try
       {
@@ -2195,7 +2213,12 @@ namespace Velum.UI
                 influenceSnapshot,
                 SelectedToneId,
                 SelectedMoodId,
-                out string sendErr))
+                commandOnlyFlush: false,
+                // Фаза D (PLAN-4 D27): узел CAD-фразы — сигнал активации дерева автоматизмов.
+                // Дедуп (набор не изменился) — не новый стимул: cadPhraseId = 0, активация не повторяется.
+                cadOpDuplicateSkipped ? 0 : Velum.UI.Cad.VelumCadSessionCaptureHost.LastCadOpPhraseId,
+                out string sendErr,
+                out bool stimulusApplied))
         {
           AppendAgentOutputLine("Ошибка: " + (sendErr ?? "неизвестная ошибка"));
           return;
@@ -2203,6 +2226,19 @@ namespace Velum.UI
 
         _operatorInfluenceIds.Clear();
         RefreshOperatorInfluencesDisplay();
+
+        // Логирование результата CadOps
+        if (cadOpDuplicateSkipped)
+        {
+          // Дедуп — не ошибка, но и не «ничего не произошло»: оператор обязан увидеть
+          // подтверждение, иначе нажатие выглядит необработанным (E182(д)).
+          AppendAgentOutputLine("CadOps: операции не изменились, образ уже отправлен (imageId="
+              + cadOpImageId + ")");
+        }
+        else if (cadOpImageId > 0)
+        {
+          AppendAgentOutputLine("CadOps-образ: imageId=" + cadOpImageId);
+        }
       }
       finally
       {

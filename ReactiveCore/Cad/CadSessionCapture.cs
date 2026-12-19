@@ -246,6 +246,237 @@ namespace Velum.ReactiveCore
     }
 
     /// <summary>
+    /// Съём истории построения <b>по требованию</b> — вне остановки сессии (нажатие
+    /// «Отправить» на панели задач). Нужен потому, что промежуточные такты съёма операций
+    /// не пишут (<see cref="TickOnUiThread"/>), а финальный обход срабатывает только при
+    /// остановке: до этого момента лог сессии пуст и токены отправить нечем, хотя
+    /// оператор уже нарисовал эскиз или сделал вытяжку.
+    /// </summary>
+    /// <remarks>
+    /// <b>Инкрементален</b>: обходит дерево и пропускает операции, которые уже есть в логе,
+    /// поэтому повторный вызов дописывает только то, что оператор сделал с прошлого раза
+    /// (эскиз → вытяжка → новый набор токенов). Раньше здесь был вызов
+    /// <see cref="CaptureFullHistoryOnUiThread"/>, а тот отказывался работать при
+    /// <c>OperationCount &gt; 0</c>: после первого «Отправить» лог считался «уже снятым»,
+    /// вытяжка не записывалась и дедуп по сигнатуре честно отвечал «тот же набор».
+    /// <para>
+    /// Дедуп внутри съёма — по паре (операция, привязка <c>from</c>): эскиз узнаётся по
+    /// <c>sketch.create</c> без <c>from</c>, фича — по своей операции и <c>from</c>-эскизу.
+    /// Идентификаторы фич SolidWorks (<c>Name2</c>/<c>Id</c>) в сопоставлении не используются:
+    /// имя фичи оператор может переименовать, а <c>Id</c> не стабилен между сессиями.
+    /// </para>
+    /// Все вызовы COM — в UI-потоке SolidWorks (вызывающая сторона обязана обеспечить поток
+    /// через <c>RunOnTaskPaneUiThread</c>).
+    /// </remarks>
+    /// <returns>Число записанных за обход операций (0 — новых операций нет).</returns>
+    internal int CaptureHistoryOnDemandOnUiThread()
+    {
+      if (_writer == null)
+        return 0;
+
+      ModelDoc2 doc = _doc ?? TryGetActivePartDoc();
+      if (doc == null)
+        return 0;
+
+      try
+      {
+        return CaptureTreeIncrementalOnUiThread(doc);
+      }
+      catch (Exception ex)
+      {
+        AddError("съём по требованию: " + ex.Message);
+        return 0;
+      }
+    }
+
+    /// <summary>
+    /// Кандидат на запись в лог: операция, извлечённая из одной фичи дерева.
+    /// </summary>
+    private sealed class CaptureCandidate
+    {
+      /// <summary>Операция контракта (<c>sketch.create</c>, <c>feature.extrude</c>, <c>feature.cut</c>).</summary>
+      internal string Op { get; set; }
+
+      /// <summary>Снимок эскиза — только для <c>sketch.create</c>.</summary>
+      internal CadSketchDsl Sketch { get; set; }
+
+      /// <summary>Плоскость эскиза — только для <c>sketch.create</c>.</summary>
+      internal string Plane { get; set; }
+
+      /// <summary>Выражение глубины — только для фич выдавливания/выреза.</summary>
+      internal string DepthExpr { get; set; }
+
+      /// <summary>Признак выреза — только для фич выдавливания/выреза.</summary>
+      internal bool IsCut { get; set; }
+    }
+
+    /// <summary>
+    /// Инкрементальный обход дерева фич: записывает только операции, которых ещё нет в логе.
+    /// </summary>
+    /// <param name="doc">Документ детали.</param>
+    /// <returns>Число дописанных операций.</returns>
+    /// <remarks>
+    /// Отличается от <see cref="CaptureTree"/> двумя вещами: не требует пустого лога и
+    /// не переснимает уже записанные операции. Порядок дерева при этом сохраняется —
+    /// пишется хвост после общего отрезка (<see cref="CadIncrementalCaptureRules"/>).
+    /// </remarks>
+    private int CaptureTreeIncrementalOnUiThread(ModelDoc2 doc)
+    {
+      var features = new List<Feature>();
+      try
+      {
+        Feature feature = doc.FirstFeature() as Feature;
+        while (feature != null)
+        {
+          features.Add(feature);
+          feature = feature.GetNextFeature() as Feature;
+        }
+      }
+      catch (Exception ex)
+      {
+        AddError("обход дерева фич: " + ex.Message);
+        return 0;
+      }
+
+      // Первый проход: собираем кандидатов и последовательность их операций в порядке дерева.
+      var candidates = new List<CaptureCandidate>();
+      var treeOps = new List<string>();
+      foreach (Feature feature in features)
+      {
+        bool isCut;
+        string depthExpr;
+        if (TryCaptureExtrudeFeature(feature, doc, out isCut, out depthExpr))
+        {
+          candidates.Add(new CaptureCandidate
+          {
+            Op = CadReplayGeometryRules.ResolveFeatureOp(isCut),
+            IsCut = isCut,
+            DepthExpr = depthExpr
+          });
+          treeOps.Add(CadReplayGeometryRules.ResolveFeatureOp(isCut));
+          continue;
+        }
+
+        string typeName = ResolveFeatureTypeName(feature);
+        if (string.IsNullOrEmpty(typeName))
+          continue;
+
+        if (!string.Equals(typeName, CadReplayGeometryRules.SketchTypeName, StringComparison.OrdinalIgnoreCase))
+          continue;
+
+        CadSketchDsl dsl;
+        string plane;
+        string error;
+        if (!TryCaptureSketch(doc, feature, out dsl, out plane, out error))
+        {
+          AddError(error);
+          continue;
+        }
+
+        candidates.Add(new CaptureCandidate { Op = "sketch.create", Sketch = dsl, Plane = plane });
+        treeOps.Add("sketch.create");
+      }
+
+      if (candidates.Count == 0)
+        return 0;
+
+      // Что уже в логе — из самого лога: переживает перезапуск панели и не зависит
+      // от состояния в памяти.
+      var writtenOps = new List<string>();
+      var writtenSketchIds = new List<string>();
+      try
+      {
+        CadParseResult written = CadLogParser.ParseFile(_writer.FilePath);
+        foreach (CadLogRecord record in written.Operations)
+        {
+          if (record == null || string.IsNullOrEmpty(record.Op))
+            continue;
+
+          writtenOps.Add(record.Op);
+          if (string.Equals(record.Op, "sketch.create", StringComparison.Ordinal))
+            writtenSketchIds.Add(record.Id ?? string.Empty);
+        }
+      }
+      catch (Exception ex)
+      {
+        AddError("инкрементальный съём: разбор лога — " + ex.Message);
+      }
+
+      List<int> newIndices = CadIncrementalCaptureRules.SelectNewOperationIndices(treeOps, writtenOps);
+      if (newIndices.Count == 0)
+        return 0;
+
+      // Второй проход: пишем выбранные кандидаты, ведя привязку «фича → её эскиз».
+      // Id уже снятого эскиза берём из лога — на этом заходе он повторно не снимается.
+      var newRecords = new List<CadLogRecord>();
+      int sketchOrdinal = 0;
+      int featureOrdinal = 0;
+      string currentSketchId = _lastSketchId ?? string.Empty;
+
+      foreach (int index in newIndices)
+      {
+        CaptureCandidate candidate = candidates[index];
+
+        if (string.Equals(candidate.Op, "sketch.create", StringComparison.Ordinal))
+        {
+          sketchOrdinal++;
+          var sketchRecord = new CadLogRecord
+          {
+            Op = "sketch.create",
+            Plane = candidate.Plane,
+            Source = "human",
+            Sketch = candidate.Sketch
+          };
+          CadLogRecord appended = _writer.AppendOperation(sketchRecord);
+          newRecords.Add(appended);
+          currentSketchId = appended.Id ?? string.Empty;
+          continue;
+        }
+
+        if (sketchOrdinal == 0)
+          currentSketchId = CadIncrementalCaptureRules.ResolveWrittenSketchId(writtenSketchIds, featureOrdinal + 1);
+
+        if (string.IsNullOrEmpty(currentSketchId))
+          continue;
+
+        featureOrdinal++;
+        var featureRecord = new CadLogRecord
+        {
+          Op = candidate.Op,
+          From = currentSketchId,
+          Dir = "normal",
+          DepthExpr = candidate.DepthExpr,
+          Source = "human"
+        };
+        newRecords.Add(_writer.AppendOperation(featureRecord));
+      }
+
+      if (newRecords.Count == 0)
+        return 0;
+
+      // Отпечаток геометрии несёт последняя записанная операция: реплей сравнивает
+      // последний непустой fingerprint_after (§3.2, §4).
+      CadFingerprint fingerprint;
+      string fingerprintError;
+      if (TryCaptureFingerprint(doc, out fingerprint, out fingerprintError))
+      {
+        if (newRecords[newRecords.Count - 1].Sketch != null &&
+            string.IsNullOrEmpty(newRecords[newRecords.Count - 1].Sketch.Id))
+          newRecords[newRecords.Count - 1].Sketch.Id = newRecords[newRecords.Count - 1].Id;
+
+        newRecords[newRecords.Count - 1].FingerprintAfter = fingerprint;
+      }
+      else
+      {
+        AddError(fingerprintError);
+      }
+
+      _lastSketchId = currentSketchId ?? string.Empty;
+      _operationsWritten += newRecords.Count;
+      return newRecords.Count;
+    }
+
+    /// <summary>
     /// Обходит дерево фич и записывает в лог операции построения в порядке дерева.
     /// </summary>
     /// <param name="doc">Документ детали.</param>

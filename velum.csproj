@@ -192,12 +192,14 @@
     <Compile Include="ReactiveCore\Cad\CadSketchContourRules.cs" />
     <Compile Include="ReactiveCore\Cad\CadTokenCatalog.cs" />
     <Compile Include="ReactiveCore\Cad\CadOpsTokenBridge.cs" />
+    <Compile Include="ReactiveCore\Cad\CadOpsPushGuard.cs" />
     <Compile Include="ReactiveCore\Cad\CadReplayOutcome.cs" />
     <Compile Include="ReactiveCore\Cad\CadReplayPlan.cs" />
     <Compile Include="ReactiveCore\Cad\CadReplayResultsLog.cs" />
     <Compile Include="ReactiveCore\Cad\CadReplayGeometryRules.cs" />
     <Compile Include="ReactiveCore\Cad\CadSessionLogRules.cs" />
     <Compile Include="ReactiveCore\Cad\CadSessionLogWriter.cs" />   
+    <Compile Include="ReactiveCore\Cad\CadIncrementalCaptureRules.cs" />
     <Compile Include="ReactiveCore\Cad\CadSessionCapture.cs" />
     <Compile Include="ReactiveCore\Cad\CadProvenanceRegistry.cs" />
     <Compile Include="ReactiveCore\Cad\CadSessionImageService.cs" />

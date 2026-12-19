@@ -160,6 +160,11 @@ namespace Velum.UI.Cad
         _idleTicks = 0;
         _lastOperationCount = 0;
         _teachingEnabledAtStart = AppGlobalState.TeachingSwitch;
+        // Гейт пуша и признак созданного образа относятся к предыдущей сессии — сбрасываем:
+        // иначе образ прошлой сессии блокировал бы и пуш, и fallback при остановке новой.
+        _pushGuard.Reset();
+        LastCadOpImageId = 0;
+        LastCadOpPhraseId = 0;
         StartTickTimer();
         Logger.Info("CadLog: сессия начата, лог " + capture.LogPath);
       }
@@ -280,6 +285,171 @@ namespace Velum.UI.Cad
     }
 
     /// <summary>
+    /// Текущий CadOp-образ восприятия (imageId), созданный при последнем нажатии "Отправить".
+    /// Используется на стадии 3 как триггер для следующего сдвиг-автоматизма; при остановке
+    /// сессии служит признаком «токены уже введены нажатием» (см. <see cref="BridgeTokensToEngine"/>).
+    /// </summary>
+    internal static int LastCadOpImageId { get; private set; }
+
+    /// <summary>
+    /// Узел дерева <c>CadOpPhrases</c>, распознанный при последнем нажатии "Отправить"
+    /// (<c>CadPhraseId</c> CAD-образа, PLAN-4 D21/D27). Нужен для <b>активации</b> дерева
+    /// автоматизмов по CAD-контексту (фаза D): образ восприятия сам по себе автоматизм не
+    /// активирует — <c>cadPhraseId</c> должен дойти до
+    /// <c>PsychicSystem.SensorActivation(..., cadId)</c>, иначе CAD-канал только пишет в дерево.
+    /// 0 — CAD-фразы в сессии нет.
+    /// </summary>
+    internal static int LastCadOpPhraseId { get; private set; }
+
+    /// <summary>
+    /// Гейт повторного пуша токенов: дедуп по содержимому набора операций, а не по факту
+    /// «уже было нажатие» (иначе второй клик в той же сессии не давал своего образа).
+    /// </summary>
+    private static readonly CadOpsPushGuard _pushGuard = new CadOpsPushGuard();
+
+    /// <summary>
+    /// Вводит токены CadOps-сессии в канал движка и создаёт CAD-образ восприятия
+    /// (вызывается при нажатии "Отправить" на панели задач). Гейт — <see cref="AppGlobalState.TeachingSwitch"/>.
+    /// Возвращает imageId созданного/существующего образа.
+    /// </summary>
+    /// <param name="duplicateSkipped">
+    /// True — набор операций не изменился с прошлой отправки, второй образ не создавался
+    /// (вернулся существующий <see cref="LastCadOpImageId"/>). Нужен UI, чтобы отличить
+    /// «образ уже отправлен» от «образ создан сейчас»: иначе одно и то же сообщение
+    /// «CadOps-образ: imageId=N» вводит оператора в заблуждение (E182(д)).
+    /// </param>
+    /// <returns>imageId созданного образа; 0 — если образ не создан.</returns>
+    internal static int PushTokensOnSend(out bool duplicateSkipped)
+    {
+      duplicateSkipped = false;
+
+      if (_capture == null)
+      {
+        Logger.Info("CadOps-токены: нет активной сессии — пропущено");
+        return 0;
+      }
+
+      if (!AppGlobalState.TeachingSwitch)
+      {
+        Logger.Info("CadOps-токены: TeachingSwitch выключен — пропущено");
+        return 0;
+      }
+
+      if (!SensorySystem.IsInitialized || !PerceptionImagesSystem.IsInitialized)
+      {
+        Logger.Warning("CadOps-токены: системы движка не инициализированы");
+        return 0;
+      }
+
+      try
+      {
+        // Съём по требованию ДО разбора лога: промежуточные такты операций не пишут,
+        // а финальный обход срабатывает только при остановке сессии — без этого шага
+        // лог пуст и «нет операций в контракте MVP» вылезало на эскизе, уже нарисованном
+        // оператором. Съём идемпотентен: повторный вызов ничего не дописывает.
+        _capture.CaptureHistoryOnDemandOnUiThread();
+
+        // Токены сессии — из записанных операций лога (детерминированный порядок, §3.5).
+        CadParseResult parsed = CadLogParser.ParseFile(_capture.LogPath);
+        List<string> tokens = CadLogTokenizer.TokenizeSession(parsed);
+        if (tokens.Count == 0)
+        {
+          Logger.Info("CadOps-токены: нет операций в контракте MVP");
+          return 0;
+        }
+
+        // Дедуп по содержимому: тот же набор операций уже отправлен — второй образ не нужен.
+        // Изменённый набор (добавили вытяжку после эскиза) — проходит, это новый шаг обучения.
+        if (_pushGuard.IsDuplicate(tokens))
+        {
+          duplicateSkipped = true;
+          Logger.Info("CadOps-токены: тот же набор операций уже отправлен — пропущено (imageId="
+              + LastCadOpImageId + ")");
+          return LastCadOpImageId;
+        }
+
+        var channel = SensorySystem.Instance.CadOpsChannel;
+        if (channel == null)
+        {
+          Logger.Warning("CadOps-токены: канал CadOps не создан");
+          return 0;
+        }
+
+        Logger.Info("CadOps-токены: пуш " + tokens.Count + " токенов в канал CadOps (нажатие Отправить)");
+
+        bool originalMode = channel.AuthoritativeMode;
+        int branchNodeId;
+        try
+        {
+          channel.AuthoritativeMode = true;
+          branchNodeId = CadOpsTokenBridge.PushTokens(channel, tokens);
+        }
+        finally
+        {
+          channel.AuthoritativeMode = originalMode;
+        }
+
+        if (branchNodeId <= 0)
+        {
+          Logger.Warning("CadOps-токены: фраза не собрана (узел не распознан)");
+          return 0;
+        }
+
+        int imageId = CadOpsTokenBridge.CreateCadOpImage(
+            PerceptionImagesSystem.Instance, branchNodeId);
+
+        LastCadOpImageId = imageId;
+        LastCadOpPhraseId = branchNodeId;
+        _pushGuard.MarkPushed(tokens);
+
+        Logger.Info("CadOps-образ: imageId=" + imageId + " (узел=" + branchNodeId + ")");
+        return imageId;
+      }
+      catch (Exception ex)
+      {
+        Logger.Warning("CadOps-токены: сбой — " + ex.Message);
+        return 0;
+      }
+    }
+
+    /// <summary>
+    /// Есть ли в CadOps-канале что-то, ради чего имеет смысл нажимать «Отправить»:
+    /// идёт сессия записи, авторитарная запись включена и в логе сессии есть операции
+    /// контракта MVP (то есть токены, которые можно пушить).
+    /// </summary>
+    /// <remarks>
+    /// Нужен для валидации кнопки «Отправить»: без этого условия кнопка требует текст
+    /// или буфер команд SolidWorks и отклоняет нажатие, хотя CAD-токены уже есть
+    /// (симптом — пуш происходил только fallback'ом при остановке сессии).
+    /// Проверка намеренно дешёвая: только наличие сессии и ненулевое число токенов,
+    /// без разбора дерева — дерево разбирает сам <see cref="PushTokensOnSend"/>.
+    /// </remarks>
+    /// <returns><c>true</c> — CAD-канал даёт стимул, нажатие «Отправить» осмысленно.</returns>
+    internal static bool HasPushableCadTokens()
+    {
+      if (_capture == null)
+        return false;
+
+      if (!AppGlobalState.TeachingSwitch)
+        return false;
+
+      try
+      {
+        // Съём по требованию — иначе предикат смотрит в лог, который до остановки сессии
+        // пуст, и кнопка отказывает, хотя оператор уже нарисовал эскиз или сделал вытяжку.
+        _capture.CaptureHistoryOnDemandOnUiThread();
+
+        CadParseResult parsed = CadLogParser.ParseFile(_capture.LogPath);
+        return CadLogTokenizer.TokenizeSession(parsed).Count > 0;
+      }
+      catch (Exception ex)
+      {
+        Logger.Warning("CadOps-токены: проверка доступности — " + ex.Message);
+        return false;
+      }
+    }
+
+    /// <summary>
     /// Вводит токены CadOps-сессии в канал движка и создаёт CAD-образ восприятия
     /// (фаза B ТЗ CadOps, R6/Q9). Гейт — <see cref="AppGlobalState.TeachingSwitch"/> на момент
     /// <em>старта</em> сессии (<see cref="_teachingEnabledAtStart"/>): без флага агент не плодит
@@ -295,6 +465,15 @@ namespace Velum.UI.Cad
       {
         Logger.Info("CadOps-токены: пропущено (авторитарная запись была выключена на старте сессии)");
         return string.Empty;
+      }
+
+      // Токены уже отправлены при нажатии "Отправить" и дали образ — не дублировать.
+      // Признак именно созданный образ, а не сам факт нажатия: если нажатие было, но фраза
+      // не распознана (imageId == 0), fallback при остановке отработать должен.
+      if (LastCadOpImageId > 0)
+      {
+        Logger.Info("CadOps-токены: уже отправлены через PushTokensOnSend — пропущено в StopSession");
+        return "CadOps-токены: уже отправлены нажатием Отправить (imageId=" + LastCadOpImageId + ")";
       }
 
       if (!SensorySystem.IsInitialized || !PerceptionImagesSystem.IsInitialized)
@@ -325,7 +504,7 @@ namespace Velum.UI.Cad
           return noChannel;
         }
 
-        Logger.Info("CadOps-токены: пуш " + tokens.Count + " токенов в канал CadOps");
+        Logger.Info("CadOps-токены: пуш " + tokens.Count + " токенов в канал CadOps (fallback при остановке сессии)");
 
         bool originalMode = channel.AuthoritativeMode;
         int branchNodeId;
