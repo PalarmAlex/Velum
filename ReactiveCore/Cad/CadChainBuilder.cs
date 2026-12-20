@@ -303,7 +303,7 @@ namespace Velum.ReactiveCore
     {
       try
       {
-        string fingerprint = ResolveLastFingerprint(segment);
+        string fingerprint = CadChainSegmentationRules.ResolveLastFingerprint(segment);
         var created = ActionsImagesSystem.Instance.CreateDeltaRecipeImage(
             sessionId,
             pattern,
@@ -358,23 +358,6 @@ namespace Velum.ReactiveCore
         Logger.Warning("CadChainBuilder: резолв фразы сегмента — " + ex.Message);
         return 0;
       }
-    }
-
-    /// <summary>
-    /// Эталонный отпечаток сегмента: <c>fingerprint_after</c> последней записи слайса (R10).
-    /// </summary>
-    /// <param name="segment">Сегмент-дельта.</param>
-    /// <returns>Строковое представление отпечатка; пусто — записей с отпечатком нет.</returns>
-    private static string ResolveLastFingerprint(CadChainSegment segment)
-    {
-      string last = string.Empty;
-      foreach (CadLogRecord record in segment.Records)
-      {
-        if (!string.IsNullOrEmpty(record.FingerprintAfter?.Raw))
-          last = record.FingerprintAfter.Raw;
-      }
-
-      return last;
     }
 
     /// <summary>

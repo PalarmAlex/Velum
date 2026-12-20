@@ -111,6 +111,61 @@ namespace Velum.Isida
         out string errorMessage,
         out bool stimulusApplied)
     {
+      return TrySendOperatorStimulus(
+          normalizedVerbalLine,
+          normalizedCommandLine,
+          operatorInfluenceActionIds,
+          toneId,
+          moodId,
+          commandOnlyFlush,
+          cadPhraseId,
+          prevCadOpImageId: 0,
+          cadStepRecipeImageId: 0,
+          out errorMessage,
+          out stimulusApplied);
+    }
+
+    /// <summary>
+    /// Распознаёт речь и команды отдельно, применяет операторские воздействия через
+    /// <see cref="InfluenceActionSystem.ApplyMultipleInfluenceActions"/> с контекстом живого сдвига
+    /// стадии 3 (PLAN-4 D22): prev-образ восприятия и рецепт текущего шага CadOps-сессии.
+    /// </summary>
+    /// <param name="normalizedVerbalLine">Нормализованная строка вербального канала (может быть пустой).</param>
+    /// <param name="normalizedCommandLine">Нормализованная строка Command-канала (может быть пустой).</param>
+    /// <param name="operatorInfluenceActionIds">ID воздействий с пульта оператора (EA).</param>
+    /// <param name="toneId">ID тона сообщения.</param>
+    /// <param name="moodId">ID настроения.</param>
+    /// <param name="commandOnlyFlush">
+    /// Idle-flush Command-буфера: при 0% распознавании стимул не отправляется, буфер уже снят — возврат success;
+    /// при частичном распознавании в ISIDA уходят только распознанные pattern id, нераспознанные токены — warning в лог.
+    /// </param>
+    /// <param name="cadPhraseId">
+    /// Узел CAD-фразы (<c>CadOpPhrases</c>) для активации дерева автоматизмов (PLAN-4 D27, фаза D);
+    /// 0 — CAD-стимула нет.
+    /// </param>
+    /// <param name="prevCadOpImageId">
+    /// ID предыдущего CadOps-образа восприятия — контекст условий живого сдвига (PLAN-4 D22);
+    /// 0 — предыдущего образа нет (первый пуш) или дедуп (сдвиг не создаётся).
+    /// </param>
+    /// <param name="cadStepRecipeImageId">
+    /// ID образа действий — рецепт текущего шага CadOps-сессии, мотор живого сдвига (PLAN-4 D22);
+    /// 0 — рецепт не передан.
+    /// </param>
+    /// <param name="errorMessage">Текст ошибки при неуспехе.</param>
+    /// <param name="stimulusApplied">false при command-only flush с 0% распознаванием команд.</param>
+    public static bool TrySendOperatorStimulus(
+        string normalizedVerbalLine,
+        string normalizedCommandLine,
+        IReadOnlyList<int> operatorInfluenceActionIds,
+        int toneId,
+        int moodId,
+        bool commandOnlyFlush,
+        int cadPhraseId,
+        int prevCadOpImageId,
+        int cadStepRecipeImageId,
+        out string errorMessage,
+        out bool stimulusApplied)
+    {
       errorMessage = null;
       stimulusApplied = false;
       var influenceIds = (operatorInfluenceActionIds ?? Array.Empty<int>())
@@ -226,6 +281,15 @@ namespace Velum.Isida
       var influence = VelumIsidaHost.Context.InfluenceActions;
       try
       {
+        // Диагностика живого сдвига (PLAN-4 D22): состав CAD-контекста, уходящего в движок.
+        // Без этой строки «сдвига нет» не отличить от «контекст не собран» (случай 123 / E185).
+        if (cadPhraseId > 0)
+        {
+          Logger.Info($"CadOps-стимул: cadPhraseId={cadPhraseId}, prevCadOpImageId={prevCadOpImageId}, " +
+              $"cadStepRecipeImageId={cadStepRecipeImageId}, вербальных={phraseIds.Count}, " +
+              $"команд={commandPatternIds.Count}, воздействий={influenceIds.Count}");
+        }
+
         // Единая точка: резолвим код зрительного канала по типу активного документа SolidWorks,
         // чтобы у-рефлексы различали контекст «деталь / сборка / чертёж» (белый = контекст не ограничен).
         int visualColorId = VelumDocumentVisualColor.ResolveActiveDocumentColorId();
@@ -238,7 +302,9 @@ namespace Velum.Isida
             toneId,
             moodId,
             visualColorId: visualColorId,
-            cadPhraseId: cadPhraseId);
+            cadPhraseId: cadPhraseId,
+            prevCadOpImageId: prevCadOpImageId,
+            cadStepRecipeImageId: cadStepRecipeImageId);
 
         if (!success)
         {

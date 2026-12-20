@@ -163,6 +163,28 @@ namespace Velum.ReactiveCore
     }
 
     /// <summary>
+    /// Эталонный отпечаток сегмента: <c>fingerprint_after</c> последней записи слайса (R10).
+    /// Используется и ретроспективной сборкой цепочки, и живым сдвигом стадии 3 (PLAN-4 D22)
+    /// как значение <c>fingerprint_after</c> рецепта текущего шага.
+    /// </summary>
+    /// <param name="segment">Сегмент-дельта.</param>
+    /// <returns>Строковое представление отпечатка; пусто — записей с отпечатком нет.</returns>
+    internal static string ResolveLastFingerprint(CadChainSegment segment)
+    {
+      string last = string.Empty;
+      if (segment == null)
+        return last;
+
+      foreach (CadLogRecord record in segment.Records)
+      {
+        if (!string.IsNullOrEmpty(record.FingerprintAfter?.Raw))
+          last = record.FingerprintAfter.Raw;
+      }
+
+      return last;
+    }
+
+    /// <summary>
     /// Вырезает из разбора сессии слайс по диапазону <c>seq</c> (контракт звена CadOps, R10:
     /// ключи <c>seq_from</c>/<c>seq_to</c> в <c>Params</c> образа звена). Заголовок сохраняется —
     /// планировщик требует его для <c>session_id</c> и токенов слайса.

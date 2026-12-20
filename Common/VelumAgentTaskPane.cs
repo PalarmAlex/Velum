@@ -2217,12 +2217,21 @@ namespace Velum.UI
                 // Фаза D (PLAN-4 D27): узел CAD-фразы — сигнал активации дерева автоматизмов.
                 // Дедуп (набор не изменился) — не новый стимул: cadPhraseId = 0, активация не повторяется.
                 cadOpDuplicateSkipped ? 0 : Velum.UI.Cad.VelumCadSessionCaptureHost.LastCadOpPhraseId,
+                // PLAN-4 D22: живой сдвиг стадии 3 — контекст prev-образа и рецепт текущего шага.
+                // Дедуп — не новый шаг: сдвиг не создаётся (оба = 0).
+                cadOpDuplicateSkipped ? 0 : Velum.UI.Cad.VelumCadSessionCaptureHost.PreviousCadOpImageId,
+                cadOpDuplicateSkipped ? 0 : Velum.UI.Cad.VelumCadSessionCaptureHost.LastCadStepRecipeImageId,
                 out string sendErr,
                 out bool stimulusApplied))
         {
           AppendAgentOutputLine("Ошибка: " + (sendErr ?? "неизвестная ошибка"));
           return;
         }
+
+        // PLAN-4 D22 (шаг 6): данные живого сдвига сохраняются на диск сразу после применения
+        // стимула — сдвиг создаётся синхронно внутри ApplyMultipleInfluenceActions (стадия 3).
+        if (!cadOpDuplicateSkipped && cadOpImageId > 0)
+          Velum.UI.Cad.VelumCadSessionCaptureHost.PersistCadOpsData();
 
         _operatorInfluenceIds.Clear();
         RefreshOperatorInfluencesDisplay();

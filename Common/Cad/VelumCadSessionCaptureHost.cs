@@ -165,6 +165,8 @@ namespace Velum.UI.Cad
         _pushGuard.Reset();
         LastCadOpImageId = 0;
         LastCadOpPhraseId = 0;
+        PreviousCadOpImageId = 0;
+        LastCadStepRecipeImageId = 0;
         StartTickTimer();
         Logger.Info("CadLog: сессия начата, лог " + capture.LogPath);
       }
@@ -302,6 +304,22 @@ namespace Velum.UI.Cad
     internal static int LastCadOpPhraseId { get; private set; }
 
     /// <summary>
+    /// CadOp-образ восприятия (imageId), созданный при <b>предыдущем</b> нажатии "Отправить"
+    /// (PLAN-4 D22, живой сдвиг стадии 3). Контекст условий сдвига: обёртка
+    /// <c>CreateShiftAutomatizmWithContext</c> читает из него <c>CadPhraseId</c> предыдущего шага.
+    /// 0 — предыдущего образа в сессии нет (первое нажатие) или сессия только что начата.
+    /// </summary>
+    internal static int PreviousCadOpImageId { get; private set; }
+
+    /// <summary>
+    /// Образ действий — рецепт текущего шага CadOps-сессии (PLAN-4 D22, мотор живого сдвига).
+    /// Строится при успешном пуше токенов: последний самодостаточный сегмент лога →
+    /// <c>ActionsImagesSystem.CreateDeltaRecipeImage</c>. Движок рецепт сам не строит:
+    /// сегментация CAD-сессии — зона хоста. 0 — рецепт не создан.
+    /// </summary>
+    internal static int LastCadStepRecipeImageId { get; private set; }
+
+    /// <summary>
     /// Гейт повторного пуша токенов: дедуп по содержимому набора операций, а не по факту
     /// «уже было нажатие» (иначе второй клик в той же сессии не давал своего образа).
     /// </summary>
@@ -398,8 +416,12 @@ namespace Velum.UI.Cad
         int imageId = CadOpsTokenBridge.CreateCadOpImage(
             PerceptionImagesSystem.Instance, branchNodeId);
 
+        // PLAN-4 D22: предыдущий образ — контекст условий живого сдвига; фиксируется ДО
+        // обновления LastCadOpImageId. Рецепт текущего шага — мотор сдвига (сегментация — здесь).
+        PreviousCadOpImageId = LastCadOpImageId;
         LastCadOpImageId = imageId;
         LastCadOpPhraseId = branchNodeId;
+        LastCadStepRecipeImageId = CreateLiveStepRecipeImage(parsed);
         _pushGuard.MarkPushed(tokens);
 
         Logger.Info("CadOps-образ: imageId=" + imageId + " (узел=" + branchNodeId + ")");
@@ -409,6 +431,110 @@ namespace Velum.UI.Cad
       {
         Logger.Warning("CadOps-токены: сбой — " + ex.Message);
         return 0;
+      }
+    }
+
+    /// <summary>
+    /// Создаёт рецепт-образ текущего шага CadOps-сессии (PLAN-4 D22, мотор живого сдвига).
+    /// </summary>
+    /// <param name="parsed">Разбор лога сессии (как в <see cref="PushTokensOnSend"/>).</param>
+    /// <returns>ID образа действий (рецепта дельты); 0 — рецепт не создан.</returns>
+    /// <remarks>
+    /// Сегментация и валидация — те же, что у ретроспективной сборки цепочки
+    /// (<c>CadChainBuilder</c>, R10): берётся последний самодостаточный сегмент, рецепт строится
+    /// <c>ActionsImagesSystem.CreateDeltaRecipeImage</c> по границам слайса и токен-последовательности
+    /// плана реплея. Движок рецепт сам не строит: сегментация CAD-сессии — зона хоста, а образ
+    /// восприятия CAD-стимула пуст по спискам действий (<c>CreateActionsImage</c> вернул бы 0).
+    /// </remarks>
+    private static int CreateLiveStepRecipeImage(CadParseResult parsed)
+    {
+      try
+      {
+        if (parsed == null || parsed.Header == null)
+          return 0;
+
+        List<CadChainSegment> segments = CadChainSegmentationRules.Split(parsed.Operations);
+        if (segments.Count == 0)
+          return 0;
+
+        // Текущий шаг — последний самодостаточный сегмент (эскиз + фича этого эскиза): сегмент
+        // без фичи (голый эскиз) не выполняется автоматически (D12/R9), рецепт для него не нужен.
+        for (int i = segments.Count - 1; i >= 0; i--)
+        {
+          CadChainSegment segment = segments[i];
+          string reason;
+          if (!CadChainSegmentationRules.IsSelfContained(segment, out reason))
+            continue;
+
+          CadReplayPlan plan = CadReplayPlanner.BuildPlan(
+              CadChainSegmentationRules.Slice(parsed, segment));
+          if (!plan.CanReplay)
+          {
+            Logger.Info("CadOps-токены: рецепт шага не создан — план реплея не построен ("
+                + (plan.Errors.Count > 0 ? plan.Errors[0] : "план пуст") + ")");
+            return 0;
+          }
+
+          var (recipeId, _) = ActionsImagesSystem.Instance.CreateDeltaRecipeImage(
+              parsed.Header.SessionId ?? string.Empty,
+              plan.Pattern,
+              CadChainSegmentationRules.ResolveLastFingerprint(segment),
+              segment.SeqFrom,
+              segment.SeqTo,
+              checkUnicum: true);
+
+          if (recipeId > 0)
+            Logger.Info("CadOps-токены: рецепт шага imageId=" + recipeId
+                + " [" + segment.SeqFrom + ".." + segment.SeqTo + "]");
+
+          return recipeId;
+        }
+
+        Logger.Info("CadOps-токены: рецепт шага не создан — нет самодостаточного сегмента");
+        return 0;
+      }
+      catch (Exception ex)
+      {
+        Logger.Warning("CadOps-токены: рецепт шага — " + ex.Message);
+        return 0;
+      }
+    }
+
+    /// <summary>
+    /// Фиксирует данные CadOps-сессии на диске после «Послать»: канал (дерево фраз), дерево
+    /// автоматизмов, автоматизмы и образы действий (PLAN-4 D22, шаг 6).
+    /// </summary>
+    /// <remarks>
+    /// Порядок соответствует выгрузке движка и <c>CadChainBuilder.PersistCreatedData</c>: канал
+    /// первым — сдвиг-автоматизмы хранят фразы по ID, и без записи дерева фраз эти ID после
+    /// перезапуска хоста указывают в пустоту. Сохранение в движке привязано к Dispose контекста,
+    /// а выгрузка при закрытии SolidWorks не гарантирована (грабли случая 117 / E178) — поэтому
+    /// явно. Отказ записи не считается сбоем: данные остаются в памяти до следующей выгрузки.
+    /// </remarks>
+    internal static void PersistCadOpsData()
+    {
+      try
+      {
+        SensorySystem.Instance.CadOpsChannel?.Save();
+
+        var tree = AutomatizmTreeSystem.Instance.SaveAutomatizmTree();
+        if (!tree.Success)
+          Logger.Warning("CadOps: дерево автоматизмов не сохранено: " + tree.ErrorMessage);
+
+        var automatizms = AutomatizmSystem.Instance.SaveAutomatizm();
+        if (!automatizms.Success)
+          Logger.Warning("CadOps: автоматизмы не сохранены: " + automatizms.ErrorMessage);
+
+        var images = ActionsImagesSystem.Instance.SaveAllActionsImages();
+        if (!images.Success)
+          Logger.Warning("CadOps: образы действий не сохранены: " + images.ErrorMessage);
+
+        if (tree.Success && automatizms.Success && images.Success)
+          Logger.Info("CadOps: данные живого сдвига сохранены на диск");
+      }
+      catch (Exception ex)
+      {
+        Logger.Warning("CadOps: сохранение данных живого сдвига — " + ex.Message);
       }
     }
 

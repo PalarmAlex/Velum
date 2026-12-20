@@ -1124,3 +1124,81 @@
 **Правок кода нет.** Уровень: путь активации в продакшн-логе — **[B]** (дифференциальный признак по логу; прямого лога «SensorActivation(cadId=N)» нет — контур не логирует матчинг). Полный переход в **[A]** для живого сценария возможен только после реализации D22 (живой сдвиг): тогда в дереве появится узел с `CadPhraseId != 0`, и активация даст наблюдаемый результат (`AutomatizmNodeId > 0`).
 
 **Итог по фазе D:** источник сигнала подключён и работает (задание заказчика закрыто); живой сдвиг стадии 3 (D22, `CreateShiftAutomatizmWithContext`) — следующий этап, он и сделает активацию по CAD-контексту наблюдаемой в поведении агента.
+
+### 2026-12-20 — Случай 123, эвристика E185 (фаза D: живой сдвиг стадии 3, D22)
+
+**Повод:** реализация D22 по `PLAN-D22_ZHIVOY_SDVIZH.md` — гейт фазы D: сессия «эскиз → послать → вытяжка → послать» должна создавать сдвиг с контекстом prev-образа (узел с `CadPhraseId != 0` и автоматизм-мотор на рецепте текущего шага).
+
+**Что установлено (факты):**
+1. **Контур активации готов, но матчить было нечего:** живой прогон `s_20261219_1158` — `automatizm_tree.dat` содержит 108 узлов, ни одного с `CadPhraseId != 0`; матчинг правомерно возвращал 0. D22 — это тот самый недостающий источник CAD-узлов.
+2. **Решение по мотору (вопрос п. 5(в) плана):** вариант (б) «взять существующий образ действий» отвергнут — `PsychicSystem.CreateActionsImage` возвращает 0 при пустых списках действий/фраз/команд, а CAD-стимул пуст по устройству (`ChannelId=CadOps`); `CreateInfluenceActionsImage` — тоже 0. Принят вариант (а): рецепт текущего шага строит хост при успешном пуше — последний самодостаточный сегмент `CadChainSegmentationRules.Split` → `CadReplayPlanner.BuildPlan` → `ActionsImagesSystem.CreateDeltaRecipeImage` (`CreateLiveStepRecipeImage`); `ResolveLastFingerprint` вынесен в `CadChainSegmentationRules` (общий с `CadChainBuilder`).
+3. **Решение по условиям узла (вопрос п. 5(б) плана):** в `PerceptionImage` нет BaseID/EmotionID/ActivityID/ToneMoodID/SimbolID/VerbID/CommandID — только `CadPhraseId`. Узел сдвига строится по 9 условиям: `CadPhraseId` — из prev-образа (`PerceptionImagesSystem.GetPerceptionImageById`), остальные уровни — из тех же значений, что активация кладёт в вектор стимула (`currentBaseId`, `currentEmotionId`, `toneMood`, нулевые модальности, `White`). Иначе кросс-канальный гейт `HasCadPhraseInBranch` пропустит, а матчинг по 9 условиям не сойдётся (E185).
+4. **Решение по точке вызова (вопрос п. 5(а) плана):** `PsychicSystem.SensorActivation` — сразу после `AutomatizmTreeActivation` (активация не зависит от нового сдвига), только на стадии 3 (`EvolutionStage == 3`), при `cadId > 0 && prev > 0 && recipe > 0`. Стадия 2 — только образы (D21), 4+ — `TryCreateTeachingShiftAutomatizm` (не тронут).
+5. **Дедуп:** `cadOpDuplicateSkipped` → `prevCadOpImageId = 0`, `cadStepRecipeImageId = 0` — сдвиг не создаётся; `PreviousCadOpImageId` в хосте фиксируется до обновления `LastCadOpImageId` (сброс в `Start`).
+6. **Сохранение (шаг 6):** `VelumCadSessionCaptureHost.PersistCadOpsData()` (канал → дерево → автоматизмы → образы) вызывается из `OnSendMessageClick` сразу после успешного применения стимула (сдвиг создаётся синхронно внутри `ApplyMultipleInfluenceActions`).
+
+**Правки:** isida — `AutomatizmSystem.cs` (`CreateShiftAutomatizmWithContext`, `InitializeWithCadShift`, `SetCadShiftDependencies`; старая `CreateShiftAutomatizm` не тронута), `AutomatizmTree.cs` (`FindOrCreateNodeByCondition`, `GetParentNodeForCondition`), `InfluenceActionSystem.cs` (`LastAppliedPrevCadOpImageId`, `LastAppliedCadStepRecipeImageId`, параметры `ApplyMultipleInfluenceActions`), `PsychicSystem.cs` (вызов обёртки на стадии 3), `IsidaEngine.cs` (шаг 24a — `InitializeWithCadShift`). velum — `VelumCadSessionCaptureHost.cs` (`PreviousCadOpImageId`, `LastCadStepRecipeImageId`, `CreateLiveStepRecipeImage`, `PersistCadOpsData`), `VelumAgentStimulusSender.cs` (перегрузка с `prevCadOpImageId`/`cadStepRecipeImageId`), `VelumAgentTaskPane.cs` (проброс + `PersistCadOpsData`), `CadChainSegmentationRules.cs` (`ResolveLastFingerprint`), `CadChainBuilder.cs` (вызов вынесенного метода). Новый тест: `tests\Isida.Tests\CadLiveShiftTests.cs` (4 теста).
+
+**Согласование с базой:** E185 не противоречит существующим и развивает линию CAD-контура: E179/E180 (случай 118 — контур `CadPhraseId` в модели), E181/119 (дедуп по содержимому), E184/122 (сигнал активации подключён). Прямого противоречия нет, отмены не требуются. Живой сдвиг стадии 3 — новый контур, ранее в кейсбуке не описанный (D22).
+
+**Якоря кода живы:** `AutomatizmSystem.CreateShiftAutomatizmWithContext`, `AutomatizmTreeSystem.FindOrCreateNodeByCondition`, `InfluenceActionSystem.LastAppliedPrevCadOpImageId`, `PsychicSystem.SensorActivation`, `IsidaEngine` (шаг 24a), `VelumCadSessionCaptureHost.PreviousCadOpImageId`/`CreateLiveStepRecipeImage`/`PersistCadOpsData`, `VelumAgentStimulusSender.TrySendOperatorStimulus`, `CadChainSegmentationRules.ResolveLastFingerprint`, `CadLiveShiftTests` — все существуют.
+
+**Счётчики:** isida — сборка 0 ошибок, тесты **925/925** (+4 новых `CadLiveShiftTests`). velum — MSBuild EXIT=0, тесты **1014/1014**. Уровень **[A]** для кода контура (4 зелёных теста, включая интеграционный через `ApplyMultipleInfluenceActions`); **[B]** для живого прогона (COM/SolidWorks — требует ручной проверки, сценарий `VERIFY_CAD_PHASE_D.md`, стадия 3).
+
+**Не проверено живым прогоном (статус [B] до запуска):** сценарий «эскиз → Отправить → вытяжка → Отправить» на стадии 3: после второго «Отправить» в дереве обязан появиться узел с `CadPhraseId != 0` (контекст prev-образа), `CreateShiftAutomatizmWithContext: сдвиг Id=…` в логе; повторное «Отправить» (дедуп) — сдвига нет. Вопрос п. 5(г) плана (совпадение условия prev и стимула нового шага) закрывается этим же прогоном. Инструкция — `VERIFY_CAD_PHASE_D.md` (раздел 5).
+
+### 2026-12-20 — Случай 124, эвристика E186 (живой сдвиг D22: цвет узла ≠ цвет стимула)
+
+**Повод:** живой прогон `s_20261220_1652` с диагностикой D22 — сдвиг создался, но активация его не находит.
+
+**Что установлено (факты):**
+1. **Гипотеза «нужно эхо» опровергнута:** сдвиг создан сразу после стимула, без эха (`Id=11 на узле 112`, на диске `11|112|1|6|0|5|0|6|`).
+2. **Матчинг по prev-контексту работает:** первый стимул `cadId=2` → `активирован узел=114`; вопрос п.5(г) плана закрыт.
+3. **Дефект цвета:** узел сдвига 112 имеет `Vis=0` (`White`), узел активации 114 — `Vis=1` (цвет документа). Матчинг строгий по уровню 7 (VisualID), стимул CAD несёт цвет документа — узел сдвига недостижим навсегда.
+4. **Провал прогона `s_20261220_1545` — отдельная гонка:** CAD-стимул отброшен гейтом пульса `ReflexesActivator.ActiveFromPhrase` (`_activatedFromPhrasePulse == pulseCount`), диагностическая строка добавлена; правка — отдельной задачей.
+
+**Правки:** isida `AutomatizmSystem.CreateShiftAutomatizmWithContext(..., int visualColorId = AgentVisualColor.White)` (нормализация `IsValidCode`, узел по цвету стимула, лог `цвет=…`); `PsychicSystem.SensorActivation` — передаёт `visualColorId` стимула; диагностика CAD-канала (строки `CAD-стимул в SensorActivation`, `CAD-стимул … активирован узел=…`, `CAD-стимул … отброшен` в `ReflexesActivator`; `CadOps-стимул: …` в velum `VelumAgentStimulusSender`); регресс-тест `CreateShiftAutomatizmWithContext_UsesStimulusVisualColorNode`.
+
+**Согласование с базой:** E185 уточнена пометкой `⚠ УТОЧНЕНО случаем 124 / E186` (цвет узла — цвет стимула, а не `White`). Решение п.5(б) плана D22 в записи 2026-12-20 (случай 123) исправлено: visual-уровень — из стимула. Противоречий нет, отмены не требуются.
+
+**Якоря кода живы:** `AutomatizmSystem.CreateShiftAutomatizmWithContext` (с `visualColorId`), `PsychicSystem.SensorActivation`, `AutomatizmTree.ConditionAutomatizmFound` (level 7 = VisualID), `ReflexesActivator.ActiveFromPhrase`.
+
+**Счётчики:** isida — сборка 0 ошибок, тесты **926/926** (+1). velum — MSBuild EXIT=0, тесты **1014/1014**.
+
+**Не проверено живым прогоном (статус [B] до запуска):** после правки сдвиг вешается на узел с цветом документа (114) и матчится при воспроизведении контекста `cadPhraseId=2`; гонка гейта пульса — отдельной задачей.
+
+### 2026-12-20 — Случай 125, эвристика E187 (гейт «тот же стимул» вместо «тот же пульс»)
+
+**Повод:** живой прогон `s_20261220_1718` — диагностика показала `CAD-стимул cadPhraseId=4 отброшен: pulse=24, lastPhrasePulse=24`; «то работает, то нет» на одинаковом сценарии.
+
+**Что установлено (факты):**
+1. **Гипотеза «нужно эхо» окончательно опровергнута:** в прогоне `s_20261220_1652` сдвиг создан сразу после стимула без эха.
+2. **Корень:** `ReflexesActivator.ActiveFromPhrase` отбрасывал по `_activatedFromPhrasePulse == pulseCount` — гейт привязан к пульсу, а не к стимулу. `VelumCommandIdleFlusher` отправил свой стимул за 100 мс до нажатия «Отправить» (тот же пульс, период ~1 с) — CAD-стимул второго `PhraseStimulusActivated` не доходил до `SensorActivation`, сдвиг не создавался.
+3. **Почему в `s_20261220_1652` прошло:** там `команд=1` шёл в том же `ApplyMultipleInfluenceActions`, что и CAD (один вызов → одна активация).
+
+**Правки:** isida `InfluenceActionSystem` — `LastAppliedStimulusSequence` (монотонный счётчик, инкремент на каждый `ApplyMultipleInfluenceActions`); `ReflexesActivator` — `ActiveFromPhrase`: гейт «тот же стимул» (`sameStimulusActivated`), `_lastPhraseStimulusSeq`; `ActiveFromAction`: двойной счёт нейтрального предъявления тоже по последовательности; `ResetStates`: сброс. Регресс-тест `CadStimulus_AfterAnotherStimulusOnSamePulse_CreatesLiveShift`.
+
+**Согласование с базой:** E184(д) и запись случая 122 говорили, что гейт `_activatedFromPhrasePulse` — «грабля интеграционных тестов» (состояние переживает тесты в коллекции). Случай 125 показывает, что тот же гейт ломает и продакшн-путь; смена ключа гейта снимает обе проблемы. Противоречия нет — случай 122 остаётся верным (тесты сбрасывают счётчик), но с оговоркой E187.
+
+**Якоря кода живы:** `InfluenceActionSystem.LastAppliedStimulusSequence`, `ReflexesActivator.ActiveFromPhrase` (`sameStimulusActivated`), `ReflexesActivator.ActiveFromAction`, `CadStimulus_AfterAnotherStimulusOnSamePulse_CreatesLiveShift`.
+
+**Счётчики:** isida — сборка 0 ошибок, тесты **927/927** (+1). velum — MSBuild EXIT=0, тесты **1014/1014**.
+
+**Не проверено живым прогоном (статус [B] до запуска):** сценарий «эскиз → Отправить → вытяжка → Отправить» после правки — CAD-стимул обязан дойти до `SensorActivation`, даже если idle-флушер команды прошёл перед нажатием; в логе не должно быть строки `CAD-стимул ... отброшен`.
+
+### 2026-12-20 — Живой прогон `s_20261220_1733`: случаи 124 и 125 подтверждены ([B] → подтверждено)
+
+**Сессия:** `s_20261220_1733` (SolidWorks), стадия 3, сценарий «эскиз → Отправить → вытяжка → Отправить → Отправить».
+
+**Строки лога (подтверждение):**
+- `23:33:32.456 CAD-стимул cadId=2: активирован узел=114, … цвет=1` — матчинг по prev-контексту работает (E185/случай 123, вопрос п.5(г) плана закрыт).
+- `23:33:39.552 CAD-стимул cadId=4: активирован узел=0, prevCadOpImageId=34, cadStepRecipeImageId=8, цвет=1` — стимул дошёл (E187).
+- `23:33:39.553 CreateShiftAutomatizmWithContext: сдвиг Id=15 на узле 114 (cadPhraseId=2, образ=8, стадия=3, цвет=1, полезность=1)` — цвет узла = цвет стимула (E186), сдвиг на узле активации.
+- `23:33:41.087 тот же набор операций уже отправлен — пропущено (imageId=36)` — дедуп без сдвига.
+- Строки `CAD-стимул ... отброшен` отсутствуют — гейт «тот же стимул» (E187) работает при занятом пульсе.
+
+**Диск:** `automatizm_tree.dat` — узлы 112 (Vis=0, старый) и 114 (Vis=1, `Cad=2`); `automatizm.dat` — `Id=15 → Branch 114, Image=8`, `Count=6`.
+
+**Статус:** случаи 124 и 125 переведены в «подтверждено живым прогоном» (указатель `DEBUG_CASEBOOK_3.md`, `VERIFY_CAD_PHASE_D.md` §5). Уровень живого прогона: [A] (подтверждён логом и файлами на диске). Остаток: узел 112 — «мусор» от прогона до E186, не используется.
+
+
