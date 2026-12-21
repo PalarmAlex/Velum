@@ -154,15 +154,24 @@ namespace Velum.ReactiveCore
         return false;
       }
 
-      string template = string.Empty;
+      string documentPath = string.Empty;
       try
       {
-        template = doc.GetPathName() ?? string.Empty;
+        documentPath = doc.GetPathName() ?? string.Empty;
       }
       catch
       {
-        template = string.Empty;
+        documentPath = string.Empty;
       }
+
+      // У несохранённой детали путь пуст — реплею не из чего создать документ. Пишем в заголовок
+      // дефолтный шаблон детали SolidWorks (E189: «шаблон сессии недоступен: » на реплее).
+      string templateSource;
+      string template = CadReplayTemplateRules.ResolveForHeader(
+          documentPath, TryGetDefaultPartTemplate(), out templateSource);
+      Logger.Info("CadLog: шаблон сессии — source=" + templateSource
+          + ", path=" + (string.IsNullOrEmpty(template) ? "(пусто)" : template)
+          + ", docPath=" + (string.IsNullOrEmpty(documentPath) ? "(не сохранён)" : documentPath));
 
       _writer = CadSessionLogWriter.Start(
           _dataFolder,
@@ -175,6 +184,27 @@ namespace Velum.ReactiveCore
       HookPart(doc);
       Interlocked.Exchange(ref _capturePending, 1);
       return true;
+    }
+
+    /// <summary>
+    /// Возвращает дефолтный шаблон детали SolidWorks (путь к <c>.prtdot</c>) — фолбэк для
+    /// заголовка сессии, когда активная деталь оператора не сохранена и её путь неизвестен.
+    /// </summary>
+    /// <returns>Полный путь к шаблону детали либо пустая строка.</returns>
+    private string TryGetDefaultPartTemplate()
+    {
+      try
+      {
+        string path = _sw == null
+            ? null
+            : _sw.GetUserPreferenceStringValue((int)swUserPreferenceStringValue_e.swDefaultTemplatePart);
+        return string.IsNullOrEmpty(path) ? string.Empty : path.Trim();
+      }
+      catch (Exception ex)
+      {
+        Logger.Warning("CadLog: дефолтный шаблон детали недоступен — " + ex.Message);
+        return string.Empty;
+      }
     }
 
     /// <summary>

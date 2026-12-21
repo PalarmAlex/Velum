@@ -207,6 +207,7 @@
     <Compile Include="ReactiveCore\Cad\CadChainSegmentationRules.cs" />
     <Compile Include="ReactiveCore\Cad\CadChainBuilder.cs" />
     <Compile Include="ReactiveCore\Cad\CadReplayEngine.cs" />
+    <Compile Include="ReactiveCore\Cad\CadReplayTemplateRules.cs" />
     <Compile Include="ReactiveCore\Cad\CadReplayDocumentMarker.cs" />
     <Compile Include="ReactiveCore\Cad\CadReplayChainRunner.cs" />
     <Compile Include="Isida\VelumIsidaHost.cs" />

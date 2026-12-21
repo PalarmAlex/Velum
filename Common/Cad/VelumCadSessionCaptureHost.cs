@@ -495,6 +495,12 @@ namespace Velum.UI.Cad
         LastCadStepRecipeImageId = CreateLiveStepRecipeImage(parsed);
         _pushGuard.MarkPushed(tokens);
 
+        // Диагностика живого сдвига (PLAN-4 D22): видно, какой контекст реально уйдёт в движок.
+        // prev=0 при первом пуше в сессии — сдвиг невозможен (контекста предыдущего образа нет).
+        Logger.Info("CadOps-сдвиг: prev=" + PreviousCadOpImageId + ", imageId=" + imageId
+            + ", recipe=" + LastCadStepRecipeImageId + ", branchNode=" + branchNodeId
+            + (PreviousCadOpImageId == 0 ? " (prev=0 — первый пуш в сессии, сдвиг не создастся)" : string.Empty));
+
         Logger.Info("CadOps-образ: imageId=" + imageId + " (узел=" + branchNodeId + ")");
         return imageId;
       }
@@ -526,7 +532,11 @@ namespace Velum.UI.Cad
 
         List<CadChainSegment> segments = CadChainSegmentationRules.Split(parsed.Operations);
         if (segments.Count == 0)
+        {
+          Logger.Info("CadOps-токены: рецепт шага не создан — сегментов нет (операций="
+              + (parsed.Operations?.Count ?? 0) + ")");
           return 0;
+        }
 
         // Текущий шаг — последний самодостаточный сегмент (эскиз + фича этого эскиза): сегмент
         // без фичи (голый эскиз) не выполняется автоматически (D12/R9), рецепт для него не нужен.
@@ -535,7 +545,11 @@ namespace Velum.UI.Cad
           CadChainSegment segment = segments[i];
           string reason;
           if (!CadChainSegmentationRules.IsSelfContained(segment, out reason))
+          {
+            Logger.Info("CadOps-токены: сегмент [" + segment.SeqFrom + ".." + segment.SeqTo
+                + "] не самодостаточен — " + reason);
             continue;
+          }
 
           CadReplayPlan plan = CadReplayPlanner.BuildPlan(
               CadChainSegmentationRules.Slice(parsed, segment));
@@ -561,7 +575,8 @@ namespace Velum.UI.Cad
           return recipeId;
         }
 
-        Logger.Info("CadOps-токены: рецепт шага не создан — нет самодостаточного сегмента");
+        Logger.Info("CadOps-токены: рецепт шага не создан — нет самодостаточного сегмента (сегментов="
+            + segments.Count + ", операций=" + (parsed.Operations?.Count ?? 0) + ")");
         return 0;
       }
       catch (Exception ex)

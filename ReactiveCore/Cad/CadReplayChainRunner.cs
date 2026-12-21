@@ -157,12 +157,26 @@ namespace Velum.ReactiveCore
         return broken;
       }
 
-      string template = parsed.Header.Template ?? string.Empty;
-      if (string.IsNullOrEmpty(template) || !VelumPathExists.FileExists(template))
+      // Заголовок сессии хранит путь активной детали оператора; у несохранённой детали он пуст.
+      // Тогда реплей создаёт документ из дефолтного шаблона детали SolidWorks (E189).
+      string template;
+      string templateSource;
+      string templateReason;
+      if (!CadReplayTemplateRules.TryResolve(
+          parsed.Header.Template, ResolveDefaultPartTemplate(), out template, out templateSource, out templateReason))
       {
-        var noTemplate = FailedOutcome(sessionId, "шаблон сессии недоступен: " + template);
+        var noTemplate = FailedOutcome(sessionId, "шаблон сессии недоступен: " + templateReason);
         return noTemplate;
       }
+
+      if (!VelumPathExists.FileExists(template))
+      {
+        var missingTemplate = FailedOutcome(sessionId, "шаблон сессии недоступен: " + template
+            + " (source=" + templateSource + ")");
+        return missingTemplate;
+      }
+
+      Logger.Info("CadOps-звено: шаблон сессии — source=" + templateSource + ", path=" + template);
 
       CadReplayEngine engine = EnsureEngine(sessionId, template);
       if (engine == null)
@@ -305,6 +319,30 @@ namespace Velum.ReactiveCore
       outcome.Errors.Add(error);
       Logger.Warning("CadOps-звено: " + error);
       return outcome;
+    }
+
+    /// <summary>
+    /// Дефолтный шаблон детали SolidWorks (путь к <c>.prtdot</c>) — фолбэк шаблона, когда в
+    /// заголовке лога сессии путь не записан (старые сессии и несохранённая деталь оператора).
+    /// </summary>
+    /// <returns>Полный путь к шаблону либо пустая строка.</returns>
+    private static string ResolveDefaultPartTemplate()
+    {
+      try
+      {
+        SldWorks sw = TryGetSolidWorks();
+        if (sw == null)
+          return string.Empty;
+
+        string path = sw.GetUserPreferenceStringValue(
+            (int)SolidWorks.Interop.swconst.swUserPreferenceStringValue_e.swDefaultTemplatePart);
+        return string.IsNullOrEmpty(path) ? string.Empty : path.Trim();
+      }
+      catch (Exception ex)
+      {
+        Logger.Warning("CadOps-звено: дефолтный шаблон детали недоступен — " + ex.Message);
+        return string.Empty;
+      }
     }
 
     /// <summary>COM-объект SolidWorks процесса надстройки (<c>null</c>, если связи нет).</summary>

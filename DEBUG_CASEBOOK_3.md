@@ -88,6 +88,8 @@
 | 126 | Флажок «Авторитарная запись» без открытой детали сыпет модальным «активный документ — не деталь» и не даёт снять флажок: `ApplyAuthoritativeModesFromPanel` дёргает `SyncWithTeachingSwitch` из `RefreshFromEngineSafe` (каждое обновление панели), а `Start` показывал `MessageBox` на каждый отказ (E188) | velum: `Common\Cad\VelumCadSessionCaptureHost.cs` (`Start` — без диалогов, `LogStartFailure`/`DescribeCaptureErrors`, `SyncWithTeachingSwitch`), источник повторов — `Common\VelumAgentTaskPane.cs` (`RefreshFromEngineSafe` → `ApplyAuthoritativeModesFromPanel`) | исправлено (velum EXIT=0, **1014/1014**; регресс-тест невозможен — путь WinForms + COM) |
 | 127 | Кнопка «Стоп» не выключает пульсацию: диалог «Метод не найден … `ApplyMultipleInfluenceActions(List, List, List, Boolean, Int32, Int32, Int32, Boolean, Int32, Int32, Int32)`» и `MissingMethodException` в velum.dll — SolidWorks грузит надстройку из `C:\Program Files\Velum` (`CodeBase` в `HKCR\CLSID\…\InprocServer32`), где `velum.dll` новая (ждёт 11 параметров), а `isida.dll` от 18.12 (перегрузка только с 8 параметрами); падение происходило в `PrepareEngineSleepWhilePulseRunning` **до** `GlobalTimer.Stop()` (E189) | velum: `Isida\VelumPulseController.cs` (`Stop` — сброс адаптера в try/catch, `GlobalTimer.Stop()` безусловно), `Isida\VelumAdapterSleepReset.cs` (`ClearOperatorInfluenceLatch`), `Isida\VelumAgentStimulusSender.cs`; сигнатура — isida `Actions/InfluenceActionSystem.cs` | исправлено в коде (velum EXIT=0, **1014/1014**); **деплой не выполнен** — `isida.dll` в `C:\Program Files\Velum` занята запущенным SolidWorks; живая проверка отложена |
 
+| 128 | Реплей CadOps-звена не стартует: «CadOps-звено: шаблон сессии недоступен: » (причина пустая), `verdict=sw_error` — в заголовок лога сессии писался путь активной детали, а у несохранённой детали `GetPathName()` пуст (E190) | velum: `ReactiveCore\Cad\CadSessionCapture.cs` (`StartOnUiThread` — дефолтный шаблон детали SolidWorks, `TryGetDefaultPartTemplate`), `ReactiveCore\Cad\CadReplayChainRunner.cs` (`RunSlice` — `CadReplayTemplateRules.TryResolve`, `ResolveDefaultPartTemplate`), новый `ReactiveCore\Cad\CadReplayTemplateRules.cs` | исправлено (velum EXIT=0, **1021/1022** — падает несвязанный `VelumHelpNavTests` (нет `video-guide.html` в nav.js); **+8 тестов** `CadReplayTemplateRulesTests`; живая проверка — сценарий `VERIFY_CAD_PHASE_D.md`) |
+
 ---
 
 ## Случай 77. Целочисленный размер (кол-во позиций кругового массива) читается в карточку как `4000` вместо `4`
@@ -1455,3 +1457,65 @@
 ## Эвристики (случай 127)
 
 - **E189. `MissingMethodException` в velum.dll при живой сборке — это рассинхрон установленного каталога, а не кода.** Признак: в отладчике `MissingMethodException`, в тексте — полное имя типа ISIDA и перечень типов параметров, а исходники velum и isida по этой сигнатуре совпадают. Правила: (а) **сверять не `bin\Debug`, а каталог, откуда надстройку реально грузит хост**: `HKCR\CLSID\{Guid}\InprocServer32` → `CodeBase` (у Velum это `C:\Program Files\Velum\velum.dll`, а не выход сборки); (б) **сигнатуру проверять рефлексией по DLL, а не по исходникам и не по mtime**: `[Reflection.Assembly]::ReflectionOnlyLoadFrom(...).GetType(...).GetMethods()` и число параметров — единственный факт; в старом `isida.dll` от 18.12 перегрузка `ApplyMultipleInfluenceActions` имеет 8 параметров вместо 11; (в) **`Assembly.ReflectionOnlyLoadFrom` в одном процессе кэширует assembly по identity** — вторая копия того же имени молча вернёт уже загруженную (и покажет «чужую» сигнатуру); сравнивайте копии в **отдельных** процессах PowerShell; (г) **при парной сборке velum + isida обновляйте обе DLL в `{app}`**: инсталлятор кладёт их вместе (`installer\VelumSetup.iss`, секция `[Files]`), а ручное копирование одного `velum.dll` даёт ровно этот отказ; (д) **операция выключения не должна зависеть от успешности подготовки к выключению**: сброс защёлок/состояний перед `GlobalTimer.Stop()` — best effort в `try/catch`, иначе цена сбоя — перезапуск SolidWorks. См. также пометку в `Common\Reflex\VelumConditionedReflexForbidHelper.cs` — при старой ISIDA `MissingMethodException` возникает на JIT и не ловится `try/catch` вокруг места, которое его бросает.
+
+## Случай 128 (2026-12-21): Реплей CadOps-звена не стартует — «шаблон сессии недоступен: » с пустой причиной: в заголовок лога сессии писался путь несохранённой детали
+
+**Симптом:** стадия 3, сдвиг-автоматизм «Вытяжка» активируется и запускается (`ExecuteAutomatizm ID=14`),
+но реплей падает: `CadReplayChainRunner.TryRunLink:91 CadOps-звено: запуск слайса [1..2] сессии
+s_20261221_1449` → `CadReplayChainRunner.FailedOutcome:306 CadOps-звено: шаблон сессии недоступен: `
+(после двоеточия пусто) → `ReportAssessment:247 вердикт=sw_error, оценка=0, применена=False` →
+`AutomatismResultTracker.FinishTracking … результат=Skipped`. Оператор видит «автоматизм не сработал».
+
+**Гипотезы:**
+1. *(тупиковая)* Сессия `s_20261221_1449` не сохранилась / путь к логу неверен. **Опровергнуто:**
+   файл `C:\ProgramData\VELUM\CadSessions\s_20261221_1449.jsonl` существует (1024 байта, 2 операции),
+   и `RunSlice` дошёл до проверки шаблона — ветки «лог сессии не найден» и «лог не читается» не сработали.
+2. *(тупиковая)* Сломалась активация CAD-канала / не выбирался автоматизм. **Опровергнуто:** в том же
+   логе `CAD-стимул cadId=2: активирован узел=33`, `выбранный atmz=id=14 br=33`, `ExecuteAutomatizm ID=14` —
+   активация и выбор исправны (см. случаи 123–125).
+3. *(тупиковая)* Не создался образ рецепта шага. **Опровергнуто:** рецепт строится —
+   `CadOps-сдвиг: prev=12, imageId=15, recipe=15, branchNode=4`, сдвиг `Id=14` создан на узле 33.
+4. ✅ **Корень:** `CadSessionCapture.StartOnUiThread` писал в заголовок лога `session.template`
+   как `doc.GetPathName()`. Оператор работает на **несохранённой** детали — у неё путь пуст,
+   и в `s_20261221_1449.jsonl` заголовок оказался `{"template":""}` (проверено по всем логам
+   `C:\ProgramData\VELUM\CadSessions\*.jsonl`: `template` пуст везде). `CadReplayChainRunner.RunSlice`
+   берёт шаблон **только** из заголовка, а `CadReplayEngine` создаёт документ-реплей через
+   `NewDocument(templatePath, …)` — без пути к `.prtdot`/`.sldprt` реплей невозможен.
+   Пустота причины в сообщении — следствие: в текст уходил сам пустой `template`.
+
+**Исправление:**
+1. **Запись сессии** (`CadSessionCapture.StartOnUiThread`): если путь активной детали пуст — в заголовок
+   пишется дефолтный шаблон детали SolidWorks (`_sw.GetUserPreferenceStringValue((int)swUserPreferenceStringValue_e.swDefaultTemplatePart)`;
+   значение `8`, проверено рефлексией по PIA 32.x). Выбор источника — `CadReplayTemplateRules.ResolveForHeader`;
+   в лог идёт `CadLog: шаблон сессии — source=…, path=…, docPath=…`.
+2. **Реплей** (`CadReplayChainRunner.RunSlice`): `CadReplayTemplateRules.TryResolve(headerTemplate,
+   ResolveDefaultPartTemplate(), …)` — заголовок приоритетнее, для старых логов с пустым `template`
+   берётся дефолтный шаблон SolidWorks. Проверка `VelumPathExists.FileExists` отделена от резолва:
+   сообщение теперь либо содержит причину («в заголовке лога … не записан … и дефолтный шаблон … не задан»),
+   либо путь с указанием источника (`… (source=default)`). Успех логируется:
+   `CadOps-звено: шаблон сессии — source=…, path=…`.
+3. **Чистая логика** вынесена в `ReactiveCore\Cad\CadReplayTemplateRules.cs` (без COM и файлов) —
+   прописан в `velum.csproj` и в `tests\Velum.ReactiveCore.Tests.csproj`.
+
+**Проверка:** velum — `tools\Build-Velum.ps1 Debug` EXIT=0; `dotnet test tests\Velum.ReactiveCore.Tests.csproj`
+→ **1021/1022**, **+8 тестов** `CadReplayTemplateRulesTests` (пустой заголовок → дефолтный шаблон;
+приоритет заголовка; непустая причина отказа; пробелы не считаются шаблоном; заголовок новой сессии
+из пути документа / из дефолтного шаблона). Провалившийся тест **не связан** с правкой:
+`VelumHelpNavTests.NavMenu_ContainsEveryPage` — в `nav.js` нет страницы `video-guide.html`
+(падал и до изменений). **Живая проверка:** сценарий `VERIFY_CAD_PHASE_D.md` (стадия 3, «прямоугольник →
+Отправить → вытяжка → Отправить → снять флаг → удалить пластину → прямоугольник → Отправить») —
+ожидается `CadOps-звено: шаблон сессии — source=…` и `verdict=ok` вместо `sw_error`.
+
+## Эвристики (случай 128)
+
+- **E190. Путь, который записывается в лог на старте сессии, обязан быть путём к файлу, а не путём к рабочему документу: у несохранённой детали `GetPathName()` пуст.** Признак: в логе
+  `CadOps-звено: … недоступен: ` с пустым хвостом, а сам файл сессии на диске есть и читается;
+  `grep '"template":"[^"]*"' C:\ProgramData\VELUM\CadSessions\*.jsonl` даёт пустой `template` везде.
+  Правило: (а) **писатель лога не имеет права писать в «источник» значение, которое может быть пустым** —
+  для несохранённого документа нужен дефолтный шаблон (`swUserPreferenceStringValue_e.swDefaultTemplatePart`,
+  код `8` в PIA 32.x); (б) **сообщение об отказе не должно печатать сам пустой параметр** — печатайте
+  причину и источник (`source=header|default`), иначе диагностика упирается в «недоступен: »;
+  (в) **резолв «заголовок → фолбэк» выносите в `*Rules`-класс** (`CadReplayTemplateRules`), а не в
+  COM-путь: иначе поведение не покрыть тестом; (г) **старые логи считаются легальным входом** — фолбэк
+  обязан работать для сессий, записанных до правки, а не только для новых. См. случай 63 (E107) —
+  там `NewDocument(templatePath)` уже был единственным способом получить деталь из `.prtdot`.
