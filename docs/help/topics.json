@@ -3,6 +3,7 @@
   "index": "index.html",
   "topics": {
     "index": "index.html",
+    "video-guide": "video-guide.html",
     "overview": "overview.html",
     "platform": "platform.html",
     "conditioned-reflexes": "shared/conditioned-reflexes.html",
