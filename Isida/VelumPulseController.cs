@@ -40,9 +40,24 @@ namespace Velum.Isida
     /// <summary>
     /// Останавливает пульсацию.
     /// </summary>
+    /// <remarks>
+    /// Сброс адаптера перед остановкой (<see cref="VelumAdapterSleepReset.PrepareEngineSleepWhilePulseRunning"/>)
+    /// — best effort: он снимает защёлку EA, но сам по себе не должен мешать выключению агента.
+    /// При сбое (в том числе <see cref="MissingMethodException"/> при рассинхронизированных
+    /// velum.dll / isida.dll — JIT не находит перегрузку ядра) пульсация всё равно останавливается:
+    /// иначе единственный способ выключить агента — закрыть SolidWorks (см. случай 127).
+    /// </remarks>
     public void Stop()
     {
-      VelumAdapterSleepReset.PrepareEngineSleepWhilePulseRunning();
+      try
+      {
+        VelumAdapterSleepReset.PrepareEngineSleepWhilePulseRunning();
+      }
+      catch (Exception ex)
+      {
+        Logger.Warning("Velum adapter sleep reset before stop: " + ex.Message);
+      }
+
       GlobalTimer.Stop();
       OnPulseStopped?.Invoke();
     }

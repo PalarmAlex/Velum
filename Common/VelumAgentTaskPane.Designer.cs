@@ -591,7 +591,7 @@ namespace Velum.UI
       this._chkVerbalAuthoritative.TabIndex = 1;
       this._chkVerbalAuthoritative.Text = "Авторитарная запись";
       this._chkVerbalAuthoritative.UseVisualStyleBackColor = true;
-      this._parameterToolTip.SetToolTip(this._chkVerbalAuthoritative, "Авторитарная запись: слова и фразы добавляются в каналы автоматически, а записи CAD-сессии (эскизы и операции детали) вводятся в обучение агента (AppGlobalState.TeachingSwitch).");
+      this._parameterToolTip.SetToolTip(this._chkVerbalAuthoritative, "Авторитарная запись: слова и фразы добавляются в каналы автоматически. Запись CAD-сессий (эскизы и операции детали, AppGlobalState.TeachingSwitch) — только со стадии развития 2.");
       // 
       // _pnlSwBufferMiddleSpacer
       // 

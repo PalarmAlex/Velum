@@ -118,6 +118,14 @@
 - **Как проверить (ручной сценарий + лог).** На живой SolidWorks: экспорт PDF чертежа, созданного вне Velum; в логе такта пульсации зафиксировать для param=10 значения `influencingCount`, `presentCount`, `allExplicitGood`, `snapshotCompleteForParam` и наличие/отсутствие строки `MetricPressure cumulativeRelease param=10`. Гипотеза подтверждается, если при `pressureDelta=0` release не сделан и в логе видно `presentCount < influencingCount` именно из-за `IsOutdated`.
 - **Вариант закрытия:** подтверждение → новый случай (третий корень 94) + отдельное решение по гейту (исключать неприменимые `IsOutdated` из `influencingCount`); опровержение → запись удалить, уровень доверия к правилу `ShouldReleaseParam` остаётся [A].
 
+### 4.7. Случай 127: корень доказан по DLL, но живая проверка «Стоп» отложена (уровень **[B]**)
+
+- **Что оспаривается.** Утверждение случая 127: `MissingMethodException` при «Стоп» возникает потому, что SolidWorks грузит надстройку из `C:\Program Files\Velum`, где `velum.dll` новая (ждёт 11 параметров `ApplyMultipleInfluenceActions`), а `isida.dll` от 18.12 содержит перегрузку только с 8 параметрами. Доказано рефлексией по обеим DLL и `CodeBase` в `HKCR\CLSID\{E9F8D7C6-…}\InprocServer32`; исходники velum и isida согласованы. **Не доказано:** что после замены `isida.dll` диалог исчезнет — копия в `{app}` не выполнена (файл занят запущенным SolidWorks, `Device or resource busy`).
+- **Почему спорно.** Текст диалога («Метод не найден: …») не найден ни в velum, ни в ISIDA, а оба места вызова в velum обёрнуты в `catch (Exception)` — значит рендерит его обработчик исключений хоста, и точный путь «исключение → диалог» по коду не восстановлен. Также не исключено второе независимое место падения (например, `VelumAgentStimulusSender` на такте пульсации) с тем же корнем.
+- **Риск.** Если корень не в рассинхроне каталога, эвристика E189(а) («сверяй каталог из `CodeBase`») уведёт агента от реального дефекта в следующий раз.
+- **Как проверить (ручной сценарий).** Закрыть SolidWorks, скопировать `bin\Debug\isida.dll` (или переустановить инсталлятором) в `C:\Program Files\Velum`, запустить SW: «Пуск» → «Стоп». Ожидание: диалога нет, пульсация гаснет, в логе нет строки `Velum adapter sleep reset before stop`.
+- **Вариант закрытия:** подтверждение → случай 127 остаётся, уровень доверия [B] → [A], в указателе статус «исправлено и проверено живьём»; опровержение → корень пересмотреть, E189 пометить `⚠ УТОЧНЕНО случаем N`.
+
 ---
 
 ## 5. Журнал ревизий
@@ -1200,5 +1208,55 @@
 **Диск:** `automatizm_tree.dat` — узлы 112 (Vis=0, старый) и 114 (Vis=1, `Cad=2`); `automatizm.dat` — `Id=15 → Branch 114, Image=8`, `Count=6`.
 
 **Статус:** случаи 124 и 125 переведены в «подтверждено живым прогоном» (указатель `DEBUG_CASEBOOK_3.md`, `VERIFY_CAD_PHASE_D.md` §5). Уровень живого прогона: [A] (подтверждён логом и файлами на диске). Остаток: узел 112 — «мусор» от прогона до E186, не используется.
+
+### 2026-12-21 — Случай 126, эвристика E188 (модальный диалог в пути, который зовётся по таймеру)
+
+**Повод:** сообщение «активный документ — не деталь» при включении флажка «Авторитарная запись» без активной детали; флажок нельзя снять — диалог возвращается на каждом обновлении панели.
+
+**Что установлено (факты):**
+1. **Откат флажка кодом опровергнут:** `_chkVerbalAuthoritative.Checked` присваивается только в `VelumAgentTaskPane_Load` (`false` до подписки) и в Designer.
+2. **Снятие флажка диалога не даёт:** `SyncWithTeachingSwitch` при `IsRunning == false` и выключенном `TeachingSwitch` выходит по `return` до сообщений.
+3. **Таймер съёма не источник повторов:** `_tickTimer` заводится только после успешного `StartOnUiThread`.
+4. **Корень:** `VelumAgentTaskPane.RefreshFromEngineSafe` в `finally` зовёт `ApplyAuthoritativeModesFromPanel()` → `SyncWithTeachingSwitch(this)` → `Start(owner)`; `Start` на любой отказ показывал `MessageBox` («SolidWorks недоступен», ошибки съёма — `активный документ — не деталь`). Обновление панели (пульс ~1 с) = новая попытка старта = новый модальный диалог внутри `BeginInvoke`, что держит очередь сообщений пульта.
+
+**Правки:** velum `Common\Cad\VelumCadSessionCaptureHost.cs` — `Start()` без `owner` и без модальных сообщений; `LogStartFailure` + поле `_lastStartFailure` (дедуп лога по тексту причины, сброс при успешном старте); `DescribeCaptureErrors`; `ShowErrors` удалён. Справка: `docs\help\forms\agent-taskpane.html`, `docs\help\platform.html` — запись CAD-сессии без активной детали не начинается и сообщений не показывает. Итоговый диалог при остановке сессии оставлен.
+
+**Согласование с базой:** противоречий нет. Случай 115 (E176) — тот же флажок, другой дефект (гейт `TeachingSwitch` на остановке сессии); E188 его не отменяет, а дополняет пунктом (д) «побочные эффекты нового функционала на пустом состоянии». E5 (`RunOnTaskPaneUiThread` выполняется inline) — используется как объяснение, почему диалог всплывает из обработчика `BeginInvoke`, а не откладывается.
+
+**Якоря кода живы:** `VelumCadSessionCaptureHost.Start` (без параметров), `LogStartFailure`, `DescribeCaptureErrors`, `SyncWithTeachingSwitch`, `CadSessionCapture.StartOnUiThread` (`AddError("активный документ — не деталь")`), `VelumAgentTaskPane.RefreshFromEngineSafe` / `ApplyAuthoritativeModesFromPanel`; `ShowErrors` и `Start(owner)` — удалены, ссылок в репозитории нет (`grep` — 0).
+
+**Счётчики:** velum — MSBuild EXIT=0, тесты **1014/1014** (isida не менялась).
+
+**Не проверено живым прогоном (статус [B] до запуска):** включить «Авторитарную запись» при закрытом SolidWorks или без активной детали — диалогов нет, в логе одна строка причины; открыть деталь — сессия стартует сама.
+
+### 2026-12-21 — дополнение к случаю 126: гейт CadOps-сессии по стадии эволюции (решение постановщика)
+
+**Повод:** флажок «Авторитарная запись» — вербальный по назначению; CadOps-обучение задумано со стадии 2, а на ранних стадиях побочные диалоги блокировали пульт.
+
+**Правки:** velum `Common\Cad\VelumCadSessionCaptureHost.cs` — `MinCadTeachingStage = 2` (та же граница, что `CadChainBuilder.BuildFromSession`); гейт в `SyncWithTeachingSwitch` и `Start` (причина в лог через `LogStartFailure`); терминатор «стадия эволюции ниже 2» в `ResolveSessionTerminator`; ToolTip в `Common\VelumAgentTaskPane.Designer.cs`; справка `docs\help\forms\agent-taskpane.html`, `docs\help\platform.html`.
+
+**Согласование с базой:** противоречий нет. E188(д) («проверяй побочные эффекты нового функционала на пустом состоянии») получила конкретное развитие: CadOps-обучение ограничено своей стадией, флажок вербального канала работает на всех. Случай 115 (E176) не затронут: `_teachingEnabledAtStart` фиксируется в `Start`, а до `Start` на стадии < 2 дело не доходит.
+
+**Якоря кода живы:** `VelumCadSessionCaptureHost.MinCadTeachingStage`, `Start`, `SyncWithTeachingSwitch`, `ResolveSessionTerminator`, `LogStartFailure`; `CadChainBuilder.BuildFromSession` (гейт `EvolutionStage < 2`); `AppGlobalState.EvolutionStage`, `AppGlobalState.TeachingSwitch`.
+
+**Счётчики:** velum — MSBuild EXIT=0, тесты **1014/1014** (isida не менялась).
+
+**Не проверено живым прогоном (статус [B]):** на стадии 1 флажок не пишет CAD-сессию (в логе одна строка причины), на стадии 2 — пишет; понижение стадии во время записи закрывает сессию с итогом.
+
+### Ревизия 2026-12-21 (случай 127, эвристика E189 — «Стоп» не выключает пульсацию)
+
+**Проверено по чек-листу (раздел 3):**
+- **Номера свободны:** `Случай 127` и `E189` до правки отсутствовали во всех частях `DEBUG_CASEBOOK_*.md` и в этом файле (проверено `grep`'ом) — коллизий нет.
+- **Якоря кода живы:** `Isida\VelumPulseController.cs` (`Stop`, `Start`, `Dispose`), `Isida\VelumAdapterSleepReset.cs` (`PrepareEngineSleepWhilePulseRunning`, `ClearOperatorInfluenceLatch`, `ResetEngineEpisodeState`), `Isida\VelumAgentStimulusSender.cs` (вызов `ApplyMultipleInfluenceActions`); в ISIDA — `Actions\InfluenceActionSystem.cs` (`ApplyMultipleInfluenceActions`, 11 параметров в исходниках HEAD `45a28b9`).
+- **Противоречий с базой нет.** E189 не пересекается с существующими: пометка в `Common\Reflex\VelumConditionedReflexForbidHelper.cs:51` («при старой ISIDA `MissingMethodException` возникает на JIT и не ловится `try/catch`») — тот же класс отказа, но там речь о невозможности перехвата, а здесь о способе диагностики (сверять `CodeBase`, а не `bin\Debug`). E189(д) — частный случай общего правила «операция выключения не должна зависеть от подготовки»; противоречий с эвристиками об отказах адаптера не найдено.
+- **Статус в указателе = фактический исход:** «исправлено в коде (velum EXIT=0, 1014/1014); деплой не выполнен» — соответствует проверке.
+
+**Правки:** velum `Isida\VelumPulseController.cs` — `Stop()`: `VelumAdapterSleepReset.PrepareEngineSleepWhilePulseRunning()` обёрнут в `try/catch (Exception)` с логом `Velum adapter sleep reset before stop: …`, `GlobalTimer.Stop()` и `OnPulseStopped` выполняются безусловно. **Деплой в `{app}` не выполнен** — `C:\Program Files\Velum\isida.dll` занята запущенным SolidWorks.
+
+**Согласование с базой:** спор вынесен в `4.7` (уровень **[B]**): корень подтверждён рефлексией по DLL, но живой прогон «Пуск → Стоп» после замены `isida.dll` не сделан. Стоп-гейт `4.0` не сработал: релевантных **[D]**-записей по подсистеме пульсации/загрузки надстройки в разделе 4 нет.
+
+**Счётчики:** velum — MSBuild EXIT=0, тесты **1014/1014**. Регресс-тест невозможен: путь зависит от загруженных в процесс сборок и `GlobalTimer` ISIDA (нужен живой движок); обоснование — в случае 127.
+
+**Не проверено живым прогоном (статус [B]):** «Стоп» гасит пульсацию без диалога после синхронизации `isida.dll` в `C:\Program Files\Velum`; в логе при сбросе адаптера появляется строка `Velum adapter sleep reset before stop`.
 
 

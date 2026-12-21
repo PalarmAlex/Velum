@@ -46,6 +46,14 @@ namespace Velum.UI.Cad
     /// <summary>Режим агента, записываемый в заголовок сессии.</summary>
     private const string AgentMode = "pulse-on";
 
+    /// <summary>
+    /// Минимальная стадия эволюции, с которой ведётся запись CadOps-сессий. На более ранних
+    /// стадиях CAD-канал не обучается (см. <c>CadChainBuilder</c> — цепочки автоматизмов тоже
+    /// с этой же стадии), поэтому флажок «Авторитарная запись» работает только для вербального
+    /// и командного каналов и сессию не начинает.
+    /// </summary>
+    private const int MinCadTeachingStage = 2;
+
     /// <summary>Текущая сессия записи (<c>null</c> — сессия не идёт).</summary>
     private static CadSessionCapture _capture;
 
@@ -81,7 +89,17 @@ namespace Velum.UI.Cad
     /// <c>выключение авторитарного обучения</c> (итог показывается при ненулевом
     /// <paramref name="owner"/>, иначе только логируется).
     /// </summary>
-    /// <param name="owner">Окно-владелец для сообщений при старте и при остановке флажком (может быть <c>null</c>).</param>
+    /// <remarks>
+    /// Вызывается не только из обработчика флажка: <c>VelumAgentTaskPane.ApplyAuthoritativeModesFromPanel</c>
+    /// дёргает его из <c>RefreshFromEngineSafe</c>, то есть на каждом обновлении панели (пульс,
+    /// гомеостаз). Поэтому старт сессии обязан быть молчаливым — любой модальный диалог здесь
+    /// повторился бы на следующем обновлении и заблокировал пульт (случай 126).
+    /// <para>
+    /// Запись CAD-сессий включена только со стадии эволюции <see cref="MinCadTeachingStage"/>:
+    /// на более ранних стадиях флажок работает лишь для вербального и командного каналов.
+    /// </para>
+    /// </remarks>
+    /// <param name="owner">Окно-владелец для сообщений при остановке флажком (может быть <c>null</c>).</param>
     internal static void SyncWithTeachingSwitch(IWin32Window owner)
     {
       if (IsRunning)
@@ -98,13 +116,20 @@ namespace Velum.UI.Cad
       if (!AppGlobalState.TeachingSwitch)
         return;
 
-      if (VelumSolidEnvironmentBridge.TryGetSolidWorksApplication() == null)
+      if (AppGlobalState.EvolutionStage < MinCadTeachingStage)
       {
-        Logger.Info("CadLog: TeachingSwitch включён, но SolidWorks недоступен — сессия не начата");
+        LogStartFailure("стадия эволюции " + AppGlobalState.EvolutionStage + " < " + MinCadTeachingStage
+            + " — запись CadOps-сессий выключена, флажок работает только для вербального и командного каналов");
         return;
       }
 
-      VelumSolidEnvironmentBridge.RunOnTaskPaneUiThread(() => Start(owner));
+      if (VelumSolidEnvironmentBridge.TryGetSolidWorksApplication() == null)
+      {
+        LogStartFailure("TeachingSwitch включён, но SolidWorks недоступен — сессия не начата");
+        return;
+      }
+
+      VelumSolidEnvironmentBridge.RunOnTaskPaneUiThread(() => Start());
     }
 
     /// <summary>
@@ -120,22 +145,35 @@ namespace Velum.UI.Cad
         return;
       }
 
-      Start(owner);
+      Start();
     }
 
     /// <summary>
     /// Начинает сессию записи на активной детали SolidWorks и запускает такт съёма.
     /// </summary>
-    /// <param name="owner">Окно-владелец для сообщений.</param>
-    internal static void Start(IWin32Window owner)
+    /// <remarks>
+    /// Модальных сообщений нет намеренно: старт вызывается автоматически из
+    /// <see cref="SyncWithTeachingSwitch"/> на каждом обновлении панели задач, поэтому
+    /// «SolidWorks недоступен», «стадия эволюции ниже <see cref="MinCadTeachingStage"/>»
+    /// и «активный документ — не деталь» должны уходить в лог, а не в диалог (иначе пульт
+    /// блокируется до следующего обновления). Причина отказа логируется один раз — до первой
+    /// неудачи и до первого успешного старта.
+    /// </remarks>
+    internal static void Start()
     {
       try
       {
+        if (AppGlobalState.EvolutionStage < MinCadTeachingStage)
+        {
+          LogStartFailure("стадия эволюции " + AppGlobalState.EvolutionStage + " < " + MinCadTeachingStage
+              + " — запись CadOps-сессий выключена, флажок работает только для вербального и командного каналов");
+          return;
+        }
+
         SldWorks sw = TryGetSolidWorks();
         if (sw == null)
         {
-          MessageBox.Show(owner, "SolidWorks недоступен.", "CadLog",
-              MessageBoxButtons.OK, MessageBoxIcon.Warning);
+          LogStartFailure("SolidWorks недоступен — сессия не начата");
           return;
         }
 
@@ -152,7 +190,7 @@ namespace Velum.UI.Cad
         bool started = capture.StartOnUiThread();
         if (!started)
         {
-          ShowErrors("CadLog: сессия не начата", capture, owner);
+          LogStartFailure("сессия не начата: " + DescribeCaptureErrors(capture));
           return;
         }
 
@@ -167,15 +205,48 @@ namespace Velum.UI.Cad
         LastCadOpPhraseId = 0;
         PreviousCadOpImageId = 0;
         LastCadStepRecipeImageId = 0;
+        _lastStartFailure = null;
         StartTickTimer();
         Logger.Info("CadLog: сессия начата, лог " + capture.LogPath);
       }
       catch (Exception ex)
       {
         Logger.Warning("CadLog: старт сессии — " + ex.Message);
-        MessageBox.Show(owner, "CadLog: не удалось начать сессию: " + ex.Message, "CadLog",
-            MessageBoxButtons.OK, MessageBoxIcon.Error);
       }
+    }
+
+    /// <summary>
+    /// Причина последнего неудачного старта сессии (<c>null</c> — последний старт успешен
+    /// или попыток не было). Нужна, чтобы не логировать одну и ту же причину на каждом
+    /// обновлении панели задач.
+    /// </summary>
+    private static string _lastStartFailure;
+
+    /// <summary>
+    /// Логирует причину, по которой сессия не началась; повтор одной и той же причины
+    /// пропускается (старт вызывается на каждом обновлении панели).
+    /// </summary>
+    /// <param name="reason">Текст причины для лога.</param>
+    private static void LogStartFailure(string reason)
+    {
+      if (_lastStartFailure == reason)
+        return;
+
+      _lastStartFailure = reason;
+      Logger.Warning("CadLog: " + reason);
+    }
+
+    /// <summary>
+    /// Ошибки съёма сессии одной строкой (для лога отказа старта).
+    /// </summary>
+    /// <param name="capture">Сессия, у которой не стартовал съём.</param>
+    /// <returns>Текст ошибок либо <c>«съём не выполнен»</c>, если ошибок нет.</returns>
+    private static string DescribeCaptureErrors(CadSessionCapture capture)
+    {
+      List<string> errors = capture.Errors;
+      return errors.Count == 0
+          ? "съём не выполнен"
+          : string.Join("; ", errors.ToArray());
     }
 
     /// <summary>
@@ -834,7 +905,8 @@ namespace Velum.UI.Cad
 
     /// <summary>
     /// Определяет сработавший терминатор сессии (ТЗ CadOps R7): выключение
-    /// <see cref="AppGlobalState.TeachingSwitch"/>, закрытие документа сессии или таймаут
+    /// <see cref="AppGlobalState.TeachingSwitch"/>, понижение стадии эволюции ниже
+    /// <see cref="MinCadTeachingStage"/>, закрытие документа сессии или таймаут
     /// неактивности. Вызывается на такте UI-потока. Сбрасывает счётчик бездействия при
     /// новых операциях.
     /// </summary>
@@ -845,6 +917,11 @@ namespace Velum.UI.Cad
       // 1. Выключение TeachingSwitch — обязательный терминатор (R7, шаг 3).
       if (!AppGlobalState.TeachingSwitch)
         return "выключение авторитарного обучения";
+
+      // 1а. Понижение стадии эволюции: сессия стартовала при стадии ≥ 2, а стадия стала ниже —
+      // записывать дальше нельзя, сессия закрывается тем же итогом, что и при выключении флажка.
+      if (AppGlobalState.EvolutionStage < MinCadTeachingStage)
+        return "стадия эволюции ниже " + MinCadTeachingStage;
 
       // 2. Закрытие документа сессии (R7): документ больше не открыт в SolidWorks.
       if (!capture.IsSessionDocumentOpen())
@@ -988,22 +1065,6 @@ namespace Velum.UI.Cad
     private static void OnTick(object sender, EventArgs e)
     {
       Tick();
-    }
-
-    /// <summary>
-    /// Показывает накопленные ошибки съёма (если они есть) отдельным сообщением.
-    /// </summary>
-    /// <param name="title">Заголовок сообщения.</param>
-    /// <param name="capture">Сессия, по которой собираются ошибки.</param>
-    /// <param name="owner">Окно-владелец сообщения.</param>
-    private static void ShowErrors(string title, CadSessionCapture capture, IWin32Window owner)
-    {
-      List<string> errors = capture.Errors;
-      string text = errors.Count == 0
-          ? "Съём не выполнен."
-          : string.Join(System.Environment.NewLine, errors.ToArray());
-
-      MessageBox.Show(owner, text, title, MessageBoxButtons.OK, MessageBoxIcon.Warning);
     }
   }
 }
