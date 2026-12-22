@@ -222,6 +222,71 @@ namespace Velum.ReactiveCore
     }
 
     /// <summary>
+    /// Реплей слайса звена в <b>активном документе оператора</b> (живой сдвиг стадии 3):
+    /// оператор нарисовал эскиз и нажал «Отправить» — агент достраивает выученный следующий шаг
+    /// в том же окне. В отличие от <see cref="ReplaySlice"/> документ не создаётся из шаблона
+    /// и не закрывается, а шаги создания эскиза пропускаются: эскиз уже есть в дереве модели
+    /// (профиль операции — последний свободный эскиз, см. <see cref="TrySelectLastSketch"/>).
+    /// Эталон геометрии обучающей сессии здесь не сверяется — у оператора свой документ.
+    /// </summary>
+    /// <param name="parsed">Полный разбор лога сессии.</param>
+    /// <param name="seqFrom">Первая операция слайса (включительно).</param>
+    /// <param name="seqTo">Последняя операция слайса (включительно).</param>
+    /// <returns>Результат реплея шага (эталон не сверяется; <c>ok</c> — фича построена).</returns>
+    internal CadReplayOutcome ReplaySliceInActiveDocument(CadParseResult parsed, int seqFrom, int seqTo)
+    {
+      CadParseResult slice = CadChainSegmentationRules.SliceByRange(parsed, seqFrom, seqTo);
+      if (slice == null)
+      {
+        var empty = NewOutcome(parsed, string.Empty, string.Empty);
+        empty.Errors.Add("слайс [" + seqFrom + ".." + seqTo + "] пуст: в логе нет таких записей");
+        Record(empty);
+        return empty;
+      }
+
+      CadReplayPlan plan = CadReplayPlanner.BuildPlan(slice);
+      var outcome = NewOutcome(parsed, plan.SessionId, plan.Pattern);
+
+      if (!plan.CanReplay)
+      {
+        foreach (string error in plan.Errors)
+          outcome.Errors.Add(error);
+        Record(outcome);
+        return outcome;
+      }
+
+      CadReplayVerdict verdict = CadReplayVerdict.Ok;
+      int seqFailed = 0;
+      bool closedContourOk = false;
+      bool dofOk = true;
+
+      try
+      {
+        ModelDoc2 doc = _sw != null ? _sw.IActiveDoc2 as ModelDoc2 : null;
+        if (doc == null)
+        {
+          outcome.Errors.Add("нет активного документа SolidWorks для исполнения шага");
+          Record(outcome);
+          return outcome;
+        }
+
+        RunPlanSteps(doc, plan, outcome, out verdict, out seqFailed, out closedContourOk, out dofOk, skipSketches: true);
+      }
+      catch (Exception ex)
+      {
+        verdict = CadReplayVerdict.ReplayException;
+        outcome.Errors.Add("исключение реплея шага: " + ex.Message);
+      }
+
+      outcome.ClosedContourOk = closedContourOk;
+      outcome.DofOk = dofOk;
+      outcome.SeqFailed = seqFailed;
+      outcome.Verdict = verdict;
+      Record(outcome);
+      return outcome;
+    }
+
+    /// <summary>
     /// Закрывает документ цепочки без сохранения (вызывается после завершения цепочки).
     /// </summary>
     internal void CloseChainDocument()
@@ -262,6 +327,10 @@ namespace Velum.ReactiveCore
     /// <param name="seqFailed">Номер упавшей операции (0 — все пройдены).</param>
     /// <param name="closedContourOk">Замкнутость контуров.</param>
     /// <param name="dofOk">Полная определённость эскизов.</param>
+    /// <param name="skipSketches">
+    /// Пропускать шаги создания эскиза (исполнение шага в активном документе оператора: эскиз
+    /// оператор уже нарисовал, профилем операции служит последний свободный эскиз дерева).
+    /// </param>
     private void RunPlanSteps(
         ModelDoc2 doc,
         CadReplayPlan plan,
@@ -269,7 +338,8 @@ namespace Velum.ReactiveCore
         out CadReplayVerdict verdict,
         out int seqFailed,
         out bool closedContourOk,
-        out bool dofOk)
+        out bool dofOk,
+        bool skipSketches = false)
     {
       verdict = CadReplayVerdict.Ok;
       seqFailed = 0;
@@ -281,6 +351,9 @@ namespace Velum.ReactiveCore
         string error;
         if (step.Kind == CadReplayStepKind.CreateSketch)
         {
+          if (skipSketches)
+            continue;
+
           CadContourCheckResult contour = CadSketchContourRules.CheckClosedContour(step.Record.Sketch);
           if (!contour.IsValid)
           {

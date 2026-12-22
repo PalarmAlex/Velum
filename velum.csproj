@@ -210,6 +210,7 @@
     <Compile Include="ReactiveCore\Cad\CadReplayTemplateRules.cs" />
     <Compile Include="ReactiveCore\Cad\CadReplayDocumentMarker.cs" />
     <Compile Include="ReactiveCore\Cad\CadReplayChainRunner.cs" />
+    <Compile Include="ReactiveCore\Cad\CadActiveDocumentReplayRules.cs" />
     <Compile Include="Isida\VelumIsidaHost.cs" />
     <Compile Include="Isida\VelumProblemContextHint.cs" />
     <Compile Include="Isida\VelumOperatorHintRules.cs" />

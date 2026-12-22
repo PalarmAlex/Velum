@@ -107,6 +107,7 @@
     <Compile Include="..\ReactiveCore\Cad\CadProvenanceRegistry.cs" Link="src\CadProvenanceRegistry.cs" />
     <Compile Include="..\ReactiveCore\Cad\CadChainSegmentationRules.cs" Link="src\CadChainSegmentationRules.cs" />
     <Compile Include="..\ReactiveCore\Cad\CadReplayDocumentMarker.cs" Link="src\CadReplayDocumentMarker.cs" />
+    <Compile Include="..\ReactiveCore\Cad\CadActiveDocumentReplayRules.cs" Link="src\CadActiveDocumentReplayRules.cs" />
     <Compile Include="..\ReactiveCore\Cad\CadReplayTemplateRules.cs" Link="src\CadReplayTemplateRules.cs" />
   </ItemGroup>
 
@@ -197,6 +198,7 @@
     <Compile Include="CadChainSegmentationRulesTests.cs" />
     <Compile Include="CadReplayTemplateRulesTests.cs" />
     <Compile Include="CadReplayDocumentMarkerTests.cs" />
+    <Compile Include="CadActiveDocumentReplayRulesTests.cs" />
     <Compile Include="CadOpsPushGuardTests.cs" />
     <Compile Include="CadIncrementalCaptureRulesTests.cs" />
   </ItemGroup>

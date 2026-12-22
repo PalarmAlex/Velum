@@ -89,6 +89,7 @@
 | 127 | Кнопка «Стоп» не выключает пульсацию: диалог «Метод не найден … `ApplyMultipleInfluenceActions(List, List, List, Boolean, Int32, Int32, Int32, Boolean, Int32, Int32, Int32)`» и `MissingMethodException` в velum.dll — SolidWorks грузит надстройку из `C:\Program Files\Velum` (`CodeBase` в `HKCR\CLSID\…\InprocServer32`), где `velum.dll` новая (ждёт 11 параметров), а `isida.dll` от 18.12 (перегрузка только с 8 параметрами); падение происходило в `PrepareEngineSleepWhilePulseRunning` **до** `GlobalTimer.Stop()` (E189) | velum: `Isida\VelumPulseController.cs` (`Stop` — сброс адаптера в try/catch, `GlobalTimer.Stop()` безусловно), `Isida\VelumAdapterSleepReset.cs` (`ClearOperatorInfluenceLatch`), `Isida\VelumAgentStimulusSender.cs`; сигнатура — isida `Actions/InfluenceActionSystem.cs` | исправлено в коде (velum EXIT=0, **1014/1014**); **деплой не выполнен** — `isida.dll` в `C:\Program Files\Velum` занята запущенным SolidWorks; живая проверка отложена |
 
 | 128 | Реплей CadOps-звена не стартует: «CadOps-звено: шаблон сессии недоступен: » (причина пустая), `verdict=sw_error` — в заголовок лога сессии писался путь активной детали, а у несохранённой детали `GetPathName()` пуст (E190) | velum: `ReactiveCore\Cad\CadSessionCapture.cs` (`StartOnUiThread` — дефолтный шаблон детали SolidWorks, `TryGetDefaultPartTemplate`), `ReactiveCore\Cad\CadReplayChainRunner.cs` (`RunSlice` — `CadReplayTemplateRules.TryResolve`, `ResolveDefaultPartTemplate`), новый `ReactiveCore\Cad\CadReplayTemplateRules.cs` | исправлено (velum EXIT=0, **1021/1022** — падает несвязанный `VelumHelpNavTests` (нет `video-guide.html` в nav.js); **+8 тестов** `CadReplayTemplateRulesTests`; живая проверка — сценарий `VERIFY_CAD_PHASE_D.md`) |
+| 129 | Выученная вытяжка не появляется в окне оператора: сдвиг-автоматизм активируется и запускается, но реплей всегда идёт в отдельный документ-реплей из шаблона и закрывается — на экране «ничего не происходит» (E191) | velum: `ReactiveCore\Cad\CadReplayChainRunner.cs` (`RunSlice` — ветка активного документа, `IsChainExecutionActive`), `ReactiveCore\Cad\CadReplayEngine.cs` (`ReplaySliceInActiveDocument`, `RunPlanSteps(skipSketches)`), новый `ReactiveCore\Cad\CadActiveDocumentReplayRules.cs` | исправлено (velum EXIT=0, **1026/1027** — падает несвязанный `VelumHelpNavTests`; **+5 тестов** `CadActiveDocumentReplayRulesTests`; живая проверка — сценарий `VERIFY_CAD_PHASE_D.md`) |
 
 ---
 
@@ -1519,3 +1520,58 @@ s_20261221_1449` → `CadReplayChainRunner.FailedOutcome:306 CadOps-звено: 
   COM-путь: иначе поведение не покрыть тестом; (г) **старые логи считаются легальным входом** — фолбэк
   обязан работать для сессий, записанных до правки, а не только для новых. См. случай 63 (E107) —
   там `NewDocument(templatePath)` уже был единственным способом получить деталь из `.prtdot`.
+
+## Случай 129 (2026-12-22): Выученная вытяжка не появляется в окне оператора — живой сдвиг CadOps всегда реплеится в отдельном документе-реплее из шаблона и закрывается
+
+**Симптом:** стадия 3, оператор нарисовал прямоугольник, нажал «Отправить» (сдвиг-автоматизм
+«Вытяжка» создан и выбран), затем повторил шаги в чистом документе и снова нажал «Отправить» —
+в логе есть `CAD-стимул cadId=2: … выбранный atmz=…`, `Запущен автоматизм …`, но на экране
+оператора ничего не появляется: вытяжки в его детали нет.
+
+**Гипотезы:**
+1. *(тупиковая)* Эхо вербального канала (автоматизм на узле «как дела») ломает сдвиг. **Опровергнуто:**
+   эхо создаётся после сдвига и нужно только для продолжения цепочки; сдвиг от него не зависит.
+   В CAD-канале эха нет, а сдвиг при этом создаётся (`CreateShiftAutomatizmWithContext`).
+2. *(тупиковая)* Обучение/активация CAD-канала сломаны. **Опровергнуто:** в логе второго прогона
+   `сдвиг Id=3 на узле 11 (cadPhraseId=2, образ=5, belief=2)`, `CAD-стимул cadId=2: выбранный
+   atmz=id=3 br=11 belief=2 use=1`, `Запущен автоматизм ID: 3 для узла: 11` — обучение и выбор живы.
+3. *(тупиковая)* Образ CAD должен накапливать все шаги активной сессии. **Отменено постановщиком:**
+   накопление делает образ слишком большим и вариабельным, обучения не будет; как и в вербальном
+   канале, помним только предыдущую фразу (`PreviousCadOpImageId`).
+4. ✅ **Корень:** `CadReplayChainRunner.RunSlice` **всегда** шёл в ветку реплея звена: резолвил шаблон
+   и вызывал `CadReplayEngine.ReplaySlice`, который создаёт отдельный документ `NewDocument(шаблон)`
+   с заголовком `velum_replay_<sessionId>` и после сверки отпечатка закрывает его без сохранения
+   (`CloseChainDocument`, HANDOFF_CAD_REPLAY §4, R14). Живой сдвиг стадии 3 (не звено цепочки)
+   тоже попадал сюда, поэтому выученный шаг исполнялся «рядом» и тут же исчезал, а в детали
+   оператора ничего не менялось. По ТЗ фазы F реплей-документ — это проверка гипотезы; режима
+   исполнения в активном документе оператора не было.
+
+**Исправление:**
+1. **Чистое правило выбора документа** — новый `ReactiveCore\Cad\CadActiveDocumentReplayRules.cs`
+   (`ShouldReplayInActiveDocument(isChainActive, isActivePartDocument, activeDocumentTitle)`):
+   в активном документе оператора исполняем, только если это **не** звено цепочки автоматизмов,
+   активный документ — деталь (`PartDoc`) и он не помечен как документ-реплей
+   (`CadReplayDocumentMarker.IsReplayDocumentTitle`). Прописан в `velum.csproj` и в
+   `tests\Velum.ReactiveCore.Tests.csproj`.
+2. **Маршрутизация** (`CadReplayChainRunner.RunSlice`): перед резолвом шаблона берём
+   `sw.IActiveDoc2`, и при `ShouldReplayInActiveDocument(...)` вызываем
+   `CadReplayEngine.ReplaySliceInActiveDocument` (без `NewDocument` и без `CloseChainDocument`).
+   Признак звена цепочки — `IsChainExecutionActive()` (`AutomatismExecutionService.GetActiveAutomatizmChainId() > 0`).
+3. **Исполнение в активном документе** (`CadReplayEngine.ReplaySliceInActiveDocument`): работает с
+   `IActiveDoc2`, вызывает `RunPlanSteps(..., skipSketches: true)` — шаги создания эскиза
+   пропускаются (эскиз оператор уже нарисовал), профилем операции служит последний свободный эскиз
+   дерева (`TrySelectLastSketch`). Эталон отпечатка обучающей сессии не сверяется — у оператора свой
+   документ. Сборка `CadReplayOutcome` и запись результата — как у обычного реплея.
+
+**Проверка:** velum — `tools\Build-Velum.ps1 Debug` EXIT=0; `dotnet test tests\Velum.ReactiveCore.Tests.csproj`
+→ **1026/1027**, падает несвязанный `VelumHelpNavTests.NavMenu_ContainsEveryPage` (в `nav.js` нет
+`video-guide.html`, падал и до изменений); **+5 тестов** `CadActiveDocumentReplayRulesTests`
+(деталь оператора вне цепочки → активный документ; активная цепочка → документ агента; не-деталь →
+документ агента; документ-реплей → документ агента; нет документа → документ агента).
+**Живая проверка:** сценарий `VERIFY_CAD_PHASE_D.md` — «нарисовать прямоугольник → Отправить →
+(обучение) → удалить построения/новый документ → нарисовать прямоугольник → Отправить» — ожидается
+вытяжка в том же окне и `CadOps-звено: исполнение в активном документе оператора [a..b]`.
+
+## Эвристики (случай 129)
+
+- **E191. Если действие «исполняется, но результата не видно», сначала проверьте, в каком документе/окне оно исполняется: реплей во временном документе-копии и закрытие без сохранения визуально неотличимы от сбоя.** Признак: в логе есть запуск автоматизма и выбор сдвига, есть строки реплея, но в документе пользователя изменений нет; в логе реплея — заголовок `velum_replay_<sessionId>` или закрытие документа без сохранения. Правило: (а) **живой сдвиг (реакция на кнопку оператора) исполняйте в активном документе оператора** (`IActiveDoc2`), а звено цепочки автоматизмов — по-прежнему в отдельном документе-реплее; (б) **выбор «куда исполнять» выносите в чистый `*Rules`-класс** (`CadActiveDocumentReplayRules`) и покрывайте тестом — маршрутизация не должна быть зашита в COM-путь; (в) **в активном документе не перерисовывайте то, что оператор уже сделал**: шаги создания эскиза пропускайте (`skipSketches`), берите существующий эскиз (`TrySelectLastSketch`), иначе поверх первого появится второй; (г) **не сверяйте эталонный отпечаток в чужом документе** — сверка отпечатка осмысленна только для реплея в своей копии. См. случай 123 (E185) — живой сдвиг стадии 3; случай 128 (E190) — шаблон для реплей-документа.

@@ -1305,4 +1305,47 @@
 `CadLog: шаблон сессии — source=default, path=…prtdot` и `CadOps-звено: шаблон сессии — source=…`
 вместо `шаблон сессии недоступен: `.
 
+### 2026-12-22 — Случай 129, эвристика E191 (живой сдвиг CadOps не виден в окне оператора: реплей всегда шёл в отдельный документ-реплей)
+
+**Повод:** стадия 3 — сдвиг-автоматизм «Вытяжка» создаётся и запускается (`CAD-стимул cadId=2: … выбранный
+atmz=…`, `Запущен автоматизм …`), но в детали оператора вытяжка не появляется.
+
+**Что установлено (факты):**
+1. Обучение и выбор сдвига живы (лог второго прогона: `сдвиг Id=3 на узле 11 (cadPhraseId=2, образ=5,
+   belief=2)`, `CAD-стимул cadId=2: … atmz=id=3 br=11 belief=2 use=1`). Эхо вербального канала к сдвигу
+   отношения не имеет.
+2. `CadReplayChainRunner.RunSlice` **всегда** шёл в ветку реплея звена: резолв шаблона →
+   `CadReplayEngine.ReplaySlice` → `EnsureChainDocument` → `NewDocument(шаблон)` с заголовком
+   `velum_replay_<sessionId>` → сверка отпечатка → `CloseChainDocument` без сохранения. Живой сдвиг
+   стадии 3 (не звено цепочки) исполнялся в отдельном окне и закрывался — визуально «ничего не происходит».
+3. Накопление образа по шагам активной сессии **отменено постановщиком**: как в вербальном канале,
+   помним только предыдущую фразу (`PreviousCadOpImageId`).
+
+**Правки:** velum — новый чистый `ReactiveCore\Cad\CadActiveDocumentReplayRules.cs`
+(`ShouldReplayInActiveDocument`: не звено цепочки + активный документ — деталь + не документ-реплей);
+`CadReplayChainRunner.RunSlice` — при живом сдвиге вызывает `CadReplayEngine.ReplaySliceInActiveDocument`
+(без `NewDocument`/`CloseChainDocument`), признак звена — `IsChainExecutionActive()`;
+`CadReplayEngine.ReplaySliceInActiveDocument` + `RunPlanSteps(..., skipSketches: true)` — исполнение в
+`IActiveDoc2` с пропуском шагов создания эскиза (эскиз оператор уже нарисовал, профиль —
+`TrySelectLastSketch`), эталонный отпечаток не сверяется. Регресс-тест
+`tests\CadActiveDocumentReplayRulesTests.cs` (**+5 тестов**).
+
+**Согласование с базой:** противоречий нет. Случай 123 (E185) описывает создание живого сдвига; случай
+129 добавляет лишь исполнение сдвига в активном документе оператора вместо документа-реплея. Случай 128
+(E190) — источник шаблона для реплей-документа; он остаётся в силе для звеньев цепочки. E191 уточняет:
+реплей в документе агента и исполнение в документе оператора — разные режимы, их выбор вынесен в правило.
+
+**Якоря кода живы:** `CadReplayChainRunner.RunSlice`, `CadReplayChainRunner.IsChainExecutionActive`,
+`CadReplayEngine.ReplaySliceInActiveDocument`, `CadReplayEngine.RunPlanSteps`, `CadReplayEngine.TrySelectLastSketch`,
+`CadActiveDocumentReplayRules.ShouldReplayInActiveDocument`.
+
+**Счётчики:** velum — MSBuild EXIT=0; тесты **1026/1027** (+5 `CadActiveDocumentReplayRulesTests`).
+Провалившийся `VelumHelpNavTests.NavMenu_ContainsEveryPage` (нет `video-guide.html` в `nav.js`)
+к правке отношения не имеет.
+
+**Не проверено живым прогоном (статус [B] до запуска):** сценарий стадии 3 «нарисовать прямоугольник →
+Отправить → (обучение) → удалить построения / новый документ → нарисовать прямоугольник → Отправить» —
+в логе должно появиться `CadOps-звено: исполнение в активном документе оператора [a..b]`, а вытяжка —
+в том же окне.
+
 

@@ -157,6 +157,33 @@ namespace Velum.ReactiveCore
         return broken;
       }
 
+      // Живой сдвиг стадии 3 (не звено цепочки) исполняется в активном документе оператора:
+      // оператор нарисовал эскиз и нажал «Отправить» — агент достраивает выученный шаг в том же
+      // окне. Звено цепочки (фаза E/F) по-прежнему реплеится в отдельном документе агента.
+      SldWorks sw = TryGetSolidWorks();
+      if (sw == null)
+      {
+        var noSw = FailedOutcome(sessionId, "SolidWorks недоступен");
+        return noSw;
+      }
+
+      ModelDoc2 activeDoc = sw.IActiveDoc2 as ModelDoc2;
+      if (CadActiveDocumentReplayRules.ShouldReplayInActiveDocument(
+              IsChainExecutionActive(),
+              activeDoc is PartDoc,
+              activeDoc != null ? activeDoc.GetTitle() : null))
+      {
+        Logger.Info("CadOps-звено: исполнение в активном документе оператора [" + seqFrom + ".." + seqTo + "]");
+        var activeEngine = new CadReplayEngine(
+            sw,
+            null,
+            CadReplayResultsLog.ResolvePath(VelumAppConfig.BaseDataPath))
+        {
+          SessionId = sessionId
+        };
+        return activeEngine.ReplaySliceInActiveDocument(parsed, seqFrom, seqTo);
+      }
+
       // Заголовок сессии хранит путь активной детали оператора; у несохранённой детали он пуст.
       // Тогда реплей создаёт документ из дефолтного шаблона детали SolidWorks (E189).
       string template;
@@ -301,6 +328,27 @@ namespace Velum.ReactiveCore
       {
         Logger.Warning("CadOps-звено: резолв стартового автоматизма — " + ex.Message);
         return 0;
+      }
+    }
+
+    /// <summary>
+    /// Активна ли цепочка автоматизмов (фаза E/F): её звенья реплеятся в документе агента,
+    /// а не в активном документе оператора.
+    /// </summary>
+    /// <returns><c>true</c>, если сейчас исполняется звено цепочки автоматизмов.</returns>
+    private static bool IsChainExecutionActive()
+    {
+      try
+      {
+        if (!AutomatismExecutionService.IsInitialized)
+          return false;
+
+        return AutomatismExecutionService.Instance.GetActiveAutomatizmChainId() > 0;
+      }
+      catch (Exception ex)
+      {
+        Logger.Warning("CadOps-звено: проверка активной цепочки — " + ex.Message);
+        return false;
       }
     }
 
