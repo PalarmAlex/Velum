@@ -89,6 +89,7 @@
 | 127 | Кнопка «Стоп» не выключает пульсацию: диалог «Метод не найден … `ApplyMultipleInfluenceActions(List, List, List, Boolean, Int32, Int32, Int32, Boolean, Int32, Int32, Int32)`» и `MissingMethodException` в velum.dll — SolidWorks грузит надстройку из `C:\Program Files\Velum` (`CodeBase` в `HKCR\CLSID\…\InprocServer32`), где `velum.dll` новая (ждёт 11 параметров), а `isida.dll` от 18.12 (перегрузка только с 8 параметрами); падение происходило в `PrepareEngineSleepWhilePulseRunning` **до** `GlobalTimer.Stop()` (E189) | velum: `Isida\VelumPulseController.cs` (`Stop` — сброс адаптера в try/catch, `GlobalTimer.Stop()` безусловно), `Isida\VelumAdapterSleepReset.cs` (`ClearOperatorInfluenceLatch`), `Isida\VelumAgentStimulusSender.cs`; сигнатура — isida `Actions/InfluenceActionSystem.cs` | исправлено в коде (velum EXIT=0, **1014/1014**); **деплой не выполнен** — `isida.dll` в `C:\Program Files\Velum` занята запущенным SolidWorks; живая проверка отложена |
 
 | 128 | Реплей CadOps-звена не стартует: «CadOps-звено: шаблон сессии недоступен: » (причина пустая), `verdict=sw_error` — в заголовок лога сессии писался путь активной детали, а у несохранённой детали `GetPathName()` пуст (E190) | velum: `ReactiveCore\Cad\CadSessionCapture.cs` (`StartOnUiThread` — дефолтный шаблон детали SolidWorks, `TryGetDefaultPartTemplate`), `ReactiveCore\Cad\CadReplayChainRunner.cs` (`RunSlice` — `CadReplayTemplateRules.TryResolve`, `ResolveDefaultPartTemplate`), новый `ReactiveCore\Cad\CadReplayTemplateRules.cs` | исправлено (velum EXIT=0, **1021/1022** — падает несвязанный `VelumHelpNavTests` (нет `video-guide.html` в nav.js); **+8 тестов** `CadReplayTemplateRulesTests`; живая проверка — сценарий `VERIFY_CAD_PHASE_D.md`) |
+| 130 | Запись CAD-сессии требовала флажка «Авторитарная запись» (`AppGlobalState.TeachingSwitch`), хотя по ТЗ со стадии 2 она авторитарна сама по себе: сессия не стартовала, «Отправить» отклонялось, выключение флажка рвало сессию терминатором (E192) | `Common\Cad\VelumCadSessionCaptureHost.cs` (`IsCadCaptureAllowed()` — `EvolutionStage >= MinCadTeachingStage`; гейты в `SyncWithTeachingSwitch`, `PushTokensOnSend`, `HasPushableCadTokens`, `ResolveSessionTerminator`, `_teachingEnabledAtStart`); ToolTip `_chkVerbalAuthoritative`; справка `forms\agent-taskpane.html`, `platform.html` | исправлено (velum EXIT=0, **1026/1027**; регресс-тест невозможен — предикат читает `AppGlobalState.EvolutionStage` и COM-съём; живая проверка — сценарий стадии 2 «дет1») |
 | 129 | Выученная вытяжка не появляется в окне оператора: сдвиг-автоматизм активируется и запускается, но реплей всегда идёт в отдельный документ-реплей из шаблона и закрывается — на экране «ничего не происходит» (E191) | velum: `ReactiveCore\Cad\CadReplayChainRunner.cs` (`RunSlice` — ветка активного документа, `IsChainExecutionActive`), `ReactiveCore\Cad\CadReplayEngine.cs` (`ReplaySliceInActiveDocument`, `RunPlanSteps(skipSketches)`), новый `ReactiveCore\Cad\CadActiveDocumentReplayRules.cs` | исправлено (velum EXIT=0, **1026/1027** — падает несвязанный `VelumHelpNavTests`; **+5 тестов** `CadActiveDocumentReplayRulesTests`; живая проверка — сценарий `VERIFY_CAD_PHASE_D.md`) |
 
 ---
@@ -1575,3 +1576,48 @@ s_20261221_1449` → `CadReplayChainRunner.FailedOutcome:306 CadOps-звено: 
 ## Эвристики (случай 129)
 
 - **E191. Если действие «исполняется, но результата не видно», сначала проверьте, в каком документе/окне оно исполняется: реплей во временном документе-копии и закрытие без сохранения визуально неотличимы от сбоя.** Признак: в логе есть запуск автоматизма и выбор сдвига, есть строки реплея, но в документе пользователя изменений нет; в логе реплея — заголовок `velum_replay_<sessionId>` или закрытие документа без сохранения. Правило: (а) **живой сдвиг (реакция на кнопку оператора) исполняйте в активном документе оператора** (`IActiveDoc2`), а звено цепочки автоматизмов — по-прежнему в отдельном документе-реплее; (б) **выбор «куда исполнять» выносите в чистый `*Rules`-класс** (`CadActiveDocumentReplayRules`) и покрывайте тестом — маршрутизация не должна быть зашита в COM-путь; (в) **в активном документе не перерисовывайте то, что оператор уже сделал**: шаги создания эскиза пропускайте (`skipSketches`), берите существующий эскиз (`TrySelectLastSketch`), иначе поверх первого появится второй; (г) **не сверяйте эталонный отпечаток в чужом документе** — сверка отпечатка осмысленна только для реплея в своей копии. См. случай 123 (E185) — живой сдвиг стадии 3; случай 128 (E190) — шаблон для реплей-документа.
+
+## Случай 130 (2026-12-23): Запись CAD-сессии была привязана к флажку «Авторитарная запись», хотя со стадии 2 она авторитарна сама по себе
+
+**Постановка (не симптом бага, а изменение по ТЗ):** стадия 2 **означает** авторитарную запись,
+поэтому флажок «Авторитарная запись» на CadOps-канал влиять не должен; флажок остаётся только
+для обхода «песочницы» вербального и командного каналов. Требование пользователя:
+«флажок авторитарной записи теперь для всех каналов нужен будет только для обхода песочницы,
+поэтому можно не заморачиваться его ставить автоматом. Если надо — юзер сам его ставит».
+
+**Что было в коде (факты до правки):** `AppGlobalState.TeachingSwitch` был условием в пяти местах
+`Common\Cad\VelumCadSessionCaptureHost.cs`: `SyncWithTeachingSwitch` (старт/стоп сессии),
+`Start` (через `_teachingEnabledAtStart`), `PushTokensOnSend` (гейт пуша по «Отправить»),
+`HasPushableCadTokens` (валидация кнопки «Отправить»), `ResolveSessionTerminator`
+(терминатор «выключение авторитарного обучения»). Следствие: на стадии 2 без включённого флажка
+CAD-сессия не писалась, «Отправить» отклонялось, а выключение флажка рвало активную сессию.
+
+**Правка:**
+1. Новый приватный предикат `IsCadCaptureAllowed()` — `AppGlobalState.EvolutionStage >= MinCadTeachingStage`
+   (`MinCadTeachingStage = 2`, та же граница, что у `CadChainBuilder.BuildFromSession`).
+2. Все пять гейтов переведены на предикат; терминатор «выключение авторитарного обучения»
+   заменён на «стадия эволюции ниже 2» (`SyncWithTeachingSwitch` и `ResolveSessionTerminator`).
+3. `_teachingEnabledAtStart` сохранён по инварианту E176 — условие **разрешения** фиксируется в
+   точке старта сессии; при понижении стадии ввод уже записанных токенов не блокируется.
+4. ToolTip `_chkVerbalAuthoritative` и справка (`docs\help\forms\agent-taskpane.html`,
+   `docs\help\platform.html`) приведены к новому поведению: запись CAD-сессий идёт автоматически
+   со стадии 2, флажок — только обход песочницы вербального/командного каналов.
+
+**Согласование с базой:** E176 (случай 115) **не отменяется** — правило «гейт разрешения
+фиксируется в точке старта» остаётся, изменилось лишь условие (стадия вместо флажка).
+E182 (случай 120) и E188 (случай 126) — о валидации кнопки и о модальных диалогах при старте,
+не затрагиваются; в E182 условие `HasPushableCadTokens` сужено (флажок больше не проверяется).
+
+**Проверка:** velum — `tools\Build-Velum.ps1 Debug` EXIT=0; `dotnet test tests\Velum.ReactiveCore.Tests.csproj`
+→ **1026/1027** (падает несвязанный `VelumHelpNavTests.NavMenu_ContainsEveryPage` — в `nav.js`
+нет `video-guide.html`, падал и до правок). Регресс-тест объективно невозможен: предикат читает
+`AppGlobalState.EvolutionStage` (статика ISIDA), а пути старта/пуша зависят от COM-съёма сессии и
+`PerceptionImagesSystem.Instance` — «чистой» части для `*Rules`-класса не осталось.
+**Живая проверка (за оператором):** стадия 2, деталь «дет1» (эскиз → прямоугольник → вытяжка →
+вырезы) → «Отправить» → сообщение о создании автоматизма; удалить деталь → «дет1» → деталь
+воспроизводится по сценарию.
+
+## Эвристики (случай 130)
+
+- **E192. Условие авторитарности канала должно соответствовать стадии эволюции, а не быть отдельным переключателем UI: если стадия уже означает авторитарную запись, флажок «Авторитарная запись» для этого канала — только обход песочницы.** Признак: канал не пишется/кнопка отклоняет нажатие при включённой стадии, пока не включён флажок; выключение флажка рвёт активную сессию терминатором. Правило: (а) **единый предикат разрешения** (`IsCadCaptureAllowed()` — `EvolutionStage >= MinCadTeachingStage`) вместо разбросанных проверок `AppGlobalState.TeachingSwitch` в старте, пуше, валидации кнопки и терминаторах; (б) **инвариант E176 сохраняется** — условие разрешения фиксируется в точке старта (`_teachingEnabledAtStart`), чтобы понижение стадии не блокировало ввод уже записанных данных; (в) **флажок UI не выставляется автоматически** — он остаётся ручным переключателем обхода песочницы, автоматическая установка ломала бы разделение каналов; (г) **правка гейта обязана потянуть за собой ToolTip и справку** — иначе пользователь видит поведение, противоречащее описанию. См. случай 115 (E176) — фиксация гейта в точке старта; случай 120 (E182) — валидация «Отправить».
+

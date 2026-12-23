@@ -30,9 +30,9 @@ namespace Velum.UI.Cad
   /// </para>
   /// <para>
   /// С ревизии 6.5 (фаза B ТЗ CadOps): при остановке сессии токены CadOps-сессии вводятся
-  /// в канал движка (<see cref="CadOpsTokenBridge"/>) под гейтом <see cref="AppGlobalState.TeachingSwitch"/>
-  /// (R4/R6/Q9) — дерево токенов и паттернов <c>CadOpPhrases</c> строится вживую, а по
-  /// распознанному узлу создаётся CAD-образ восприятия с <c>ChannelId = CadOps</c>.
+  /// в канал движка (<see cref="CadOpsTokenBridge"/>) при разрешённой записи
+  /// (<see cref="IsCadCaptureAllowed"/>, R4/R6/Q9) — дерево токенов и паттернов <c>CadOpPhrases</c>
+  /// строится вживую, а по распознанному узлу создаётся CAD-образ восприятия с <c>ChannelId = CadOps</c>.
   /// </para>
   /// </remarks>
   internal static class VelumCadSessionCaptureHost
@@ -54,6 +54,22 @@ namespace Velum.UI.Cad
     /// </summary>
     private const int MinCadTeachingStage = 2;
 
+    /// <summary>
+    /// Разрешена ли запись CAD-сессии сейчас.
+    /// </summary>
+    /// <remarks>
+    /// Со стадии <see cref="MinCadTeachingStage"/> запись авторитарна сама по себе: сама стадия 2
+    /// означает авторитарную запись, поэтому сессия идёт без флажка «Авторитарная запись».
+    /// Флажок с этой стадии нужен только для обхода песочницы вербального и командного каналов
+    /// (новые слова и фразы попадают в каналы сразу, а не после повторного распознавания)
+    /// и на запись CadOps-сессий больше не влияет.
+    /// </remarks>
+    /// <returns><c>true</c> — запись CAD-сессий разрешена.</returns>
+    private static bool IsCadCaptureAllowed()
+    {
+      return AppGlobalState.EvolutionStage >= MinCadTeachingStage;
+    }
+
     /// <summary>Текущая сессия записи (<c>null</c> — сессия не идёт).</summary>
     private static CadSessionCapture _capture;
 
@@ -67,10 +83,9 @@ namespace Velum.UI.Cad
     private static int _lastOperationCount;
 
     /// <summary>
-    /// Разрешена ли запись CAD-сессий на момент её старта (<see cref="AppGlobalState.TeachingSwitch"/>).
-    /// Гейт по ТЗ CadOps R4 — условие <em>разрешения записи</em>, поэтому фиксируется при старте:
-    /// штатный сценарий «включил флажок → рисовал → выключил флажок» останавливает сессию уже
-    /// с выключенным флагом, и проверка флага на остановке блокировала бы ввод токенов всегда.
+    /// Была ли запись CAD-сессии разрешена на момент её старта (<see cref="IsCadCaptureAllowed"/>).
+    /// Условие <em>разрешения записи</em> фиксируется при старте: понижение стадии эволюции во
+    /// время сессии не должно блокировать ввод уже записанных токенов в канал движка.
     /// </summary>
     private static bool _teachingEnabledAtStart;
 
@@ -81,13 +96,13 @@ namespace Velum.UI.Cad
     }
 
     /// <summary>
-    /// Синхронизирует запись сессии с флажком <see cref="AppGlobalState.TeachingSwitch"/>
-    /// (ТЗ CadOps R4: флажок «Авторитарная запись» пульта — способ включить/выключить запись).
-    /// Флажок включён и сессии нет — начинает запись на потоке UI SolidWorks (без диалога,
-    /// если SolidWorks или активная деталь недоступны — только лог). Флажок выключен —
-    /// запущенную сессию останавливает сразу с терминатором
-    /// <c>выключение авторитарного обучения</c> (итог показывается при ненулевом
-    /// <paramref name="owner"/>, иначе только логируется).
+    /// Синхронизирует запись сессии с разрешением на запись (<see cref="IsCadCaptureAllowed"/>:
+    /// со стадии <see cref="MinCadTeachingStage"/> запись авторитарна сама по себе, флажок
+    /// «Авторитарная запись» на неё не влияет). Разрешение есть и сессии нет — начинает запись
+    /// на потоке UI SolidWorks (без диалога, если SolidWorks или активная деталь недоступны —
+    /// только лог). Разрешения нет — запущенную сессию останавливает сразу с терминатором
+    /// <c>стадия эволюции ниже N</c> (итог показывается при ненулевом <paramref name="owner"/>,
+    /// иначе только логируется).
     /// </summary>
     /// <remarks>
     /// Вызывается не только из обработчика флажка: <c>VelumAgentTaskPane.ApplyAuthoritativeModesFromPanel</c>
@@ -104,28 +119,25 @@ namespace Velum.UI.Cad
     {
       if (IsRunning)
       {
-        if (!AppGlobalState.TeachingSwitch)
+        if (!IsCadCaptureAllowed())
         {
-          Logger.Info("CadLog: терминатор сессии — выключение авторитарного обучения");
-          Stop(owner, "выключение авторитарного обучения");
+          Logger.Info("CadLog: терминатор сессии — стадия эволюции ниже " + MinCadTeachingStage);
+          Stop(owner, "стадия эволюции ниже " + MinCadTeachingStage);
         }
 
         return;
       }
 
-      if (!AppGlobalState.TeachingSwitch)
-        return;
-
-      if (AppGlobalState.EvolutionStage < MinCadTeachingStage)
+      if (!IsCadCaptureAllowed())
       {
         LogStartFailure("стадия эволюции " + AppGlobalState.EvolutionStage + " < " + MinCadTeachingStage
-            + " — запись CadOps-сессий выключена, флажок работает только для вербального и командного каналов");
+            + " — запись CadOps-сессий выключена");
         return;
       }
 
       if (VelumSolidEnvironmentBridge.TryGetSolidWorksApplication() == null)
       {
-        LogStartFailure("TeachingSwitch включён, но SolidWorks недоступен — сессия не начата");
+        LogStartFailure("разрешена запись CadOps, но SolidWorks недоступен — сессия не начата");
         return;
       }
 
@@ -197,7 +209,7 @@ namespace Velum.UI.Cad
         _capture = capture;
         _idleTicks = 0;
         _lastOperationCount = 0;
-        _teachingEnabledAtStart = AppGlobalState.TeachingSwitch;
+        _teachingEnabledAtStart = IsCadCaptureAllowed();
         // Гейт пуша и признак созданного образа относятся к предыдущей сессии — сбрасываем:
         // иначе образ прошлой сессии блокировал бы и пуш, и fallback при остановке новой.
         _pushGuard.Reset();
@@ -251,7 +263,7 @@ namespace Velum.UI.Cad
 
     /// <summary>
     /// Останавливает сессию записи: снимает такт и подписки, вводит токены в канал движка
-    /// (под гейтом <see cref="AppGlobalState.TeachingSwitch"/>), показывает итог
+    /// (при разрешённой записи — <see cref="IsCadCaptureAllowed"/>), показывает итог
     /// (число операций, признак <c>dirty</c>, путь к логу).
     /// </summary>
     /// <param name="owner">Окно-владелец для сообщений.</param>
@@ -300,7 +312,8 @@ namespace Velum.UI.Cad
       }
 
       // Фаза B ТЗ CadOps (R6/Q9): ввод токенов сессии в канал движка и создание CAD-образа.
-      // Гейт — TeachingSwitch: без флага агент не плодит образы на каждую сессию оператора.
+      // Гейт — разрешение на запись на момент старта сессии: без него агент не плодит
+      // образы на каждую сессию оператора.
       string bridgeSummary = BridgeTokensToEngine(capture);
 
       // Этап «Образ сессии» (§3.7): образ рецепта, imageId в заголовок, provenance, эпизод.
@@ -398,7 +411,7 @@ namespace Velum.UI.Cad
 
     /// <summary>
     /// Вводит токены CadOps-сессии в канал движка и создаёт CAD-образ восприятия
-    /// (вызывается при нажатии "Отправить" на панели задач). Гейт — <see cref="AppGlobalState.TeachingSwitch"/>.
+    /// (вызывается при нажатии "Отправить" на панели задач). Условие — активная сессия записи.
     /// Возвращает imageId созданного/существующего образа.
     /// </summary>
     /// <param name="duplicateSkipped">
@@ -418,11 +431,9 @@ namespace Velum.UI.Cad
         return 0;
       }
 
-      if (!AppGlobalState.TeachingSwitch)
-      {
-        Logger.Info("CadOps-токены: TeachingSwitch выключен — пропущено");
-        return 0;
-      }
+      // Гейта по флажку «Авторитарная запись» больше нет: сессия существует только при
+      // разрешённой записи (стадия ≥ MinCadTeachingStage), поэтому наличие сессии —
+      // достаточное условие пуша.
 
       if (!SensorySystem.IsInitialized || !PerceptionImagesSystem.IsInitialized)
       {
@@ -626,8 +637,8 @@ namespace Velum.UI.Cad
 
     /// <summary>
     /// Есть ли в CadOps-канале что-то, ради чего имеет смысл нажимать «Отправить»:
-    /// идёт сессия записи, авторитарная запись включена и в логе сессии есть операции
-    /// контракта MVP (то есть токены, которые можно пушить).
+    /// идёт сессия записи и в логе сессии есть операции контракта MVP
+    /// (то есть токены, которые можно пушить).
     /// </summary>
     /// <remarks>
     /// Нужен для валидации кнопки «Отправить»: без этого условия кнопка требует текст
@@ -640,9 +651,6 @@ namespace Velum.UI.Cad
     internal static bool HasPushableCadTokens()
     {
       if (_capture == null)
-        return false;
-
-      if (!AppGlobalState.TeachingSwitch)
         return false;
 
       try
@@ -663,10 +671,10 @@ namespace Velum.UI.Cad
 
     /// <summary>
     /// Вводит токены CadOps-сессии в канал движка и создаёт CAD-образ восприятия
-    /// (фаза B ТЗ CadOps, R6/Q9). Гейт — <see cref="AppGlobalState.TeachingSwitch"/> на момент
-    /// <em>старта</em> сессии (<see cref="_teachingEnabledAtStart"/>): без флага агент не плодит
-    /// образы на каждую сессию оператора. Проверка флага на остановке недопустима — флажок
-    /// выключают, чтобы остановить запись, и ввод блокировался бы всегда.
+    /// (фаза B ТЗ CadOps, R6/Q9). Условие — разрешение на запись на момент <em>старта</em> сессии
+    /// (<see cref="_teachingEnabledAtStart"/>): без него агент не плодит образы на каждую сессию
+    /// оператора. Проверять разрешение на остановке недопустимо — при понижении стадии ввод
+    /// уже записанных токенов блокировался бы всегда.
     /// Сбой ввода не мешает остановке записи.
     /// </summary>
     /// <param name="capture">Останавливаемая сессия (источник лога для токенизации).</param>
@@ -675,7 +683,7 @@ namespace Velum.UI.Cad
     {
       if (!_teachingEnabledAtStart)
       {
-        Logger.Info("CadOps-токены: пропущено (авторитарная запись была выключена на старте сессии)");
+        Logger.Info("CadOps-токены: пропущено (запись была запрещена на старте сессии)");
         return string.Empty;
       }
 
@@ -814,7 +822,7 @@ namespace Velum.UI.Cad
     /// <param name="capture">Останавливаемая сессия (источник лога).</param>
     /// <returns>Строка итога сборки либо пустая строка (сборка не требуется).</returns>
     /// <remarks>
-    /// Гейт — тот же <see cref="_teachingEnabledAtStart"/>: без авторитарной записи агент
+    /// Условие — тот же <see cref="_teachingEnabledAtStart"/>: без разрешённой записи агент
     /// не доучивается по сессиям оператора. Сбой сборки не мешает остановке записи.
     /// </remarks>
     private static string BuildChainsFromSession(CadSessionCapture capture)
@@ -909,7 +917,7 @@ namespace Velum.UI.Cad
       }
 
       // Терминаторы сессии (ТЗ CadOps R7), опрашиваемые на такте UI-потока:
-      // выключение TeachingSwitch, закрытие документа, таймаут неактивности.
+      // запрет записи, закрытие документа, таймаут неактивности.
       string terminator = ResolveSessionTerminator(capture);
       if (terminator != null)
       {
@@ -919,23 +927,19 @@ namespace Velum.UI.Cad
     }
 
     /// <summary>
-    /// Определяет сработавший терминатор сессии (ТЗ CadOps R7): выключение
-    /// <see cref="AppGlobalState.TeachingSwitch"/>, понижение стадии эволюции ниже
-    /// <see cref="MinCadTeachingStage"/>, закрытие документа сессии или таймаут
-    /// неактивности. Вызывается на такте UI-потока. Сбрасывает счётчик бездействия при
-    /// новых операциях.
+    /// Определяет сработавший терминатор сессии (ТЗ CadOps R7): понижение стадии эволюции ниже
+    /// <see cref="MinCadTeachingStage"/> (запись больше не разрешена), закрытие документа сессии
+    /// или таймаут неактивности. Вызывается на такте UI-потока. Сбрасывает счётчик бездействия
+    /// при новых операциях.
     /// </summary>
     /// <param name="capture">Текущая сессия.</param>
     /// <returns>Причина-терминатор либо <c>null</c>, если сессия продолжается.</returns>
     private static string ResolveSessionTerminator(CadSessionCapture capture)
     {
-      // 1. Выключение TeachingSwitch — обязательный терминатор (R7, шаг 3).
-      if (!AppGlobalState.TeachingSwitch)
-        return "выключение авторитарного обучения";
-
-      // 1а. Понижение стадии эволюции: сессия стартовала при стадии ≥ 2, а стадия стала ниже —
-      // записывать дальше нельзя, сессия закрывается тем же итогом, что и при выключении флажка.
-      if (AppGlobalState.EvolutionStage < MinCadTeachingStage)
+      // 1. Запись больше не разрешена: сессия стартовала при стадии ≥ MinCadTeachingStage, а стадия
+      // стала ниже — записывать дальше нельзя. Выключение флажка «Авторитарная запись» терминатором
+      // не является: с этой стадии запись CAD-сессий авторитарна сама по себе.
+      if (!IsCadCaptureAllowed())
         return "стадия эволюции ниже " + MinCadTeachingStage;
 
       // 2. Закрытие документа сессии (R7): документ больше не открыт в SolidWorks.

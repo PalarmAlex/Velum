@@ -810,11 +810,11 @@ namespace Velum.UI
     }
 
     /// <summary>
-    /// Синхронизирует флажок пульта с авторитарным режимом вербального и командного каналов ISIDA.
-    /// Тем же флажком управляется запись CAD-сессий (ТЗ CadOps R4): <c>AppGlobalState.TeachingSwitch</c>
-    /// и хост сессии (<see cref="Velum.UI.Cad.VelumCadSessionCaptureHost.SyncWithTeachingSwitch"/>):
-    /// включён — сессия стартует на потоке UI SolidWorks; выключен — запущенная сессия
-    /// останавливается терминатором «выключение авторитарного обучения».
+    /// Синхронизирует флажок пульта с авторитарным режимом вербального и командного каналов ISIDA
+    /// (обход песочницы: слова и фразы попадают в каналы сразу). Хост CAD-сессии
+    /// (<see cref="Velum.UI.Cad.VelumCadSessionCaptureHost.SyncWithTeachingSwitch"/>) тоже
+    /// опрашивается на каждом обновлении, но запись CadOps-сессий с стадии 2 авторитарна сама
+    /// по себе и от этого флажка не зависит.
     /// </summary>
     private void ApplyAuthoritativeModesFromPanel()
     {

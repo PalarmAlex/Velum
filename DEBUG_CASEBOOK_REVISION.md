@@ -1348,4 +1348,41 @@ atmz=…`, `Запущен автоматизм …`), но в детали оп
 в логе должно появиться `CadOps-звено: исполнение в активном документе оператора [a..b]`, а вытяжка —
 в том же окне.
 
+### 2026-12-23 — Случай 130, эвристика E192 (гейт `TeachingSwitch` для CAD-сессии снят: запись авторитарна со стадии 2)
+
+**Повод:** изменение по ТЗ (стадии 2 и 3 обучения рисованию в SolidWorks). Стадия 2 **означает**
+авторитарную запись, поэтому флажок «Авторитарная запись» на CadOps-канал влиять не должен;
+флажок остаётся только для обхода «песочницы» вербального и командного каналов. До правки
+`AppGlobalState.TeachingSwitch` был условием в пяти местах `VelumCadSessionCaptureHost`: старт/стоп
+сессии, пуш по «Отправить», валидация кнопки «Отправить» и терминатор «выключение авторитарного
+обучения» — на стадии 2 без флажка CAD-сессия не писалась.
+
+**Правки:** velum — `Common\Cad\VelumCadSessionCaptureHost.cs`: новый предикат `IsCadCaptureAllowed()`
+(`EvolutionStage >= MinCadTeachingStage`, `MinCadTeachingStage = 2`); на него переведены
+`SyncWithTeachingSwitch` (старт/стоп), `PushTokensOnSend`, `HasPushableCadTokens`,
+`ResolveSessionTerminator` (терминатор «стадия эволюции ниже 2» вместо «выключение авторитарного
+обучения») и `_teachingEnabledAtStart` в `Start`; ToolTip `_chkVerbalAuthoritative`
+(`Common\VelumAgentTaskPane.Designer.cs`), комментарий в `Common\VelumAgentTaskPane.cs`
+и `ReactiveCore\Cad\CadOpsTokenBridge.cs`; справка `docs\help\forms\agent-taskpane.html`,
+`docs\help\platform.html`. Инвариант E176 сохранён: условие разрешения фиксируется в точке старта.
+
+**Согласование с базой:** E176 (случай 115) не отменяется — правило «гейт разрешения фиксируется
+в точке старта» остаётся, изменилось только условие (стадия вместо флажка). E182 (случай 120):
+условие `HasPushableCadTokens` сужено (флажок больше не проверяется), само правило валидации кнопки
+в силе. E188 (случай 126) — о модальных диалогах при старте, не затрагивается.
+
+**Якоря кода живы:** `VelumCadSessionCaptureHost.IsCadCaptureAllowed`, `MinCadTeachingStage`,
+`SyncWithTeachingSwitch`, `PushTokensOnSend`, `HasPushableCadTokens`, `ResolveSessionTerminator`,
+`_teachingEnabledAtStart`; `AppGlobalState.EvolutionStage`.
+
+**Счётчики:** velum — `tools\Build-Velum.ps1 Debug` EXIT=0; тесты **1026/1027** (падает несвязанный
+`VelumHelpNavTests.NavMenu_ContainsEveryPage` — в `nav.js` нет `video-guide.html`, падал и до правок).
+Регресс-тест объективно невозможен: предикат читает статику `AppGlobalState.EvolutionStage`, пути
+старта/пуша зависят от COM-съёма сессии и `PerceptionImagesSystem.Instance` — «чистой» части для
+`*Rules`-класса не осталось.
+
+**Не проверено живым прогоном (статус [B] до запуска):** стадия 2, деталь «дет1» (эскиз →
+прямоугольник → вытяжка → вырезы) → «Отправить» → сообщение о создании автоматизма; удалить
+деталь → «дет1» → деталь воспроизводится по сценарию.
+
 

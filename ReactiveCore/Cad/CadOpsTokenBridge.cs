@@ -14,7 +14,7 @@ namespace Velum.ReactiveCore
   /// (узла <c>CadOpPhrases</c>) создаётся CAD-образ восприятия (<see cref="PerceptionImagesSystem.AddPerceptionImage"/>
   /// с <c>CadPhraseId = узел</c> и <c>ChannelId = CadOps</c>; <c>PhraseIdList</c> остаётся пустым —
   /// PLAN-4 D21) — явным вызовом из Velum (R6/Q9),
-  /// под гейтом <see cref="AppGlobalState.TeachingSwitch"/> (R4/R6).
+  /// при разрешённой записи CAD-сессии (R4/R6).
   /// </summary>
   /// <remarks>
   /// Канал и образы передаются в метод явно (не через <c>*.Instance</c>): провод вызывается из
