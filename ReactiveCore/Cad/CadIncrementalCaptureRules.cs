@@ -72,6 +72,30 @@ namespace Velum.ReactiveCore
     }
 
     /// <summary>
+    /// Возвращает индекс новой операции, которой назначается отпечаток геометрии.
+    /// </summary>
+    /// <param name="newIndices">Индексы новых операций съёма в порядке записи.</param>
+    /// <returns>
+    /// Индекс последней новой операции (<c>newIndices</c> — последний элемент) либо
+    /// <c>-1</c>, если записывать нечего.
+    /// </returns>
+    /// <remarks>
+    /// Отпечаток обязан быть назначен <b>до</b> записи операции в лог:
+    /// <see cref="CadSessionLogWriter.AppendOperation"/> сериализует запись сразу,
+    /// поэтому «дописать» отпечаток в уже записанную операцию нельзя — в логе
+    /// остался бы пустой <c>fingerprint_after</c> и повторный запуск звена не
+    /// блокировался бы (E194). Носитель — последняя операция: реплей сравнивает
+    /// последний непустой <c>fingerprint_after</c> (§3.2, §4).
+    /// </remarks>
+    internal static int ResolveFingerprintCarrierIndex(IList<int> newIndices)
+    {
+      if (newIndices == null || newIndices.Count == 0)
+        return -1;
+
+      return newIndices[newIndices.Count - 1];
+    }
+
+    /// <summary>
     /// Возвращает <c>Id</c> уже записанного эскиза по его порядковому номеру в дереве.
     /// </summary>
     /// <param name="writtenSketchIds">

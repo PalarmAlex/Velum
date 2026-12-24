@@ -55,7 +55,8 @@ namespace Velum.UI
       this._tblSwBufferRow = new System.Windows.Forms.TableLayoutPanel();
       this._flowSwBufferChecks = new System.Windows.Forms.FlowLayoutPanel();
       this._chkAutoAddSensors = new System.Windows.Forms.CheckBox();
-      this._chkVerbalAuthoritative = new System.Windows.Forms.CheckBox();
+      this._chkCadTraining = new System.Windows.Forms.CheckBox();
+      this._chkVerbalAuthoritative = new System.Windows.Forms.CheckBox();     
       this._pnlSwBufferMiddleSpacer = new System.Windows.Forms.Panel();
       this._lblOperatorInfluencesCaption = new System.Windows.Forms.Label();
       this._pnlOperatorInfluences = new System.Windows.Forms.Panel();
@@ -494,6 +495,7 @@ namespace Velum.UI
       // _pnlSwBufferButtonsRow
       // 
       this._pnlSwBufferButtonsRow.Controls.Add(this._btnViewCommandPrimariesBuffer);
+      this._pnlSwBufferButtonsRow.Controls.Add(this._chkVerbalAuthoritative);
       this._pnlSwBufferButtonsRow.Controls.Add(this._btnSwBufferClear);
       this._pnlSwBufferButtonsRow.Location = new System.Drawing.Point(6, 118);
       this._pnlSwBufferButtonsRow.Margin = new System.Windows.Forms.Padding(0);
@@ -558,7 +560,7 @@ namespace Velum.UI
       this._flowSwBufferChecks.AutoSize = true;
       this._flowSwBufferChecks.AutoSizeMode = System.Windows.Forms.AutoSizeMode.GrowAndShrink;
       this._flowSwBufferChecks.Controls.Add(this._chkAutoAddSensors);
-      this._flowSwBufferChecks.Controls.Add(this._chkVerbalAuthoritative);
+      this._flowSwBufferChecks.Controls.Add(this._chkCadTraining);
       this._flowSwBufferChecks.Dock = System.Windows.Forms.DockStyle.Fill;
       this._flowSwBufferChecks.Location = new System.Drawing.Point(0, 0);
       this._flowSwBufferChecks.Margin = new System.Windows.Forms.Padding(0);
@@ -592,6 +594,19 @@ namespace Velum.UI
       this._chkVerbalAuthoritative.Text = "Авторитарная запись";
       this._chkVerbalAuthoritative.UseVisualStyleBackColor = true;
       this._parameterToolTip.SetToolTip(this._chkVerbalAuthoritative, "Авторитарная запись: слова и фразы добавляются в каналы автоматически, минуя песочницу распознавания. Запись CAD-сессий (эскизы и операции детали) ведётся автоматически со стадии развития 2 и от этого флажка не зависит.");
+      // 
+      // _chkCadTraining
+      // 
+      this._chkCadTraining.AutoSize = true;
+      this._chkCadTraining.Font = new System.Drawing.Font("Segoe UI", 8.25F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(204)));
+      this._chkCadTraining.Location = new System.Drawing.Point(155, 5);
+      this._chkCadTraining.Margin = new System.Windows.Forms.Padding(3, 3, 6, 3);
+      this._chkCadTraining.Name = "_chkCadTraining";
+      this._chkCadTraining.Size = new System.Drawing.Size(110, 17);
+      this._chkCadTraining.TabIndex = 1;
+      this._chkCadTraining.Text = "Cad-обучение";
+      this._chkCadTraining.UseVisualStyleBackColor = true;
+      this._parameterToolTip.SetToolTip(this._chkCadTraining, "Cad-обучение: при запуске CAD-автоматизма шаг в активном документе исполняется полностью — создаётся новый эскиз (с уникальным именем) и операция, поэтому автоматизм срабатывает и на пустом дереве построения. Без флажка агент только достраивает шаг поверх последнего свободного эскиза.");
       // 
       // _pnlSwBufferMiddleSpacer
       // 
@@ -903,8 +918,9 @@ namespace Velum.UI
     private System.Windows.Forms.TextBox _txtSwCommandBuffer;
     private System.Windows.Forms.TableLayoutPanel _tblSwBufferRow;
     private System.Windows.Forms.FlowLayoutPanel _flowSwBufferChecks;
-    private System.Windows.Forms.CheckBox _chkAutoAddSensors;
-    private System.Windows.Forms.CheckBox _chkVerbalAuthoritative;
+    private System.Windows.Forms.CheckBox _chkAutoAddSensors;        
+    private System.Windows.Forms.CheckBox _chkCadTraining;
+    private System.Windows.Forms.CheckBox _chkVerbalAuthoritative;   
     private System.Windows.Forms.Panel _pnlSwBufferMiddleSpacer;
     private System.Windows.Forms.Button _btnSwBufferClear;
     private System.Windows.Forms.Label _lblOperatorInfluencesCaption;

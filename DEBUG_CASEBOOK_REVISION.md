@@ -1385,4 +1385,74 @@ atmz=…`, `Запущен автоматизм …`), но в детали оп
 прямоугольник → вытяжка → вырезы) → «Отправить» → сообщение о создании автоматизма; удалить
 деталь → «дет1» → деталь воспроизводится по сценарию.
 
+### 2026-12-24 — Случай 131, эвристика E193 (гейт повторного запуска + уникальные имена эскизов + «Cad-обучение»)
+
+**Повод:** отчёт оператора (живой прогон стадии 2): (1) повторный «пр» на документе, где образ уже
+построен, создаёт клон пластины; (2) реплей падает на «Эскиз1» — имя занято; (3) на пустом дереве
+«Cad-обучение» не позволяет записать шаг с созданием эскиза; «Авторитарная запись» стоит не на том
+месте в панели.
+
+**Правки:** velum — `ReactiveCore\Cad\CadReplayEngine.cs` (`IsImageAlreadyInTree`,
+`TryAssignUniqueSketchName`, `FindLastSketchFeature`, вердикт `AlreadyBuilt` в
+`ReplaySliceInActiveDocument`), `ReactiveCore\Cad\CadReplayOutcome.cs`
+(`CadReplayVerdict.AlreadyBuilt = 5`, `"already_built"`), `ReactiveCore\Cad\CadReplayGeometryRules.cs`
+(`SketchNameBase`, `BuildUniqueSketchName`), `ReactiveCore\Cad\CadReplayChainRunner.cs`
+(`CadTrainingMode`, `ReportAssessment`: `AlreadyBuilt` — не сбой), `Common\VelumAgentTaskPane.Designer.cs`
+/ `Common\VelumAgentTaskPane.cs` (`_chkCadTraining`, перенос `_chkVerbalAuthoritative`),
+справка `docs\help\forms\agent-taskpane.html` («Cad-обучение», «Авторитарная запись», note про
+`already_built`).
+
+**Согласование с базой:** E191 (случай 129) — живой сдвиг в активном документе и `skipSketches`:
+не отменяется; `CadTrainingMode` лишь разрешает `buildSketches: true` на пустом дереве. E192
+(случай 130) — гейт по стадии: не затрагивается. E182 (случай 120) — валидация «Отправить» остаётся.
+
+**Якоря кода живы:** `CadReplayEngine.IsImageAlreadyInTree`, `TryAssignUniqueSketchName`,
+`CadReplayVerdict.AlreadyBuilt`, `CadReplayGeometryRules.BuildUniqueSketchName`,
+`CadReplayChainRunner.CadTrainingMode`, `VelumAgentTaskPane._chkCadTraining`.
+
+**Счётчики:** velum — `tools\Build-Velum.ps1 Debug` EXIT=0; тесты **1028/1029** (падает
+несвязанный `VelumHelpNavTests.NavMenu_ContainsEveryPage`). **+2 теста** `CadReplayGeometryRulesTests`.
+Живая проверка подтвердила (2026-12-24): «пр» в новом документе с флажком «Cad-обучение» создаёт
+пластину; уникальные имена эскизов работают; перенос «Авторитарной записи» работает.
+
+### 2026-12-24 — Случай 132, эвристика E194 (гейт E193 не сработал: `fingerprint_after` пуст в инкрементальном съёме)
+
+**Повод:** живой прогон после случая 131: сброс на стадию 0 → возврат на 2, деталь-пластина,
+«Cad-обучение», «пр» → автоматизм создаётся и **тут же** строит клон. Логи:
+`s_20261224_0933.jsonl` — обе записи (`sk_001`, `ft_001`) с `"fingerprint_after":""`;
+`replay_results.jsonl` — `verdict=ok`; `AgentLogs_Events.csv` — стимул «пр», автоматизм ID=1 создан
+и активирован. Гейт `IsImageAlreadyInTree` не сработал, потому что `FindExpectedFingerprint`
+возвращает пустой отпечаток.
+
+**Корень:** `CadSessionCapture.CaptureTreeIncrementalOnUiThread` присваивал
+`FingerprintAfter` записи **после** `_writer.AppendOperation`, а тот сразу сериализует запись в
+JSONL. В `CaptureTree` (финальный полный обход) порядок обратный — поэтому в сессиях с финальным
+обходом отпечаток был и баг не проявлялся. `CaptureFullHistoryOnUiThread` в `StopSession`
+отбрасывается при `OperationCount > 0`, так что «починить задним числом» было нечем.
+
+**Правки:** velum — `ReactiveCore\Cad\CadSessionCapture.cs`
+(`CaptureTreeIncrementalOnUiThread`: `TryCaptureFingerprint` до цикла записи; отпечаток
+присваивается записи-носителю **до** `AppendOperation` в обеих ветках; старый пост-цикл удалён),
+`ReactiveCore\Cad\CadIncrementalCaptureRules.cs` (`ResolveFingerprintCarrierIndex`),
+`tests\CadIncrementalCaptureRulesTests.cs` (+2 теста).
+
+**Согласование с базой:** E193 (случай 131) не отменяется — гейт и вердикт `AlreadyBuilt` верны,
+изменился только источник эталона. E191 (случай 129) — отпечаток как критерий «образ уже построен»
+сохраняется. E194 не противоречит E192/E182 (условия разрешения/валидации кнопки) — они проверяются
+до съёма.
+
+**Якоря кода живы:** `CadSessionCapture.CaptureTreeIncrementalOnUiThread`,
+`CadIncrementalCaptureRules.ResolveFingerprintCarrierIndex`, `CadReplayEngine.FindExpectedFingerprint`,
+`CadReplayEngine.IsImageAlreadyInTree`.
+
+**Счётчики:** velum — `tools\Build-Velum.ps1 Debug` EXIT=0; тесты **1030/1031** (падает
+несвязанный `VelumHelpNavTests.NavMenu_ContainsEveryPage` — в `nav.js` нет `video-guide.html`,
+падал и до правок). **+2 теста** `CadIncrementalCaptureRulesTests`; контракт «отпечаток до
+`AppendOperation` доходит до файла» покрыт `CadSessionLogWriterTests.AppendOperation_RoundTrip_KeepsFingerprint`.
+
+**Живая проверка (2026-12-24, оператор, [C] — подтверждено):** свежий `velum.dll` задеплоен в
+`C:\Program Files\Velum` (16:01), SolidWorks перезапущен. Стадия 2, деталь-пластина 100×50×10 →
+«пр» → **клон не создаётся** (гейт `IsImageAlreadyInTree` сработал); пустой документ + «пр» с
+флажком «Cad-обучение» → **деталь создаётся**. Случай 132 закрыт.
+
 

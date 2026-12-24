@@ -25,7 +25,14 @@ namespace Velum.ReactiveCore
     SwError = 3,
 
     /// <summary>Непредвиденное исключение во время реплея.</summary>
-    ReplayException = 4
+    ReplayException = 4,
+
+    /// <summary>
+    /// Образ звена уже соответствует текущему дереву построения активного документа
+    /// (отпечаток геометрии совпал с эталоном <c>fingerprint_after</c>): повторный запуск
+    /// пропущен, построение не выполнялось.
+    /// </summary>
+    AlreadyBuilt = 5
   }
 
   /// <summary>
@@ -162,6 +169,9 @@ namespace Velum.ReactiveCore
 
         case CadReplayVerdict.ReplayException:
           return "replay_exception";
+
+        case CadReplayVerdict.AlreadyBuilt:
+          return "already_built";
 
         default:
           return "sw_error";

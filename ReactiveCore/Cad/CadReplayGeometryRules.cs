@@ -513,5 +513,32 @@ namespace Velum.ReactiveCore
     {
       return isCut ? "feature.cut" : "feature.extrude";
     }
+
+    /// <summary>
+    /// Базовое имя эскиза, создаваемого реплеем (как в русской SolidWorks — «Эскиз»).
+    /// </summary>
+    internal const string SketchNameBase = "Эскиз";
+
+    /// <summary>
+    /// Формирует уникальное имя эскиза «ЭскизN», где N — первый номер, свободный среди
+    /// имён дерева фич. SolidWorks при <c>AddToDB=true</c>/<c>DisplayWhenAdded=false</c>
+    /// может оставить дефолтное «Эскиз1» даже когда имя уже занято, поэтому повторный
+    /// реплей обязан присвоить эскизу свободное имя сам (иначе в дереве появляются
+    /// дубликаты «Эскиз1»).
+    /// </summary>
+    /// <param name="takenNames">Имена, уже занятые в дереве фич (сравнение точное).</param>
+    /// <returns>Свободное имя вида «Эскиз2».</returns>
+    internal static string BuildUniqueSketchName(ICollection<string> takenNames)
+    {
+      int n = 1;
+      string candidate = SketchNameBase + n.ToString(CultureInfo.InvariantCulture);
+      while (takenNames != null && takenNames.Contains(candidate))
+      {
+        n++;
+        candidate = SketchNameBase + n.ToString(CultureInfo.InvariantCulture);
+      }
+
+      return candidate;
+    }
   }
 }

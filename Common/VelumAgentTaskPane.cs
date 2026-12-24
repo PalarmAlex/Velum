@@ -148,6 +148,8 @@ namespace Velum.UI
         _btnPunish.Click -= OnPunishInfluenceClick;
       if (_chkVerbalAuthoritative != null)
         _chkVerbalAuthoritative.CheckedChanged -= OnVerbalAuthoritativeCheckedChanged;
+      if (_chkCadTraining != null)
+        _chkCadTraining.CheckedChanged -= OnCadTrainingCheckedChanged;
       if (_chkAutoAddSensors != null)
         _chkAutoAddSensors.CheckedChanged -= OnAutoAddSensorsCheckedChanged;
       if (_btnViewCommandPrimariesBuffer != null)
@@ -199,6 +201,12 @@ namespace Velum.UI
         _chkVerbalAuthoritative.Checked = false;
         ApplyAuthoritativeModesFromPanel();
         _chkVerbalAuthoritative.CheckedChanged += OnVerbalAuthoritativeCheckedChanged;
+      }
+      if (_chkCadTraining != null)
+      {
+        _chkCadTraining.Checked = false;
+        CadReplayChainRunner.CadTrainingMode = false;
+        _chkCadTraining.CheckedChanged += OnCadTrainingCheckedChanged;
       }
       if (_chkAutoAddSensors != null)
       {
@@ -586,7 +594,12 @@ namespace Velum.UI
           _btnSwBufferClear.Font,
           Size.Empty,
           TextFormatFlags.SingleLine).Width + 16);
-      int swButtonsRowH = Math.Max(cmdBufBtnSize.Height, _btnSwBufferClear.Height);
+      Size chkVerbalSize = _chkVerbalAuthoritative != null
+          ? _chkVerbalAuthoritative.PreferredSize
+          : new Size(141, 17);
+      int swButtonsRowH = Math.Max(
+          Math.Max(cmdBufBtnSize.Height, _btnSwBufferClear.Height),
+          chkVerbalSize.Height);
       _pnlSwBufferButtonsRow.Location = new Point(x, y);
       _pnlSwBufferButtonsRow.Width = innerW;
       _pnlSwBufferButtonsRow.Height = swButtonsRowH;
@@ -595,6 +608,19 @@ namespace Velum.UI
           0,
           Math.Min(innerW, cmdBufBtnSize.Width),
           swButtonsRowH);
+
+      // «Авторитарная запись» — над окном буфера команд, между кнопками «Буфер» и «Очистить».
+      if (_chkVerbalAuthoritative != null)
+      {
+        int chkVerbalX = cmdBufBtnSize.Width + 6;
+        int chkVerbalAvailW = Math.Max(0, innerW - clearBtnW - chkVerbalX - 6);
+        _chkVerbalAuthoritative.SetBounds(
+            chkVerbalX,
+            Math.Max(0, (swButtonsRowH - chkVerbalSize.Height) / 2),
+            Math.Min(chkVerbalSize.Width, chkVerbalAvailW),
+            chkVerbalSize.Height);
+      }
+
       _btnSwBufferClear.SetBounds(
           Math.Max(0, innerW - clearBtnW),
           0,
@@ -799,6 +825,17 @@ namespace Velum.UI
     {
       ApplyAuthoritativeModesFromPanel();
       RefreshPrimariesHintLabels();
+      LayoutScrollContents();
+    }
+
+    /// <summary>
+    /// Обработчик флажка «Cad-обучение»: включает режим полного реплея CAD-звена в активном
+    /// документе (создание эскиза с уникальным именем и признака) — автоматизм срабатывает и
+    /// на пустом дереве построения.
+    /// </summary>
+    private void OnCadTrainingCheckedChanged(object sender, EventArgs e)
+    {
+      CadReplayChainRunner.CadTrainingMode = _chkCadTraining != null && _chkCadTraining.Checked;
       LayoutScrollContents();
     }
 

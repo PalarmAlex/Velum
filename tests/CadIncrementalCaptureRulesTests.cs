@@ -152,5 +152,24 @@ namespace Velum.ReactiveCore.Tests
       Assert.Equal(string.Empty, CadIncrementalCaptureRules.ResolveWrittenSketchId(ids, 0));
       Assert.Equal(string.Empty, CadIncrementalCaptureRules.ResolveWrittenSketchId(null, 1));
     }
+
+    /// <summary>
+    /// Отпечаток геометрии назначается последней новой операции (и до записи в лог —
+    /// AppendOperation сериализует запись сразу, E194).
+    /// </summary>
+    [Fact]
+    public void ResolveFingerprintCarrierIndex_ReturnsLastNewOperation()
+    {
+      Assert.Equal(2, CadIncrementalCaptureRules.ResolveFingerprintCarrierIndex(new List<int> { 0, 1, 2 }));
+      Assert.Equal(1, CadIncrementalCaptureRules.ResolveFingerprintCarrierIndex(new List<int> { 1 }));
+    }
+
+    /// <summary>Новых операций нет — отпечаток некуда назначать.</summary>
+    [Fact]
+    public void ResolveFingerprintCarrierIndex_Empty_ReturnsMinusOne()
+    {
+      Assert.Equal(-1, CadIncrementalCaptureRules.ResolveFingerprintCarrierIndex(new List<int>()));
+      Assert.Equal(-1, CadIncrementalCaptureRules.ResolveFingerprintCarrierIndex(null));
+    }
   }
 }

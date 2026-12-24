@@ -225,15 +225,28 @@ namespace Velum.ReactiveCore
     /// Реплей слайса звена в <b>активном документе оператора</b> (живой сдвиг стадии 3):
     /// оператор нарисовал эскиз и нажал «Отправить» — агент достраивает выученный следующий шаг
     /// в том же окне. В отличие от <see cref="ReplaySlice"/> документ не создаётся из шаблона
-    /// и не закрывается, а шаги создания эскиза пропускаются: эскиз уже есть в дереве модели
-    /// (профиль операции — последний свободный эскиз, см. <see cref="TrySelectLastSketch"/>).
-    /// Эталон геометрии обучающей сессии здесь не сверяется — у оператора свой документ.
+    /// и не закрывается. При <paramref name="buildSketches"/>=<c>false</c> шаги создания эскиза
+    /// пропускаются: эскиз уже есть в дереве модели (профиль операции — последний свободный
+    /// эскиз, см. <see cref="TrySelectLastSketch"/>). При <paramref name="buildSketches"/>=<c>true</c>
+    /// (режим «Cad-обучение») эскиз создаётся — шаг исполняется и на пустом дереве построения.
+    /// Перед построением выполняется гейт: если образ звена уже совпадает с текущим деревом
+    /// (отпечаток геометрии совпал с эталоном), запуск пропускается.
+    /// Эталон геометрии обучающей сессии после построения здесь не сверяется — у оператора свой документ.
     /// </summary>
     /// <param name="parsed">Полный разбор лога сессии.</param>
     /// <param name="seqFrom">Первая операция слайса (включительно).</param>
     /// <param name="seqTo">Последняя операция слайса (включительно).</param>
+    /// <param name="buildSketches">
+    /// Режим «Cad-обучение» (флажок пульта): шаги создания эскиза исполняются, даже если
+    /// в дереве построения пусто. При <c>false</c> эскизы пропускаются — профиль операции
+    /// берётся из последнего свободного эскиза дерева.
+    /// </param>
     /// <returns>Результат реплея шага (эталон не сверяется; <c>ok</c> — фича построена).</returns>
-    internal CadReplayOutcome ReplaySliceInActiveDocument(CadParseResult parsed, int seqFrom, int seqTo)
+    internal CadReplayOutcome ReplaySliceInActiveDocument(
+        CadParseResult parsed,
+        int seqFrom,
+        int seqTo,
+        bool buildSketches)
     {
       CadParseResult slice = CadChainSegmentationRules.SliceByRange(parsed, seqFrom, seqTo);
       if (slice == null)
@@ -270,7 +283,30 @@ namespace Velum.ReactiveCore
           return outcome;
         }
 
-        RunPlanSteps(doc, plan, outcome, out verdict, out seqFailed, out closedContourOk, out dofOk, skipSketches: true);
+        // Гейт повторного запуска: если образ звена уже построен в текущем дереве
+        // (отпечаток геометрии документа совпал с эталоном слайса), повторно строить нечего —
+        // иначе каждый повтор «пр» плодил бы новую пластину поверх существующей.
+        if (IsImageAlreadyInTree(doc, slice))
+        {
+          Logger.Info("CadReplay: образ звена уже соответствует дереву построения — запуск пропущен ["
+              + seqFrom + ".." + seqTo + "]");
+
+          var skipped = NewOutcome(parsed, plan.SessionId, plan.Pattern);
+          skipped.Verdict = CadReplayVerdict.AlreadyBuilt;
+          skipped.Errors.Add("образ звена уже соответствует текущему дереву построения — повторный запуск пропущен");
+          Record(skipped);
+          return skipped;
+        }
+
+        RunPlanSteps(
+            doc,
+            plan,
+            outcome,
+            out verdict,
+            out seqFailed,
+            out closedContourOk,
+            out dofOk,
+            skipSketches: !buildSketches);
       }
       catch (Exception ex)
       {
@@ -284,6 +320,137 @@ namespace Velum.ReactiveCore
       outcome.Verdict = verdict;
       Record(outcome);
       return outcome;
+    }
+
+    /// <summary>
+    /// Проверяет, совпадает ли образ звена с текущим деревом построения активного документа:
+    /// отпечаток геометрии документа снимается и сравнивается с эталоном <c>fingerprint_after</c>
+    /// слайса. Используется как гейт повторного запуска автоматизма — если образ уже построен,
+    /// повторять построение не нужно.
+    /// </summary>
+    /// <param name="doc">Активный документ оператора.</param>
+    /// <param name="slice">Слайс звена (эталон берётся из его записей лога).</param>
+    /// <returns><c>true</c>, если отпечаток документа совпал с эталоном слайса.</returns>
+    private static bool IsImageAlreadyInTree(ModelDoc2 doc, CadParseResult slice)
+    {
+      CadFingerprint expected = FindExpectedFingerprint(slice);
+      if (expected == null || expected.IsEmpty)
+        return false;
+
+      CadFingerprint actual;
+      string fingerprintError;
+      if (!TryComputeFingerprint(doc, out actual, out fingerprintError))
+        return false;
+
+      double massErr;
+      double volumeErr;
+      double bboxErr;
+      return CadFingerprintRules.Matches(
+          expected,
+          actual,
+          CadFingerprintRules.DefaultRelTolerance,
+          CadFingerprintRules.DefaultBboxAbsToleranceMeters,
+          out massErr,
+          out volumeErr,
+          out bboxErr);
+    }
+
+    /// <summary>
+    /// Присваивает последнему построенному эскизу уникальное имя в дереве фич
+    /// («ЭскизN», N — первый свободный номер). SolidWorks при <c>AddToDB=true</c> может
+    /// оставить дефолтное «Эскиз1» даже когда имя уже занято, из-за чего повторный реплей
+    /// создавал бы дубликаты имён эскизов.
+    /// </summary>
+    /// <param name="doc">Документ детали.</param>
+    private static void TryAssignUniqueSketchName(ModelDoc2 doc)
+    {
+      Feature sketchFeature = FindLastSketchFeature(doc);
+      if (sketchFeature == null)
+        return;
+
+      var takenNames = new HashSet<string>(StringComparer.Ordinal);
+      try
+      {
+        Feature feature = doc.FirstFeature() as Feature;
+        while (feature != null)
+        {
+          string name = null;
+          try
+          {
+            name = feature.Name;
+          }
+          catch
+          {
+            name = null;
+          }
+
+          if (!string.IsNullOrEmpty(name))
+            takenNames.Add(name);
+
+          feature = feature.GetNextFeature() as Feature;
+        }
+      }
+      catch
+      {
+        return;
+      }
+
+      string uniqueName = CadReplayGeometryRules.BuildUniqueSketchName(takenNames);
+      try
+      {
+        sketchFeature.Name = uniqueName;
+      }
+      catch (Exception ex)
+      {
+        Logger.Warning("CadReplay: переименование эскиза в '" + uniqueName + "' — " + ex.Message);
+      }
+    }
+
+    /// <summary>
+    /// Находит последний свободный эскиз в дереве фич (тип <c>ProfileFeature</c>, см.
+    /// <see cref="CadReplayGeometryRules.SketchTypeName"/>). Поглощённый бобышкой эскиз
+    /// имеет тот же тип, но в обход <c>FirstFeature</c>/<c>GetNextFeature</c> не попадает.
+    /// </summary>
+    /// <param name="doc">Документ детали.</param>
+    /// <returns>Фича-эскиз либо <c>null</c>, если эскизов нет.</returns>
+    private static Feature FindLastSketchFeature(ModelDoc2 doc)
+    {
+      if (doc == null)
+        return null;
+
+      try
+      {
+        Feature lastSketch = null;
+        Feature feature = doc.FirstFeature() as Feature;
+        while (feature != null)
+        {
+          string typeName = null;
+          try
+          {
+            typeName = feature.GetTypeName2();
+          }
+          catch
+          {
+            typeName = null;
+          }
+
+          if (string.Equals(
+                  typeName,
+                  CadReplayGeometryRules.SketchTypeName,
+                  StringComparison.OrdinalIgnoreCase))
+          {
+            lastSketch = feature;
+          }
+
+          feature = feature.GetNextFeature() as Feature;
+        }
+
+        return lastSketch;
+      }
+      catch
+      {
+        return null;
+      }
     }
 
     /// <summary>
@@ -696,6 +863,12 @@ namespace Velum.ReactiveCore
 
       ExitSketch(doc);
       doc.EditRebuild3();
+
+      // Имя эскиза в дереве должно быть уникальным: SolidWorks при AddToDB=true/
+      // DisplayWhenAdded=false может оставить дефолтное «Эскиз1» даже когда имя уже занято,
+      // из-за чего повторный реплей создавал бы дубликаты имён эскизов.
+      TryAssignUniqueSketchName(doc);
+
       return true;
     }
 

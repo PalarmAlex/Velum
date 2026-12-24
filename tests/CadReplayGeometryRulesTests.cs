@@ -312,5 +312,23 @@ namespace Velum.ReactiveCore.Tests
       Assert.False(CadReplayGeometryRules.TryFindSegmentForPoints(segments, "p1", "p3", out segment));
       Assert.Null(segment);
     }
+
+    [Fact]
+    public void BuildUniqueSketchName_FirstFreeNumber()
+    {
+      // Случай повторного реплея: SolidWorks при AddToDB=true оставляет дефолтное «Эскиз1»
+      // даже когда имя занято — реплей обязан присвоить эскизу первый свободный номер.
+      Assert.Equal("Эскиз1", CadReplayGeometryRules.BuildUniqueSketchName(new HashSet<string>()));
+      Assert.Equal("Эскиз2", CadReplayGeometryRules.BuildUniqueSketchName(new HashSet<string> { "Эскиз1" }));
+      Assert.Equal("Эскиз3", CadReplayGeometryRules.BuildUniqueSketchName(new HashSet<string> { "Эскиз1", "Эскиз2" }));
+    }
+
+    [Fact]
+    public void BuildUniqueSketchName_IgnoresOtherFeatureNames()
+    {
+      // Имена других фич (бобышка, плоскость) номер эскиза не занимают.
+      var taken = new HashSet<string> { "Бобышка-вытянуть1", "Фронтальная плоскость", "Эскиз1" };
+      Assert.Equal("Эскиз2", CadReplayGeometryRules.BuildUniqueSketchName(taken));
+    }
   }
 }

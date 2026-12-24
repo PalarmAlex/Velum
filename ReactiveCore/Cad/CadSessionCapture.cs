@@ -443,8 +443,20 @@ namespace Velum.ReactiveCore
       int featureOrdinal = 0;
       string currentSketchId = _lastSketchId ?? string.Empty;
 
+      // Отпечаток геометрии снимается ДО записи операций: AppendOperation сразу
+      // сериализует запись в файл, поэтому «дописать» отпечаток в уже записанную
+      // операцию нельзя (E194). Несёт его последняя новая операция — реплей сравнивает
+      // последний непустой fingerprint_after (§3.2, §4).
+      CadFingerprint fingerprint = null;
+      string fingerprintError;
+      if (!TryCaptureFingerprint(doc, out fingerprint, out fingerprintError))
+        AddError(fingerprintError);
+
+      int carrierIndex = CadIncrementalCaptureRules.ResolveFingerprintCarrierIndex(newIndices);
+
       foreach (int index in newIndices)
       {
+        bool isCarrier = index == carrierIndex;
         CaptureCandidate candidate = candidates[index];
 
         if (string.Equals(candidate.Op, "sketch.create", StringComparison.Ordinal))
@@ -457,6 +469,8 @@ namespace Velum.ReactiveCore
             Source = "human",
             Sketch = candidate.Sketch
           };
+          if (isCarrier && fingerprint != null)
+            sketchRecord.FingerprintAfter = fingerprint;
           CadLogRecord appended = _writer.AppendOperation(sketchRecord);
           newRecords.Add(appended);
           currentSketchId = appended.Id ?? string.Empty;
@@ -478,28 +492,13 @@ namespace Velum.ReactiveCore
           DepthExpr = candidate.DepthExpr,
           Source = "human"
         };
+        if (isCarrier && fingerprint != null)
+          featureRecord.FingerprintAfter = fingerprint;
         newRecords.Add(_writer.AppendOperation(featureRecord));
       }
 
       if (newRecords.Count == 0)
         return 0;
-
-      // Отпечаток геометрии несёт последняя записанная операция: реплей сравнивает
-      // последний непустой fingerprint_after (§3.2, §4).
-      CadFingerprint fingerprint;
-      string fingerprintError;
-      if (TryCaptureFingerprint(doc, out fingerprint, out fingerprintError))
-      {
-        if (newRecords[newRecords.Count - 1].Sketch != null &&
-            string.IsNullOrEmpty(newRecords[newRecords.Count - 1].Sketch.Id))
-          newRecords[newRecords.Count - 1].Sketch.Id = newRecords[newRecords.Count - 1].Id;
-
-        newRecords[newRecords.Count - 1].FingerprintAfter = fingerprint;
-      }
-      else
-      {
-        AddError(fingerprintError);
-      }
 
       _lastSketchId = currentSketchId ?? string.Empty;
       _operationsWritten += newRecords.Count;
