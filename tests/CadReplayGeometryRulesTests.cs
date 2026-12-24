@@ -330,5 +330,75 @@ namespace Velum.ReactiveCore.Tests
       var taken = new HashSet<string> { "Бобышка-вытянуть1", "Фронтальная плоскость", "Эскиз1" };
       Assert.Equal("Эскиз2", CadReplayGeometryRules.BuildUniqueSketchName(taken));
     }
+
+    [Fact]
+    public void FindOriginAnchorPoints_ReturnsPointAtOrigin()
+    {
+      // Пластина 120×35 с углом в (0, 0): привязывать к origin нужно только p1.
+      var points = new List<CadSketchPoint>
+      {
+        new CadSketchPoint { Ref = "p1", X = 0d, Y = 0d },
+        new CadSketchPoint { Ref = "p2", X = 120d, Y = 0d },
+        new CadSketchPoint { Ref = "p3", X = 0d, Y = 35d },
+        new CadSketchPoint { Ref = "p4", X = 120d, Y = 35d }
+      };
+
+      IList<string> anchors = CadReplayGeometryRules.FindOriginAnchorPoints(
+          points,
+          CadReplayGeometryRules.OriginAnchorToleranceMm);
+
+      Assert.Equal(new[] { "p1" }, anchors);
+    }
+
+    [Fact]
+    public void FindOriginAnchorPoints_IncludesPointNearOriginWithinTolerance()
+    {
+      // Координата в пределах допуска (0.01 мм) — та же привязка к origin.
+      var points = new List<CadSketchPoint>
+      {
+        new CadSketchPoint { Ref = "p1", X = 0.005d, Y = -0.005d },
+        new CadSketchPoint { Ref = "p2", X = 100d, Y = 50d }
+      };
+
+      IList<string> anchors = CadReplayGeometryRules.FindOriginAnchorPoints(
+          points,
+          CadReplayGeometryRules.OriginAnchorToleranceMm);
+
+      Assert.Equal(new[] { "p1" }, anchors);
+    }
+
+    [Fact]
+    public void FindOriginAnchorPoints_ExcludesPointBeyondTolerance()
+    {
+      // Точка за допуском (0.5 мм) к origin не привязывается.
+      var points = new List<CadSketchPoint>
+      {
+        new CadSketchPoint { Ref = "p1", X = 0.5d, Y = 0d },
+        new CadSketchPoint { Ref = "p2", X = 0d, Y = 0.5d }
+      };
+
+      IList<string> anchors = CadReplayGeometryRules.FindOriginAnchorPoints(
+          points,
+          CadReplayGeometryRules.OriginAnchorToleranceMm);
+
+      Assert.Empty(anchors);
+    }
+
+    [Fact]
+    public void FindOriginAnchorPoints_SortsByDistanceToOrigin()
+    {
+      // Ближайшая к origin точка идёт первой: даже при частичном сбое приоритет верный.
+      var points = new List<CadSketchPoint>
+      {
+        new CadSketchPoint { Ref = "p1", X = 0.009d, Y = 0.009d },
+        new CadSketchPoint { Ref = "p2", X = 0d, Y = 0d }
+      };
+
+      IList<string> anchors = CadReplayGeometryRules.FindOriginAnchorPoints(
+          points,
+          CadReplayGeometryRules.OriginAnchorToleranceMm);
+
+      Assert.Equal(new[] { "p2", "p1" }, anchors);
+    }
   }
 }

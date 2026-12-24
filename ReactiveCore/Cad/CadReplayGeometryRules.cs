@@ -78,6 +78,30 @@ namespace Velum.ReactiveCore
     /// </summary>
     internal const string VerticalConstraintCommand = "sgVERTICAL2D";
 
+    /// <summary>
+    /// Команда <c>IModelDoc2.SketchAddConstraints</c> для совпадения двух выделенных точек
+    /// (как в макросах, записанных SolidWorks).
+    /// </summary>
+    internal const string CoincidentConstraintCommand = "sgCOINCIDENT";
+
+    /// <summary>
+    /// Имя точки начала координат эскиза для <c>SelectByID2</c> (приём макросов SolidWorks:
+    /// <c>"Point1@Origin"</c> с типом <see cref="OriginPointSelectionType"/>).
+    /// </summary>
+    internal const string OriginPointName = "Point1@Origin";
+
+    /// <summary>Тип выбираемого объекта в <c>SelectByID2</c> (точка начала координат эскиза).</summary>
+    internal const string OriginPointSelectionType = "EXTSKETCHPOINT";
+
+    /// <summary>
+    /// Допуск (мм) «ближайшей к нулю точки» эскиза: точка в пределах этого допуска от
+    /// (0, 0) считается привязанной к началу координат и сцепляется с ним ограничением
+    /// <see cref="CoincidentConstraintCommand"/>. При <c>AddToDB=true</c> SolidWorks не
+    /// ставит авто-привязку к origin, поэтому без этого шага эскиз реплея остаётся
+    /// недоопределённым (синим), хотя в обучении был полностью определён.
+    /// </summary>
+    internal const double OriginAnchorToleranceMm = 0.01;
+
     /// <summary>Условие окончания признака «на заданную глубину» (<c>swEndCondBlind</c>).</summary>
     internal const int BlindEndCondition = 0;
 
@@ -539,6 +563,47 @@ namespace Velum.ReactiveCore
       }
 
       return candidate;
+    }
+
+    /// <summary>
+    /// Точки эскиза, которые в обучении были привязаны к началу координат (в пределах
+    /// <see cref="OriginAnchorToleranceMm"/> от (0, 0)). При реплее каждая из них сцепляется
+    /// с origin ограничением <see cref="CoincidentConstraintCommand"/>: при <c>AddToDB=true</c>
+    /// SolidWorks не ставит авто-привязку, и без этого эскиз остаётся недоопределённым.
+    /// </summary>
+    /// <remarks>
+    /// Порядок — по возрастанию расстояния до (0, 0): точка, реально привязанная к origin
+    /// в обучении, попадает в начало списка, и даже при частичном сбое привязки приоритет
+    /// остаётся верным.
+    /// </remarks>
+    /// <param name="points">Точки DSL эскиза.</param>
+    /// <param name="toleranceMm">Допуск «у нуля», мм.</param>
+    /// <returns>Имена точек-кандидатов (<c>p1</c>, …); пустой список — привязывать нечего.</returns>
+    internal static IList<string> FindOriginAnchorPoints(IList<CadSketchPoint> points, double toleranceMm)
+    {
+      var result = new List<string>();
+      if (points == null)
+        return result;
+
+      var candidates = new List<CadSketchPoint>();
+      foreach (CadSketchPoint point in points)
+      {
+        if (point == null || string.IsNullOrEmpty(point.Ref))
+          continue;
+
+        if (Math.Abs(point.X) <= toleranceMm && Math.Abs(point.Y) <= toleranceMm)
+          candidates.Add(point);
+      }
+
+      candidates.Sort(delegate(CadSketchPoint left, CadSketchPoint right)
+      {
+        return (left.X * left.X + left.Y * left.Y).CompareTo(right.X * right.X + right.Y * right.Y);
+      });
+
+      foreach (CadSketchPoint candidate in candidates)
+        result.Add(candidate.Ref);
+
+      return result;
     }
   }
 }

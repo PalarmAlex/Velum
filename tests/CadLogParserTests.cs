@@ -272,6 +272,69 @@ namespace Velum.ReactiveCore.Tests
     }
 
     [Fact]
+    public void Parse_ArcAndCircleSegments_ReadCenterRadiusAndDirection()
+    {
+      // Контракт реплея: дуга — center + start + end + dir; окружность — center + radius.
+      const string log =
+          "{\"type\":\"session_header\",\"format\":\"velum.cadlog/1.0\",\"session\":{\"id\":\"s_1\"}}\n" +
+          "{\"type\":\"op\",\"seq\":1,\"id\":\"sk_1\",\"op\":\"sketch.create\",\"plane\":\"front\"," +
+          "\"sketch\":{\"id\":\"sk_1\",\"plane\":\"front\"," +
+          "\"points\":[{\"ref\":\"p1\",\"xy\":[0,0]},{\"ref\":\"p2\",\"xy\":[10,0]},{\"ref\":\"p3\",\"xy\":[5,8.66]}]," +
+          "\"segments\":[" +
+          "{\"ref\":\"a1\",\"kind\":\"arc\",\"start\":\"p1\",\"end\":\"p2\",\"center\":\"p3\",\"dir\":-1}," +
+          "{\"ref\":\"c1\",\"kind\":\"circle\",\"center\":\"p1\",\"radius\":12.5}]}}\n";
+
+      CadParseResult result = CadLogParser.Parse(log);
+
+      Assert.False(result.HasErrors);
+      CadSketchDsl sketch = result.Operations.Single().Sketch;
+
+      CadSketchSegment arc = sketch.Segments[0];
+      Assert.Equal(CadSegmentKind.Arc, arc.Kind);
+      Assert.Equal("p3", arc.Center);
+      Assert.Equal(-1, arc.Direction);
+
+      CadSketchSegment circle = sketch.Segments[1];
+      Assert.Equal(CadSegmentKind.Circle, circle.Kind);
+      Assert.Equal("p1", circle.Center);
+      Assert.Equal(12.5d, circle.Radius, 12);
+    }
+
+    [Fact]
+    public void Parse_ArcWithoutDirection_ReportsValidationError()
+    {
+      const string log =
+          "{\"type\":\"session_header\",\"format\":\"velum.cadlog/1.0\",\"session\":{\"id\":\"s_1\"}}\n" +
+          "{\"type\":\"op\",\"seq\":1,\"id\":\"sk_1\",\"op\":\"sketch.create\",\"plane\":\"front\"," +
+          "\"sketch\":{\"id\":\"sk_1\",\"plane\":\"front\"," +
+          "\"points\":[{\"ref\":\"p1\",\"xy\":[0,0]},{\"ref\":\"p2\",\"xy\":[10,0]}]," +
+          "\"segments\":[{\"ref\":\"a1\",\"kind\":\"arc\",\"start\":\"p1\",\"end\":\"p2\",\"center\":\"p1\"}]}}\n";
+
+      CadParseResult result = CadLogParser.Parse(log);
+
+      CadLogRecord record = result.Records.Single(r => r.Kind == CadLogRecordKind.Operation);
+      Assert.False(record.IsValid);
+      Assert.Contains(record.Errors, error => error.Contains("'dir'"));
+    }
+
+    [Fact]
+    public void Parse_CircleWithoutRadius_ReportsValidationError()
+    {
+      const string log =
+          "{\"type\":\"session_header\",\"format\":\"velum.cadlog/1.0\",\"session\":{\"id\":\"s_1\"}}\n" +
+          "{\"type\":\"op\",\"seq\":1,\"id\":\"sk_1\",\"op\":\"sketch.create\",\"plane\":\"front\"," +
+          "\"sketch\":{\"id\":\"sk_1\",\"plane\":\"front\"," +
+          "\"points\":[{\"ref\":\"p1\",\"xy\":[0,0]}]," +
+          "\"segments\":[{\"ref\":\"c1\",\"kind\":\"circle\",\"center\":\"p1\"}]}}\n";
+
+      CadParseResult result = CadLogParser.Parse(log);
+
+      CadLogRecord record = result.Records.Single(r => r.Kind == CadLogRecordKind.Operation);
+      Assert.False(record.IsValid);
+      Assert.Contains(record.Errors, error => error.Contains("'radius'"));
+    }
+
+    [Fact]
     public void Parse_MissingFile_ReportsReadError()
     {
       CadParseResult result = CadLogParser.ParseFile(Path.Combine(Path.GetTempPath(), "no_such_cad_log_" + Guid.NewGuid().ToString("N") + ".jsonl"));

@@ -148,6 +148,81 @@ namespace Velum.ReactiveCore.Tests
     }
 
     [Fact]
+    public void CheckClosedContour_ArcInContour_IsClosed()
+    {
+      // Дуга — тоже ребро контура: её концы участвуют в степенном анализе, а центр
+      // (служебная точка) — нет.
+      CadSketchDsl sketch = Rectangle();
+      sketch.Points.Add(Point("c1", 40, 12.5));
+      sketch.Segments[1] = new CadSketchSegment
+      {
+        Ref = "l2",
+        Kind = CadSegmentKind.Arc,
+        Start = "p2",
+        End = "p3",
+        Center = "c1",
+        Direction = 1
+      };
+
+      CadContourCheckResult result = CadSketchContourRules.CheckClosedContour(sketch);
+
+      Assert.True(result.ClosedContourOk);
+      Assert.True(result.IsValid);
+    }
+
+    [Fact]
+    public void CheckClosedContour_CircleOnly_IsClosed()
+    {
+      // Окружность замкнута сама по себе: рёбер в графе нет, контур валиден.
+      CadSketchDsl sketch = new CadSketchDsl { Id = "sk_001", Plane = "front" };
+      sketch.Points.Add(Point("c1", 20, 12.5));
+      sketch.Segments.Add(new CadSketchSegment
+      {
+        Ref = "c1",
+        Kind = CadSegmentKind.Circle,
+        Center = "c1",
+        Radius = 10d
+      });
+
+      CadContourCheckResult result = CadSketchContourRules.CheckClosedContour(sketch);
+
+      Assert.True(result.ClosedContourOk);
+      Assert.True(result.IsValid);
+    }
+
+    [Fact]
+    public void CheckClosedContour_CircleWithLines_ReportsMultipleCycles()
+    {
+      // Пластина с отверстием — два контура; контракт реплея требует один замкнутый контур.
+      CadSketchDsl sketch = Rectangle();
+      sketch.Points.Add(Point("c1", 20, 12.5));
+      sketch.Segments.Add(new CadSketchSegment
+      {
+        Ref = "c1",
+        Kind = CadSegmentKind.Circle,
+        Center = "c1",
+        Radius = 5d
+      });
+
+      CadContourCheckResult result = CadSketchContourRules.CheckClosedContour(sketch);
+
+      Assert.False(result.ClosedContourOk);
+      Assert.Contains(result.Errors, error => error == CadContourErrorCodes.MultipleCycles);
+    }
+
+    [Fact]
+    public void CheckClosedContour_CircleWithoutCenter_ReportsUnsupportedPrimitive()
+    {
+      CadSketchDsl sketch = new CadSketchDsl { Id = "sk_001", Plane = "front" };
+      sketch.Segments.Add(new CadSketchSegment { Ref = "c1", Kind = CadSegmentKind.Circle, Radius = 10d });
+
+      CadContourCheckResult result = CadSketchContourRules.CheckClosedContour(sketch);
+
+      Assert.False(result.ClosedContourOk);
+      Assert.Contains(result.Errors, error => error == CadContourErrorCodes.UnsupportedPrimitive);
+    }
+
+    [Fact]
     public void CheckClosedContour_StaticFixtureSketches_AreClosed()
     {
       // Критерий приёмки §7.5: оба эскиза статического лога (прямоугольник 40×25 и

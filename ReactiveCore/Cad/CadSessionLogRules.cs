@@ -192,6 +192,24 @@ namespace Velum.ReactiveCore
       return JsonConvert.SerializeObject(payload);
     }
 
+    /// <summary>Имя вида сегмента в контракте лога (<c>line</c>/<c>arc</c>/<c>circle</c>).</summary>
+    /// <param name="kind">Вид примитива.</param>
+    /// <returns>Строковое имя вида.</returns>
+    private static string SegmentKindName(CadSegmentKind kind)
+    {
+      switch (kind)
+      {
+        case CadSegmentKind.Line:
+          return "line";
+        case CadSegmentKind.Arc:
+          return "arc";
+        case CadSegmentKind.Circle:
+          return "circle";
+        default:
+          return kind.ToString().ToLowerInvariant();
+      }
+    }
+
     /// <summary>Сериализует DSL эскиза в словарь контракта §3.3.</summary>
     /// <param name="sketch">DSL эскиза.</param>
     /// <param name="planeFallback">Плоскость из записи операции, если в DSL не задана.</param>
@@ -211,13 +229,26 @@ namespace Velum.ReactiveCore
       var segments = new List<Dictionary<string, object>>();
       foreach (CadSketchSegment segment in sketch.Segments)
       {
-        segments.Add(new Dictionary<string, object>
+        var item = new Dictionary<string, object>
         {
           { "ref", segment.Ref ?? string.Empty },
-          { "kind", segment.Kind == CadSegmentKind.Line ? "line" : segment.Kind.ToString().ToLowerInvariant() },
+          { "kind", SegmentKindName(segment.Kind) },
           { "start", segment.Start ?? string.Empty },
           { "end", segment.End ?? string.Empty }
-        });
+        };
+
+        // Центр и радиус пишутся только у дуги/окружности: у отрезка этих полей нет,
+        // и старые записи лога не должны меняться.
+        if (segment.Kind == CadSegmentKind.Arc || segment.Kind == CadSegmentKind.Circle)
+          item["center"] = segment.Center ?? string.Empty;
+
+        if (segment.Kind == CadSegmentKind.Circle)
+          item["radius"] = segment.Radius;
+
+        if (segment.Kind == CadSegmentKind.Arc)
+          item["dir"] = segment.Direction;
+
+        segments.Add(item);
       }
 
       var constraints = new List<Dictionary<string, object>>();

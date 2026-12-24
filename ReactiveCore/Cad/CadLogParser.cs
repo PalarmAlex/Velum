@@ -329,6 +329,25 @@ namespace Velum.ReactiveCore
     }
 
     /// <summary>
+    /// Разбирает строковое имя вида сегмента в enum <see cref="CadSegmentKind"/>.
+    /// </summary>
+    /// <param name="kind">Значение поля <c>kind</c> в JSON.</param>
+    /// <returns>Вид примитива; неизвестное имя — <see cref="CadSegmentKind.Unknown"/>.</returns>
+    private static CadSegmentKind ResolveSegmentKind(string kind)
+    {
+      if (string.Equals(kind, "line", StringComparison.Ordinal))
+        return CadSegmentKind.Line;
+
+      if (string.Equals(kind, "arc", StringComparison.Ordinal))
+        return CadSegmentKind.Arc;
+
+      if (string.Equals(kind, "circle", StringComparison.Ordinal))
+        return CadSegmentKind.Circle;
+
+      return CadSegmentKind.Unknown;
+    }
+
+    /// <summary>
     /// Разбирает DSL эскиза: точки → сегменты → ограничения → размеры (§3.3).
     /// Порядок полей в JSON не важен, но состав проверяется по контракту.
     /// </summary>
@@ -375,9 +394,12 @@ namespace Velum.ReactiveCore
           var segment = new CadSketchSegment
           {
             Ref = ReadString(segmentJson, "ref"),
-            Kind = string.Equals(kind, "line", StringComparison.Ordinal) ? CadSegmentKind.Line : CadSegmentKind.Unknown,
+            Kind = ResolveSegmentKind(kind),
             Start = ReadString(segmentJson, "start"),
-            End = ReadString(segmentJson, "end")
+            End = ReadString(segmentJson, "end"),
+            Center = ReadString(segmentJson, "center"),
+            Radius = ReadDouble(segmentJson["radius"]),
+            Direction = ReadInt(segmentJson, "dir")
           };
           sketch.Segments.Add(segment);
         }
@@ -493,14 +515,45 @@ namespace Velum.ReactiveCore
         else if (!segmentRefs.Add(segment.Ref))
           record.Errors.Add("имя сегмента '" + segment.Ref + "' дублируется");
 
-        if (segment.Kind != CadSegmentKind.Line)
-          record.Errors.Add("сегмент '" + segment.Ref + "': примитив '" + segment.Kind + "' вне MVP (допустим только line)");
+        if (segment.Kind == CadSegmentKind.Unknown)
+        {
+          record.Errors.Add("сегмент '" + segment.Ref + "': неизвестный вид примитива (допустимо: line, arc, circle)");
+          continue;
+        }
 
         if (!string.IsNullOrEmpty(segment.Start) && !pointRefs.Contains(segment.Start))
           record.Errors.Add("сегмент '" + segment.Ref + "' ссылается на несуществующую точку '" + segment.Start + "'");
 
         if (!string.IsNullOrEmpty(segment.End) && !pointRefs.Contains(segment.End))
           record.Errors.Add("сегмент '" + segment.Ref + "' ссылается на несуществующую точку '" + segment.End + "'");
+
+        if (segment.Kind == CadSegmentKind.Line)
+        {
+          if (string.IsNullOrEmpty(segment.Start) || string.IsNullOrEmpty(segment.End))
+            record.Errors.Add("сегмент '" + segment.Ref + "': у отрезка обязательны 'start' и 'end'");
+        }
+        else if (segment.Kind == CadSegmentKind.Arc)
+        {
+          if (string.IsNullOrEmpty(segment.Start) || string.IsNullOrEmpty(segment.End) || string.IsNullOrEmpty(segment.Center))
+            record.Errors.Add("сегмент '" + segment.Ref + "': у дуги обязательны 'start', 'end' и 'center'");
+
+          if (!string.IsNullOrEmpty(segment.Center) && !pointRefs.Contains(segment.Center))
+            record.Errors.Add("сегмент '" + segment.Ref + "' ссылается на несуществующий центр '" + segment.Center + "'");
+
+          if (segment.Direction == 0)
+            record.Errors.Add("сегмент '" + segment.Ref + "': у дуги обязателен 'dir' (1 — против часовой, -1 — по часовой)");
+        }
+        else
+        {
+          if (string.IsNullOrEmpty(segment.Center))
+            record.Errors.Add("сегмент '" + segment.Ref + "': у окружности обязателен 'center'");
+
+          if (!string.IsNullOrEmpty(segment.Center) && !pointRefs.Contains(segment.Center))
+            record.Errors.Add("сегмент '" + segment.Ref + "' ссылается на несуществующий центр '" + segment.Center + "'");
+
+          if (segment.Radius <= 0d)
+            record.Errors.Add("сегмент '" + segment.Ref + "': у окружности 'radius' должен быть больше нуля");
+        }
       }
 
       foreach (CadSketchConstraint constraint in sketch.Constraints)

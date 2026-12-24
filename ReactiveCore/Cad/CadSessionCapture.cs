@@ -1170,12 +1170,34 @@ namespace Velum.ReactiveCore
       }
 
       var built = new CadSketchDsl { Plane = plane };
-      int segmentOrdinal = 0;
+      int lineOrdinal = 0;
+      int arcOrdinal = 0;
+      int circleOrdinal = 0;
+
+      // Пары «линейный сегмент SolidWorks → ref в DSL» для ограничений горизонталь/вертикаль:
+      // индексировать по позиции в полном списке сегментов нельзя, потому что в DSL
+      // попадают не все (вспомогательная геометрия и дуги/окружности отфильтрованы).
+      var lineRefs = new List<KeyValuePair<SketchSegment, string>>();
 
       foreach (object item in segments)
       {
         var segment = item as SketchSegment;
         if (segment == null)
+          continue;
+
+        // Вспомогательная геометрия (например, окружность, которую SolidWorks создаёт
+        // внутри многоугольника) в лог не пишется: реплей её не воспроизводит.
+        bool construction = false;
+        try
+        {
+          construction = segment.ConstructionGeometry;
+        }
+        catch
+        {
+          construction = false;
+        }
+
+        if (construction)
           continue;
 
         int kind;
@@ -1188,50 +1210,133 @@ namespace Velum.ReactiveCore
           continue;
         }
 
-        // MVP контракта (§3.3) — только отрезки: дуги/сплайны в лог не пишутся,
-        // иначе реплей не сможет их воспроизвести и сессия станет нечитаемой.
-        if (kind != (int)swSketchSegments_e.swSketchLINE)
-          continue;
-
-        var line = segment as SketchLine;
-        if (line == null)
-          continue;
-
-        double startX;
-        double startY;
-        double endX;
-        double endY;
-        if (!TryGetSketchPointMm(line.GetStartPoint2() as SketchPoint, out startX, out startY)
-            || !TryGetSketchPointMm(line.GetEndPoint2() as SketchPoint, out endX, out endY))
-          continue;
-
-        string startRef = PointRef(points, pointOrder, startX, startY, ref pointOrdinal);
-        string endRef = PointRef(points, pointOrder, endX, endY, ref pointOrdinal);
-        if (!points.ContainsKey(startRef))
+        if (kind == (int)swSketchSegments_e.swSketchLINE)
         {
-          points[startRef] = new CadSketchPoint { Ref = startRef, X = startX, Y = startY };
-          pointOrder.Add(startRef);
+          var line = segment as SketchLine;
+          if (line == null)
+            continue;
+
+          double startX;
+          double startY;
+          double endX;
+          double endY;
+          if (!TryGetSketchPointMm(line.GetStartPoint2() as SketchPoint, out startX, out startY)
+              || !TryGetSketchPointMm(line.GetEndPoint2() as SketchPoint, out endX, out endY))
+            continue;
+
+          string startRef = PointRef(points, pointOrder, startX, startY, ref pointOrdinal);
+          string endRef = PointRef(points, pointOrder, endX, endY, ref pointOrdinal);
+          EnsurePoint(points, pointOrder, startRef, startX, startY);
+          EnsurePoint(points, pointOrder, endRef, endX, endY);
+
+          string lineRef = "l" + (lineOrdinal + 1).ToString("D1", CultureInfo.InvariantCulture);
+          built.Segments.Add(new CadSketchSegment
+          {
+            Ref = lineRef,
+            Kind = CadSegmentKind.Line,
+            Start = startRef,
+            End = endRef
+          });
+          lineRefs.Add(new KeyValuePair<SketchSegment, string>(segment, lineRef));
+          lineOrdinal++;
+          continue;
         }
 
-        if (!points.ContainsKey(endRef))
+        if (kind == (int)swSketchSegments_e.swSketchARC)
         {
-          points[endRef] = new CadSketchPoint { Ref = endRef, X = endX, Y = endY };
-          pointOrder.Add(endRef);
+          var arc = segment as SketchArc;
+          if (arc == null)
+            continue;
+
+          double centerX;
+          double centerY;
+          if (!TryGetSketchPointMm(arc.GetCenterPoint2() as SketchPoint, out centerX, out centerY))
+            continue;
+
+          bool isCircle;
+          try
+          {
+            isCircle = arc.IsCircle() != 0;
+          }
+          catch
+          {
+            isCircle = false;
+          }
+
+          string centerRef = PointRef(points, pointOrder, centerX, centerY, ref pointOrdinal);
+          EnsurePoint(points, pointOrder, centerRef, centerX, centerY);
+
+          if (isCircle)
+          {
+            double radiusMm;
+            try
+            {
+              radiusMm = arc.GetRadius() * 1000d;
+            }
+            catch
+            {
+              continue;
+            }
+
+            if (radiusMm <= 0d || double.IsNaN(radiusMm) || double.IsInfinity(radiusMm))
+              continue;
+
+            built.Segments.Add(new CadSketchSegment
+            {
+              Ref = "c" + (circleOrdinal + 1).ToString("D1", CultureInfo.InvariantCulture),
+              Kind = CadSegmentKind.Circle,
+              Center = centerRef,
+              Radius = radiusMm
+            });
+            circleOrdinal++;
+            continue;
+          }
+
+          double startX;
+          double startY;
+          double endX;
+          double endY;
+          if (!TryGetSketchPointMm(arc.GetStartPoint2() as SketchPoint, out startX, out startY)
+              || !TryGetSketchPointMm(arc.GetEndPoint2() as SketchPoint, out endX, out endY))
+            continue;
+
+          int direction;
+          try
+          {
+            direction = arc.GetRotationDir();
+          }
+          catch
+          {
+            continue;
+          }
+
+          if (direction == 0)
+            direction = 1;
+
+          string startRef = PointRef(points, pointOrder, startX, startY, ref pointOrdinal);
+          string endRef = PointRef(points, pointOrder, endX, endY, ref pointOrdinal);
+          EnsurePoint(points, pointOrder, startRef, startX, startY);
+          EnsurePoint(points, pointOrder, endRef, endX, endY);
+
+          built.Segments.Add(new CadSketchSegment
+          {
+            Ref = "a" + (arcOrdinal + 1).ToString("D1", CultureInfo.InvariantCulture),
+            Kind = CadSegmentKind.Arc,
+            Start = startRef,
+            End = endRef,
+            Center = centerRef,
+            Direction = direction
+          });
+          arcOrdinal++;
+          continue;
         }
 
-        built.Segments.Add(new CadSketchSegment
-        {
-          Ref = "l" + (segmentOrdinal + 1).ToString("D1", CultureInfo.InvariantCulture),
-          Kind = CadSegmentKind.Line,
-          Start = startRef,
-          End = endRef
-        });
-        segmentOrdinal++;
+        // Сплайны/эллипсы/параболы/текст в контракт реплея не входят — пропускаются.
       }
 
       if (built.Segments.Count == 0)
       {
-        error = "эскиз: ни одного отрезка (вне MVP)";
+        error = "эскиз: нет поддерживаемых примитивов (отрезки, дуги, окружности)";
         return false;
       }
 
@@ -1240,7 +1345,7 @@ namespace Velum.ReactiveCore
       foreach (string reference in pointOrder)
         built.Points.Add(points[reference]);
 
-      CaptureConstraints(segments, built);
+      CaptureConstraints(lineRefs, built);
       CaptureDimensions(sketchFeature, built, points, pointOrder);
       dsl = built;
       return true;
@@ -1496,47 +1601,26 @@ namespace Velum.ReactiveCore
     /// строго горизонтальный/вертикальный отрезок при съёме считается связанным
     /// ограничением того же вида (в DSL оно затем проставляется реплеем).
     /// </summary>
-    /// <param name="segments">Сегменты эскиза SolidWorks (полный перечень, включая не-MVP).</param>
+    /// <param name="lineRefs">Пары «отрезок SolidWorks → его <c>ref</c> в DSL».</param>
     /// <param name="dsl">DSL, куда добавляются ограничения.</param>
     /// <remarks>
-    /// Индексация по списку <c>Segments</c> DSL, а не по индексу сегмента SolidWorks:
-    /// в DSL попадают только отрезки, и индексы перечней при наличии дуг расходятся.
+    /// Ссылка берётся из пары, а не по индексу сегмента SolidWorks: в DSL попадают
+    /// не все сегменты (вспомогательная геометрия отфильтрована, дуги и окружности
+    /// лежат в общем списке <c>Segments</c>), и индексы перечней расходятся.
     /// </remarks>
-    private static void CaptureConstraints(object[] segments, CadSketchDsl dsl)
+    private static void CaptureConstraints(
+        IList<KeyValuePair<SketchSegment, string>> lineRefs,
+        CadSketchDsl dsl)
     {
       var horizontal = new CadSketchConstraint { Kind = "horizontal" };
       var vertical = new CadSketchConstraint { Kind = "vertical" };
 
-      int segmentIndex = 0;
-      foreach (object item in segments)
+      foreach (KeyValuePair<SketchSegment, string> pair in lineRefs)
       {
-        var segment = item as SketchSegment;
-        if (segment == null)
-          continue;
-
-        int kind;
-        try
-        {
-          kind = segment.GetType();
-        }
-        catch
-        {
-          continue;
-        }
-
-        if (kind != (int)swSketchSegments_e.swSketchLINE)
-          continue;
-
-        if (segmentIndex < dsl.Segments.Count)
-        {
-          string segmentRef = dsl.Segments[segmentIndex].Ref;
-          if (IsSegmentHorizontal(segment))
-            horizontal.Entities.Add(segmentRef);
-          else if (IsSegmentVertical(segment))
-            vertical.Entities.Add(segmentRef);
-        }
-
-        segmentIndex++;
+        if (IsSegmentHorizontal(pair.Key))
+          horizontal.Entities.Add(pair.Value);
+        else if (IsSegmentVertical(pair.Key))
+          vertical.Entities.Add(pair.Value);
       }
 
       if (horizontal.Entities.Count > 0)
@@ -1544,6 +1628,28 @@ namespace Velum.ReactiveCore
 
       if (vertical.Entities.Count > 0)
         dsl.Constraints.Add(vertical);
+    }
+
+    /// <summary>
+    /// Добавляет точку в словарь и порядок появления, если её ещё нет (по <c>ref</c>).
+    /// </summary>
+    /// <param name="points">Точки по <c>ref</c>.</param>
+    /// <param name="pointOrder">Порядок появления точек.</param>
+    /// <param name="pointRef">Имя точки.</param>
+    /// <param name="x">Координата X, мм.</param>
+    /// <param name="y">Координата Y, мм.</param>
+    private static void EnsurePoint(
+        IDictionary<string, CadSketchPoint> points,
+        IList<string> pointOrder,
+        string pointRef,
+        double x,
+        double y)
+    {
+      if (points.ContainsKey(pointRef))
+        return;
+
+      points[pointRef] = new CadSketchPoint { Ref = pointRef, X = x, Y = y };
+      pointOrder.Add(pointRef);
     }
 
     /// <summary>Проверяет, горизонтален ли отрезок (по координатам его концов).</summary>

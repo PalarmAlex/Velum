@@ -19,7 +19,7 @@ namespace Velum.ReactiveCore
     /// <summary>Сегмент ссылается на точку, которой нет в эскизе.</summary>
     internal const string MissingPoint = "contour_missing_point";
 
-    /// <summary>Примитив вне MVP (не отрезок).</summary>
+    /// <summary>Примитив не воспроизводится реплеем (неизвестный вид или неполные данные дуги/окружности).</summary>
     internal const string UnsupportedPrimitive = "contour_unsupported_primitive";
 
     /// <summary>Сегмент вырожденный: обе конечные точки совпадают.</summary>
@@ -45,7 +45,7 @@ namespace Velum.ReactiveCore
   }
 
   /// <summary>
-  /// Чистая проверка контракта замкнутости эскиза (§3.3): граф точек и отрезков обязан
+  /// Чистая проверка контракта замкнутости эскиза (§3.3): граф точек и сегментов обязан
   /// образовывать единственный связный цикл, в котором каждая точка имеет степень 2.
   /// Без COM — линкуется в тестовый проект <c>tests\Velum.ReactiveCore.Tests.csproj</c>.
   /// </summary>
@@ -53,6 +53,12 @@ namespace Velum.ReactiveCore
   /// Проверяется ДО выдавливания/выреза: разомкнутый контур — ошибка этапа с кодом,
   /// а не молчаливый пропуск. Совпадения в MVP неявные (общие <c>ref</c> точек),
   /// поэтому отдельный обход ограничений не нужен — достаточно графа сегментов.
+  /// <para>
+  /// Дуга участвует в графе как ребро (её концы — точки степени 2), а центр — служебная
+  /// точка и в степенном анализе не участвует. Окружность замкнута сама по себе и
+  /// рёбер не даёт: эскиз «только окружность» — валидный контур, а окружность вместе
+  /// с линейным контуром — несколько контуров (<see cref="CadContourErrorCodes.MultipleCycles"/>).
+  /// </para>
   /// </remarks>
   internal static class CadSketchContourRules
   {
@@ -82,11 +88,33 @@ namespace Velum.ReactiveCore
       var degree = new Dictionary<string, int>(StringComparer.Ordinal);
       var adjacency = new Dictionary<string, List<string>>(StringComparer.Ordinal);
 
+      // Центры дуг и окружностей — служебные точки: в графе контура они не участвуют
+      // (у дуги центр задаёт кривизну, у окружности — отдельный замкнутый контур).
+      var centerPoints = new HashSet<string>(StringComparer.Ordinal);
+      int edgeCount = 0;
+      int circleCount = 0;
+
       foreach (CadSketchSegment segment in sketch.Segments)
       {
-        if (segment.Kind != CadSegmentKind.Line)
+        if (segment.Kind == CadSegmentKind.Unknown)
         {
           result.Errors.Add(CadContourErrorCodes.UnsupportedPrimitive);
+          continue;
+        }
+
+        if (!string.IsNullOrEmpty(segment.Center))
+          centerPoints.Add(segment.Center);
+
+        if (segment.Kind == CadSegmentKind.Circle)
+        {
+          // Окружность замкнута сама по себе: отдельный контур, рёбер в графе не даёт.
+          if (string.IsNullOrEmpty(segment.Center) || segment.Radius <= 0d)
+          {
+            result.Errors.Add(CadContourErrorCodes.UnsupportedPrimitive);
+            continue;
+          }
+
+          circleCount++;
           continue;
         }
 
@@ -106,10 +134,14 @@ namespace Velum.ReactiveCore
         AddEdge(adjacency, segment.End, segment.Start);
         IncrementDegree(degree, segment.Start);
         IncrementDegree(degree, segment.End);
+        edgeCount++;
       }
 
       foreach (string pointRef in points)
       {
+        if (centerPoints.Contains(pointRef))
+          continue;
+
         int value;
         degree.TryGetValue(pointRef, out value);
         if (value != 2)
@@ -125,9 +157,24 @@ namespace Velum.ReactiveCore
         return result;
       }
 
+      // Окружность — самостоятельный замкнутый контур. Смешение с рёберным контуром
+      // (например, пластина с отверстием) — это несколько контуров.
+      if (circleCount > 0)
+      {
+        if (circleCount == 1 && edgeCount == 0)
+        {
+          result.ClosedContourOk = true;
+          return result;
+        }
+
+        result.Errors.Add(CadContourErrorCodes.MultipleCycles);
+        result.ClosedContourOk = false;
+        return result;
+      }
+
       // Единственный цикл: обход от произвольной точки обязан вернуться в неё и
       // исчерпать все сегменты. Любое отклонение = ветвление или несколько контуров.
-      if (sketch.Segments.Count == 0 || points.Count == 0)
+      if (edgeCount == 0 || points.Count == 0)
       {
         result.Errors.Add(CadContourErrorCodes.NotClosed);
         result.ClosedContourOk = false;
@@ -137,7 +184,7 @@ namespace Velum.ReactiveCore
       string start = null;
       foreach (CadSketchPoint point in sketch.Points)
       {
-        if (!string.IsNullOrEmpty(point.Ref))
+        if (!string.IsNullOrEmpty(point.Ref) && !centerPoints.Contains(point.Ref))
         {
           start = point.Ref;
           break;
@@ -149,7 +196,7 @@ namespace Velum.ReactiveCore
       string previous = null;
       int guard = 0;
 
-      while (guard++ <= sketch.Segments.Count + 1)
+      while (guard++ <= edgeCount + 1)
       {
         List<string> neighbours;
         if (!adjacency.TryGetValue(current, out neighbours))
@@ -179,7 +226,7 @@ namespace Velum.ReactiveCore
           break;
       }
 
-      if (!string.Equals(current, start, StringComparison.Ordinal) || used.Count != sketch.Segments.Count)
+      if (!string.Equals(current, start, StringComparison.Ordinal) || used.Count != edgeCount)
       {
         result.Errors.Add(CadContourErrorCodes.MultipleCycles);
         result.ClosedContourOk = false;

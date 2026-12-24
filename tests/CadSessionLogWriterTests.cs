@@ -127,6 +127,48 @@ namespace Velum.ReactiveCore.Tests
     }
 
     [Fact]
+    public void AppendOperation_RoundTrip_KeepsArcAndCircleSegments()
+    {
+      // Дуга и окружность обязаны дожить до файла и разбора: центр/радиус/направление —
+      // часть контракта реплея, а не служебные поля.
+      string folder = NewTempFolder();
+      CadSessionLogWriter writer = StartSession(folder);
+
+      var record = new CadLogRecord { Op = "sketch.create", Plane = "front", Source = "human" };
+      record.Sketch = new CadSketchDsl { Id = "sk_001", Plane = "front" };
+      record.Sketch.Points.Add(new CadSketchPoint { Ref = "p1", X = 0d, Y = 0d });
+      record.Sketch.Points.Add(new CadSketchPoint { Ref = "p2", X = 10d, Y = 0d });
+      record.Sketch.Points.Add(new CadSketchPoint { Ref = "p3", X = 5d, Y = 8.66d });
+      record.Sketch.Segments.Add(new CadSketchSegment
+      {
+        Ref = "a1",
+        Kind = CadSegmentKind.Arc,
+        Start = "p1",
+        End = "p2",
+        Center = "p3",
+        Direction = -1
+      });
+      record.Sketch.Segments.Add(new CadSketchSegment
+      {
+        Ref = "c1",
+        Kind = CadSegmentKind.Circle,
+        Center = "p1",
+        Radius = 12.5d
+      });
+
+      writer.AppendOperation(record);
+
+      CadParseResult parsed = CadLogParser.ParseFile(writer.FilePath);
+      CadSketchDsl sketch = parsed.Operations.Single().Sketch;
+
+      Assert.Equal(CadSegmentKind.Arc, sketch.Segments[0].Kind);
+      Assert.Equal("p3", sketch.Segments[0].Center);
+      Assert.Equal(-1, sketch.Segments[0].Direction);
+      Assert.Equal(CadSegmentKind.Circle, sketch.Segments[1].Kind);
+      Assert.Equal(12.5d, sketch.Segments[1].Radius, 12);
+    }
+
+    [Fact]
     public void AppendOperation_RoundTrip_KeepsFingerprint()
     {
       string folder = NewTempFolder();

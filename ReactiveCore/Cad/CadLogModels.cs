@@ -78,9 +78,16 @@ namespace Velum.ReactiveCore
   }
 
   /// <summary>
-  /// Сегмент эскиза. В MVP — только отрезки (<see cref="CadSegmentKind.Line"/>);
-  /// окружности, дуги и сплайны за пределами MVP (§3.3).
+  /// Сегмент эскиза: отрезок (<see cref="CadSegmentKind.Line"/>), дуга
+  /// (<see cref="CadSegmentKind.Arc"/>), окружность (<see cref="CadSegmentKind.Circle"/>)
+  /// или многоугольник, разложенный на отрезки.
   /// </summary>
+  /// <remarks>
+  /// Многоугольник в SolidWorks — это набор отрезков (плюс вспомогательная окружность),
+  /// поэтому отдельного вида у него нет: он приходит в логе как несколько
+  /// <see cref="CadSegmentKind.Line"/>. Дуга и окружность в SolidWorks — один сегмент
+  /// <c>swSketchARC</c>; окружность отличается тем, что замкнута (центр + радиус).
+  /// </remarks>
   internal sealed class CadSketchSegment
   {
     /// <summary>Имя сегмента в логе (<c>l1</c>, <c>l2</c>, …).</summary>
@@ -89,21 +96,43 @@ namespace Velum.ReactiveCore
     /// <summary>Вид примитива.</summary>
     public CadSegmentKind Kind { get; set; }
 
-    /// <summary><c>ref</c> начальной точки.</summary>
+    /// <summary><c>ref</c> начальной точки (для <c>line</c> и <c>arc</c>).</summary>
     public string Start { get; set; }
 
-    /// <summary><c>ref</c> конечной точки.</summary>
+    /// <summary><c>ref</c> конечной точки (для <c>line</c> и <c>arc</c>).</summary>
     public string End { get; set; }
+
+    /// <summary>
+    /// <c>ref</c> центра дуги/окружности; у отрезка пустая строка. Центр — служебная точка:
+    /// в проверке замкнутости контура (<see cref="CadSketchContourRules"/>) он не участвует.
+    /// </summary>
+    public string Center { get; set; }
+
+    /// <summary>Радиус в мм (для <c>circle</c>); у остальных видов — 0.</summary>
+    public double Radius { get; set; }
+
+    /// <summary>
+    /// Направление обхода дуги (<c>1</c> — против часовой, <c>-1</c> — по часовой), значение
+    /// из <c>ISketchArc.GetRotationDir</c>; передаётся в <c>ISketchManager.CreateArc</c> без
+    /// изменений. У остальных видов — 0.
+    /// </summary>
+    public int Direction { get; set; }
   }
 
-  /// <summary>Вид примитива эскиза. MVP — только <see cref="Line"/>.</summary>
+  /// <summary>Вид примитива эскиза.</summary>
   internal enum CadSegmentKind
   {
     /// <summary>Неизвестный вид (нарушение контракта DSL).</summary>
     Unknown = 0,
 
     /// <summary>Отрезок.</summary>
-    Line = 1
+    Line = 1,
+
+    /// <summary>Дуга (центр + начало + конец + направление).</summary>
+    Arc = 2,
+
+    /// <summary>Окружность (центр + радиус).</summary>
+    Circle = 3
   }
 
   /// <summary>

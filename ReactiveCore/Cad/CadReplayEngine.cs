@@ -781,42 +781,17 @@ namespace Velum.ReactiveCore
       {
         foreach (CadSketchSegment segment in dsl.Segments)
         {
-          double[] start;
-          double[] end;
-          if (!pointCoords.TryGetValue(segment.Start, out start) || !pointCoords.TryGetValue(segment.End, out end))
-          {
-            error = "отрезок '" + segment.Ref + "' ссылается на неизвестную точку";
-            return false;
-          }
-
-          if (CadReplayGeometryRules.IsDegenerateSegment(
-                  start[0], start[1], 0d, end[0], end[1], 0d,
-                  CadReplayGeometryRules.DegenerateSegmentToleranceMeters))
-          {
-            error = "отрезок '" + segment.Ref + "' вырожден (начало совпадает с концом: "
-                + FormatMillimeters(start) + ")";
-            return false;
-          }
-
-          // CreateLine поверх выделенной сущности возвращает null: после создания каждой
-          // линии SolidWorks её выделяет, поэтому выделение снимается перед каждым вызовом
-          // (эвристика E155). Активность эскиза проверяется до каждого сегмента: при
-          // неактивном эскизе CreateLine тоже молча возвращает null.
           if (sketchManager.ActiveSketch == null)
           {
-            error = "перед отрезком '" + segment.Ref + "' эскиз не активен (плоскость: " + planeName + ")";
+            error = "перед сегментом '" + segment.Ref + "' эскиз не активен (плоскость: " + planeName + ")";
             return false;
           }
 
-          doc.ClearSelection2(true);
-
-          var created = sketchManager.CreateLine(start[0], start[1], 0d, end[0], end[1], 0d) as SketchSegment;
-          if (created == null)
+          SketchSegment created;
+          string segmentError;
+          if (!TryCreateSegment(doc, sketchManager, segment, pointCoords, out created, out segmentError))
           {
-            bool stillInSketch = sketchManager.ActiveSketch != null;
-            error = "не удалось создать отрезок '" + segment.Ref + "' (" + FormatMillimeters(start)
-                + " -> " + FormatMillimeters(end) + "; эскиз активен: "
-                + (stillInSketch ? "да" : "нет") + ", плоскость: " + planeName + ")";
+            error = segmentError;
             return false;
           }
 
@@ -850,6 +825,13 @@ namespace Velum.ReactiveCore
         error = relationError;
         return false;
       }
+
+      // Привязка точки эскиза к началу координат: при AddToDB=true SolidWorks не ставит
+      // авто-привязку к origin, и эскиз остаётся недоопределённым (синим), хотя в обучении
+      // был полностью определён. Ошибка привязки не валит реплей — только предупреждение.
+      string anchorError;
+      if (!TryAnchorSketchToOrigin(doc, sketch, dsl, pointCoords, out anchorError))
+        Logger.Warning("CadReplay: привязка эскиза к началу координат — " + anchorError);
 
       string dimensionError;
       if (!TryApplyDimensions(doc, sketch, segments, pointCoords, dsl, out dimensionError))
@@ -919,6 +901,354 @@ namespace Velum.ReactiveCore
       }
 
       return true;
+    }
+
+    /// <summary>
+    /// Создаёт один сегмент эскиза по DSL: отрезок, дугу или окружность.
+    /// </summary>
+    /// <remarks>
+    /// Многоугольник отдельным видом не создаётся: в SolidWorks он и есть набор отрезков
+    /// (плюс вспомогательная окружность, которая при съёме отфильтрована), поэтому в логе
+    /// он приходит как несколько <see cref="CadSegmentKind.Line"/>.
+    /// </remarks>
+    /// <param name="doc">Документ детали.</param>
+    /// <param name="sketchManager">Менеджер эскиза (активный эскиз).</param>
+    /// <param name="segment">Сегмент DSL.</param>
+    /// <param name="pointCoords">Координаты точек DSL в метрах.</param>
+    /// <param name="created">Созданный сегмент SolidWorks.</param>
+    /// <param name="error">Текст ошибки при неудаче.</param>
+    /// <returns><c>true</c>, если сегмент создан.</returns>
+    private static bool TryCreateSegment(
+        ModelDoc2 doc,
+        SketchManager sketchManager,
+        CadSketchSegment segment,
+        IDictionary<string, double[]> pointCoords,
+        out SketchSegment created,
+        out string error)
+    {
+      created = null;
+      error = null;
+
+      switch (segment.Kind)
+      {
+        case CadSegmentKind.Line:
+          return TryCreateLineSegment(doc, sketchManager, segment, pointCoords, out created, out error);
+        case CadSegmentKind.Arc:
+          return TryCreateArcSegment(sketchManager, segment, pointCoords, out created, out error);
+        case CadSegmentKind.Circle:
+          return TryCreateCircleSegment(sketchManager, segment, pointCoords, out created, out error);
+        default:
+          error = "сегмент '" + segment.Ref + "': неизвестный вид примитива";
+          return false;
+      }
+    }
+
+    /// <summary>Создаёт отрезок эскиза (<c>ISketchManager.CreateLine</c>).</summary>
+    /// <param name="doc">Документ детали.</param>
+    /// <param name="sketchManager">Менеджер эскиза (активный эскиз).</param>
+    /// <param name="segment">Сегмент DSL.</param>
+    /// <param name="pointCoords">Координаты точек DSL в метрах.</param>
+    /// <param name="created">Созданный сегмент SolidWorks.</param>
+    /// <param name="error">Текст ошибки при неудаче.</param>
+    /// <returns><c>true</c>, если отрезок создан.</returns>
+    private static bool TryCreateLineSegment(
+        ModelDoc2 doc,
+        SketchManager sketchManager,
+        CadSketchSegment segment,
+        IDictionary<string, double[]> pointCoords,
+        out SketchSegment created,
+        out string error)
+    {
+      created = null;
+      error = null;
+
+      double[] start;
+      double[] end;
+      if (!pointCoords.TryGetValue(segment.Start, out start) || !pointCoords.TryGetValue(segment.End, out end))
+      {
+        error = "отрезок '" + segment.Ref + "' ссылается на неизвестную точку";
+        return false;
+      }
+
+      if (CadReplayGeometryRules.IsDegenerateSegment(
+              start[0], start[1], 0d, end[0], end[1], 0d,
+              CadReplayGeometryRules.DegenerateSegmentToleranceMeters))
+      {
+        error = "отрезок '" + segment.Ref + "' вырожден (начало совпадает с концом: "
+            + FormatMillimeters(start) + ")";
+        return false;
+      }
+
+      // CreateLine поверх выделенной сущности возвращает null: после создания каждой
+      // сущности SolidWorks её выделяет, поэтому выделение снимается перед каждым вызовом
+      // (эвристика E155). Активность эскиза проверяется до каждого сегмента: при
+      // неактивном эскизе CreateLine тоже молча возвращает null.
+      doc.ClearSelection2(true);
+
+      var line = sketchManager.CreateLine(start[0], start[1], 0d, end[0], end[1], 0d) as SketchSegment;
+      if (line == null)
+      {
+        bool stillInSketch = sketchManager.ActiveSketch != null;
+        error = "не удалось создать отрезок '" + segment.Ref + "' (" + FormatMillimeters(start)
+            + " -> " + FormatMillimeters(end) + "; эскиз активен: "
+            + (stillInSketch ? "да" : "нет") + ")";
+        return false;
+      }
+
+      created = line;
+      return true;
+    }
+
+    /// <summary>
+    /// Создаёт дугу эскиза (<c>ISketchManager.CreateArc</c>: центр, начало, конец, направление).
+    /// </summary>
+    /// <remarks>
+    /// Направление обхода (<see cref="CadSketchSegment.Direction"/>) сохраняется из
+    /// <c>ISketchArc.GetRotationDir</c> и передаётся в <c>CreateArc</c> без изменений:
+    /// пересчитывать его по координатам нельзя — знак зависит от того, с какой стороны
+    /// SolidWorks откладывает дугу, и ошибка повернула бы дугу в другую сторону.
+    /// </remarks>
+    /// <param name="sketchManager">Менеджер эскиза (активный эскиз).</param>
+    /// <param name="segment">Сегмент DSL.</param>
+    /// <param name="pointCoords">Координаты точек DSL в метрах.</param>
+    /// <param name="created">Созданный сегмент SolidWorks.</param>
+    /// <param name="error">Текст ошибки при неудаче.</param>
+    /// <returns><c>true</c>, если дуга создана.</returns>
+    private static bool TryCreateArcSegment(
+        SketchManager sketchManager,
+        CadSketchSegment segment,
+        IDictionary<string, double[]> pointCoords,
+        out SketchSegment created,
+        out string error)
+    {
+      created = null;
+      error = null;
+
+      double[] center;
+      double[] start;
+      double[] end;
+      if (!pointCoords.TryGetValue(segment.Center, out center)
+          || !pointCoords.TryGetValue(segment.Start, out start)
+          || !pointCoords.TryGetValue(segment.End, out end))
+      {
+        error = "дуга '" + segment.Ref + "' ссылается на неизвестную точку";
+        return false;
+      }
+
+      if (CadReplayGeometryRules.IsDegenerateSegment(
+              start[0], start[1], 0d, end[0], end[1], 0d,
+              CadReplayGeometryRules.DegenerateSegmentToleranceMeters))
+      {
+        error = "дуга '" + segment.Ref + "' вырождена (начало совпадает с концом: "
+            + FormatMillimeters(start) + ")";
+        return false;
+      }
+
+      int direction = segment.Direction == 0 ? 1 : segment.Direction;
+
+      var arc = sketchManager.CreateArc(
+          center[0], center[1], 0d,
+          start[0], start[1], 0d,
+          end[0], end[1], 0d,
+          (short)direction) as SketchSegment;
+      if (arc == null)
+      {
+        error = "не удалось создать дугу '" + segment.Ref + "' (центр: " + FormatMillimeters(center)
+            + ", начало: " + FormatMillimeters(start) + ", конец: " + FormatMillimeters(end)
+            + ", направление: " + direction + ")";
+        return false;
+      }
+
+      created = arc;
+      return true;
+    }
+
+    /// <summary>
+    /// Создаёт окружность эскиза (<c>ISketchManager.CreateCircleByRadius</c>: центр + радиус).
+    /// </summary>
+    /// <param name="sketchManager">Менеджер эскиза (активный эскиз).</param>
+    /// <param name="segment">Сегмент DSL.</param>
+    /// <param name="pointCoords">Координаты точек DSL в метрах.</param>
+    /// <param name="created">Созданный сегмент SolidWorks.</param>
+    /// <param name="error">Текст ошибки при неудаче.</param>
+    /// <returns><c>true</c>, если окружность создана.</returns>
+    private static bool TryCreateCircleSegment(
+        SketchManager sketchManager,
+        CadSketchSegment segment,
+        IDictionary<string, double[]> pointCoords,
+        out SketchSegment created,
+        out string error)
+    {
+      created = null;
+      error = null;
+
+      double[] center;
+      if (!pointCoords.TryGetValue(segment.Center, out center))
+      {
+        error = "окружность '" + segment.Ref + "' ссылается на неизвестный центр";
+        return false;
+      }
+
+      if (segment.Radius <= 0d)
+      {
+        error = "окружность '" + segment.Ref + "': радиус должен быть больше нуля";
+        return false;
+      }
+
+      double radiusMeters = CadReplayGeometryRules.ToMeters(segment.Radius);
+      var circle = sketchManager.CreateCircleByRadius(center[0], center[1], 0d, radiusMeters) as SketchSegment;
+      if (circle == null)
+      {
+        error = "не удалось создать окружность '" + segment.Ref + "' (центр: " + FormatMillimeters(center)
+            + ", радиус: " + segment.Radius.ToString("R", CultureInfo.InvariantCulture) + ")";
+        return false;
+      }
+
+      created = circle;
+      return true;
+    }
+
+    /// <summary>
+    /// Сцепляет точки эскиза, которые в обучении были у нуля (<see cref="CadReplayGeometryRules.OriginAnchorToleranceMm"/>),
+    /// с началом координат ограничением <c>sgCOINCIDENT</c>: при <c>AddToDB=true</c> SolidWorks
+    /// не ставит авто-привязку к origin, поэтому без этого шага эскиз реплея остаётся
+    /// недоопределённым (синим), хотя в обучении был полностью определён.
+    /// </summary>
+    /// <remarks>
+    /// Точки берутся из эскиза SolidWorks по координатам DSL (<see cref="FindSketchPoint"/>),
+    /// начало координат — по имени <see cref="CadReplayGeometryRules.OriginPointName"/>
+    /// (приём макросов SolidWorks, <c>SelectByID2</c> с типом
+    /// <see cref="CadReplayGeometryRules.OriginPointSelectionType"/>). Повторные совпадающие
+    /// точки пропускаются: у них один и тот же <c>SketchPoint</c> в эскизе.
+    /// <para>
+    /// Неудача привязки не считается сбоем реплея (вызывается только предупреждением):
+    /// геометрия построена, недоопределённость эскиза фиксируется в <c>dofOk</c>.
+    /// </para>
+    /// </remarks>
+    /// <param name="doc">Документ детали.</param>
+    /// <param name="sketch">Активный эскиз.</param>
+    /// <param name="dsl">DSL эскиза (точки в мм).</param>
+    /// <param name="pointCoords">Координаты точек в метрах по <c>ref</c> лога.</param>
+    /// <param name="error">Текст ошибки при неудаче.</param>
+    /// <returns><c>true</c>, если привязка выполнена или привязывать нечего.</returns>
+    private static bool TryAnchorSketchToOrigin(
+        ModelDoc2 doc,
+        Sketch sketch,
+        CadSketchDsl dsl,
+        IDictionary<string, double[]> pointCoords,
+        out string error)
+    {
+      error = null;
+
+      IList<string> anchors = CadReplayGeometryRules.FindOriginAnchorPoints(
+          dsl.Points,
+          CadReplayGeometryRules.OriginAnchorToleranceMm);
+
+      if (anchors.Count == 0)
+        return true;
+
+      var anchored = new List<double[]>();
+      ModelDocExtension extension = doc.Extension;
+
+      foreach (string anchorRef in anchors)
+      {
+        double[] coords;
+        if (!pointCoords.TryGetValue(anchorRef ?? string.Empty, out coords))
+          continue;
+
+        if (IsAlreadyAnchored(anchored, coords))
+          continue;
+
+        SketchPoint anchorPoint = FindSketchPoint(sketch, coords[0], coords[1]);
+        if (anchorPoint == null)
+        {
+          Logger.Warning("CadReplay: точка '" + anchorRef + "' не найдена в эскизе — привязка к origin пропущена");
+          continue;
+        }
+
+        doc.ClearSelection2(true);
+        if (!anchorPoint.Select2(false, 0))
+        {
+          Logger.Warning("CadReplay: точка '" + anchorRef + "' не выделилась — привязка к origin пропущена");
+          continue;
+        }
+
+        if (extension == null
+            || !extension.SelectByID2(
+                CadReplayGeometryRules.OriginPointName,
+                CadReplayGeometryRules.OriginPointSelectionType,
+                0d, 0d, 0d, true, 0, null, 0))
+        {
+          Logger.Warning("CadReplay: начало координат не выделилось — привязка точки '" + anchorRef + "' пропущена");
+          doc.ClearSelection2(true);
+          continue;
+        }
+
+        if (!TryAddCoincidentConstraint(doc, anchorRef, out error))
+          return false;
+
+        anchored.Add(coords);
+      }
+
+      return true;
+    }
+
+    /// <summary>
+    /// Проверка, что точка с такими координатами уже была сцеплена с началом координат.
+    /// </summary>
+    /// <param name="anchored">Координаты уже привязанных точек, метры.</param>
+    /// <param name="coords">Координаты проверяемой точки, метры.</param>
+    /// <returns><c>true</c>, если точка уже привязана.</returns>
+    private static bool IsAlreadyAnchored(IList<double[]> anchored, double[] coords)
+    {
+      foreach (double[] anchoredCoords in anchored)
+      {
+        if (Math.Abs(anchoredCoords[0] - coords[0]) <= 1e-9
+            && Math.Abs(anchoredCoords[1] - coords[1]) <= 1e-9)
+          return true;
+      }
+
+      return false;
+    }
+
+    /// <summary>
+    /// Ставит ограничение совпадения по текущему выделению (точка эскиза + начало координат).
+    /// </summary>
+    /// <param name="doc">Документ детали.</param>
+    /// <param name="anchorRef">Имя точки из лога (для текста ошибки).</param>
+    /// <param name="error">Текст ошибки при неудаче.</param>
+    /// <returns><c>true</c>, если команда выполнена.</returns>
+    /// <remarks>
+    /// <c>ISketchRelationManager.AddRelation</c> на API-созданном эскизе в этой связке
+    /// (PIA 32.x / SW 2019) даёт <c>AccessViolationException</c> (случай 98
+    /// <c>DEBUG_CASEBOOK_3.md</c>), поэтому ограничение ставится штатной командой
+    /// <c>IModelDoc2.SketchAddConstraints</c> по выделенным точкам — как в записанном макросе.
+    /// Вызов помечен <see cref="HandleProcessCorruptedStateExceptionsAttribute"/>, AV/SEH ловятся.
+    /// </remarks>
+    [HandleProcessCorruptedStateExceptions]
+    [SecurityCritical]
+    private static bool TryAddCoincidentConstraint(ModelDoc2 doc, string anchorRef, out string error)
+    {
+      error = null;
+
+      try
+      {
+        doc.SketchAddConstraints(CadReplayGeometryRules.CoincidentConstraintCommand);
+        doc.ClearSelection2(true);
+        return true;
+      }
+      catch (AccessViolationException ex)
+      {
+        Logger.Warning("Velum CadReplay SketchAddConstraints AV sgCOINCIDENT ref=" + anchorRef + ": " + ex.Message);
+        error = "привязка к началу координат вызвала AccessViolation для точки '" + anchorRef + "'";
+        return false;
+      }
+      catch (SEHException ex)
+      {
+        Logger.Warning("Velum CadReplay SketchAddConstraints SEH sgCOINCIDENT ref=" + anchorRef + ": " + ex.Message);
+        error = "привязка к началу координат вызвала SEH для точки '" + anchorRef + "'";
+        return false;
+      }
     }
 
     /// <summary>
