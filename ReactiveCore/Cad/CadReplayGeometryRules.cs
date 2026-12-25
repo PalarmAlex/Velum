@@ -119,6 +119,23 @@ namespace Velum.ReactiveCore
     internal const int EqualRelationTypeCode = 14;
 
     /// <summary>
+    /// Тип relation'а «совпадение» в координатах <c>GetRelationType</c>
+    /// (<c>swConstraintType_e.swConstraintType_COINCIDENT = 9</c>): точка, совмещённая
+    /// с началом координат (случай 145 — точка у нуля пластины-многогранника не
+    /// привязывалась к origin, потому что <c>CaptureSketchRelations</c> снимал только
+    /// Tangent/Midpoint и coincident терялся).
+    /// </summary>
+    internal const int CoincidentRelationTypeCode = 9;
+
+    /// <summary>
+    /// Внутренний тип ограничения «совпадение» для <see cref="ResolveConstraintCommand"/>
+    /// (команда <see cref="CoincidentConstraintCommand"/>; в <c>swSketchFullyDefineRelationType_e</c>
+    /// совпадению соответствует <c>Coincident = 512</c>, но для <c>SketchAddConstraints</c>
+    /// тип не нужен — нужна строка команды).
+    /// </summary>
+    internal const int CoincidentConstraintType = 16;
+
+    /// <summary>
     /// Количество целей, которые SolidWorks требует для ограничения «средняя точка»
     /// (отрезок + точка; при съёме точка может быть началом координат — токен
     /// <see cref="OriginEntityToken"/>).
@@ -250,6 +267,21 @@ namespace Velum.ReactiveCore
     /// к ДВУМ параллельным отрезкам, а не к одному; цель — <c>ref</c> двух отрезков).
     /// </summary>
     internal const string LineDistanceDimensionKind = "line_distance";
+
+    /// <summary>
+    /// Вид размера «угловой размер» в DSL эскиза (случай 145: оператор проставил угловые
+    /// размеры на непараллельных отрезках пластины-многогранника; SolidWorks отдаёт их
+    /// как <c>swDimensionParamTypeDoubleAngular = 1</c>, <c>SystemValue</c> — в радианах,
+    /// в DSL значение хранится в градусах).
+    /// </summary>
+    internal const string AngleDimensionKind = "angle";
+
+    /// <summary>
+    /// Вид размера «расстояние от точки до отрезка» в DSL эскиза (случай 145: линейный
+    /// размер привязан SolidWorks к паре «точка + отрезок» — attached =
+    /// <c>SketchPoint</c> + <c>SketchLine</c>; цель — <c>ref</c> точки и <c>ref</c> отрезка).
+    /// </summary>
+    internal const string PointLineDistanceDimensionKind = "point_line_distance";
 
     /// <summary>Тип связанной сущности SolidWorks: точка эскиза (<c>ISketchPoint</c>).</summary>
     internal const int AttachedPointKind = 0;
@@ -634,6 +666,8 @@ namespace Velum.ReactiveCore
         relationType = TangentConstraintType;
       else if (string.Equals(kind, "midpoint", StringComparison.OrdinalIgnoreCase))
         relationType = MidpointConstraintType;
+      else if (string.Equals(kind, "coincident", StringComparison.OrdinalIgnoreCase))
+        relationType = CoincidentConstraintType;
       else
       {
         error = "неизвестное ограничение: " + kind;
@@ -679,6 +713,9 @@ namespace Velum.ReactiveCore
 
       if (relationType == MidpointConstraintType)
         return MidpointConstraintCommand;
+
+      if (relationType == CoincidentConstraintType)
+        return CoincidentConstraintCommand;
 
       return null;
     }
@@ -978,6 +1015,28 @@ namespace Velum.ReactiveCore
         }
       }
 
+      // Точка + отрезок (случай 145): линейный размер «расстояние от точки до отрезка»
+      // привязан SolidWorks к паре точка+отрезок (живой лог s_20261225_0920:
+      // attached=SketchPoint(67.647, 15), SketchLine(0, 0) -> 50, 0), value=15 мм).
+      // Раньше такая пара не распознавалась и размер терялся. Цель — ref точки и
+      // ref отрезка (порядок attached-сущностей не важен).
+      bool pointFirst = attachedKinds[0] == AttachedPointKind && attachedKinds[1] == AttachedLineKind;
+      bool lineFirst = attachedKinds[0] == AttachedLineKind && attachedKinds[1] == AttachedPointKind;
+      if ((pointFirst || lineFirst) && attachedPoints != null && attachedPoints.Count >= 2)
+      {
+        double[] pointCoords = pointFirst ? attachedPoints[0] : attachedPoints[1];
+        double[] lineCoords = pointFirst ? attachedPoints[1] : attachedPoints[0];
+        string pointRef = FindPointRefByCoords(pointCoords, points);
+        string lineRef = FindLineRefByEnds(lineCoords, segments, points);
+        if (!string.IsNullOrEmpty(pointRef) && !string.IsNullOrEmpty(lineRef))
+        {
+          kind = PointLineDistanceDimensionKind;
+          targets.Add(pointRef);
+          targets.Add(lineRef);
+          return true;
+        }
+      }
+
       // Иначе — ищем отрезок, концы которого совпадают со связанными точками
       // (в любом порядке). Дуги/окружности как цель не распознаются: у них нет
       // линейного размера в DSL-контракте MVP.
@@ -1026,6 +1085,69 @@ namespace Velum.ReactiveCore
       }
 
       return false;
+    }
+
+    /// <summary>
+    /// Распознаёт угловой размер (<see cref="AngleDimensionKind"/>): две связанные
+    /// линейные сущности, не являющиеся одной и той же (случай 145: оператор проставил
+    /// угловые размеры на непараллельных отрезках пластины-многогранника; SolidWorks
+    /// отдаёт их как <c>swDimensionParamTypeDoubleAngular = 1</c>). В отличие от
+    /// <c>line_distance</c> (две параллельные стороны), здесь отрезки могут быть
+    /// произвольно ориентированы — вид определяется типом размера, а не геометрией.
+    /// </summary>
+    /// <param name="segments">Сегменты DSL (рассматриваются только отрезки).</param>
+    /// <param name="attachedKinds">Типы связанных сущностей (ожидается две линии).</param>
+    /// <param name="attachedPoints">Координаты концов отрезков <c>[startX, startY, endX, endY]</c>.</param>
+    /// <param name="points">Точки DSL по <c>ref</c>.</param>
+    /// <param name="targets">Цели — <c>ref</c> двух отрезков DSL.</param>
+    /// <returns><c>true</c>, если вид распознан.</returns>
+    internal static bool TryResolveAngleDimensionKind(
+        IList<CadSketchSegment> segments,
+        IList<int> attachedKinds,
+        IList<double[]> attachedPoints,
+        IDictionary<string, CadSketchPoint> points,
+        out IList<string> targets)
+    {
+      targets = new List<string>();
+
+      if (attachedKinds == null || attachedKinds.Count != 2
+          || attachedKinds[0] != AttachedLineKind || attachedKinds[1] != AttachedLineKind)
+        return false;
+
+      if (attachedPoints == null || attachedPoints.Count < 2)
+        return false;
+
+      string ref0 = FindLineRefByEnds(attachedPoints[0], segments, points);
+      string ref1 = FindLineRefByEnds(attachedPoints[1], segments, points);
+      if (string.IsNullOrEmpty(ref0) || string.IsNullOrEmpty(ref1) || ref0 == ref1)
+        return false;
+
+      targets.Add(ref0);
+      targets.Add(ref1);
+      return true;
+    }
+
+    /// <summary>
+    /// Переводит значение углового размера из радиан (системные единицы SolidWorks,
+    /// <c>IDimension.SystemValue</c> для <c>swDimensionParamTypeDoubleAngular</c>) в градусы
+    /// — в DSL угловые размеры хранятся в градусах (случай 145).
+    /// </summary>
+    /// <param name="radians">Значение в радианах.</param>
+    /// <returns>Значение в градусах.</returns>
+    internal static double RadiansToDegrees(double radians)
+    {
+      return radians * 180d / Math.PI;
+    }
+
+    /// <summary>
+    /// Переводит значение углового размера из градусов (DSL) в радианы (системные
+    /// единицы SolidWorks) при простановке размера на реплее (случай 145).
+    /// </summary>
+    /// <param name="degrees">Значение в градусах.</param>
+    /// <returns>Значение в радианах.</returns>
+    internal static double DegreesToRadians(double degrees)
+    {
+      return degrees * Math.PI / 180d;
     }
 
     /// <summary>

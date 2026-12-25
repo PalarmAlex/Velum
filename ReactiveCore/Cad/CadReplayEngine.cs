@@ -872,7 +872,7 @@ namespace Velum.ReactiveCore
       }
 
       string relationError;
-      if (!TryApplyConstraints(doc, segments, dsl, out relationError))
+      if (!TryApplyConstraints(doc, sketch, segments, pointCoords, dsl, out relationError))
       {
         ExitSketch(doc);
         error = relationError;
@@ -914,15 +914,19 @@ namespace Velum.ReactiveCore
       return true;
     }
 
-    /// <summary>Применяет ограничения эскиза (горизонталь/вертикаль) к сегментам.</summary>
+    /// <summary>Применяет ограничения эскиза (горизонталь/вертикаль/совпадение) к сущностям эскиза.</summary>
     /// <param name="doc">Документ детали.</param>
+    /// <param name="sketch">Активный эскиз (нужен для поиска точек при <c>coincident</c>).</param>
     /// <param name="segments">Сегменты по <c>ref</c> лога.</param>
+    /// <param name="pointCoords">Координаты точек в метрах по <c>ref</c> лога.</param>
     /// <param name="dsl">DSL эскиза.</param>
     /// <param name="error">Текст ошибки при неудаче.</param>
     /// <returns><c>true</c>, если все ограничения применены.</returns>
     private static bool TryApplyConstraints(
         ModelDoc2 doc,
+        Sketch sketch,
         IDictionary<string, SketchSegment> segments,
+        IDictionary<string, double[]> pointCoords,
         CadSketchDsl dsl,
         out string error)
     {
@@ -944,6 +948,24 @@ namespace Velum.ReactiveCore
         {
           error = constraintError;
           return false;
+        }
+
+        if (relationType == CadReplayGeometryRules.CoincidentConstraintType)
+        {
+          // Совпадение точки с началом координат (случай 145): DSL-пара [origin, ref
+          // точки]. Точка ищется по координатам в созданном эскизе, origin — SelectByID2;
+          // далее одна команда sgCOINCIDENT (TryAnchorSketchToOrigin покрывает только
+          // точки, у которых в DSL нет явного совпадения — см. TryApplyCoincidentToOrigin).
+          if (targets.Count != 2)
+          {
+            error = "ограничение '" + constraint.Kind + "': ожидается ровно 2 сущности";
+            return false;
+          }
+
+          if (!TryApplyCoincidentToOrigin(doc, sketch, targets, pointCoords, constraint.Kind, out error))
+            return false;
+
+          continue;
         }
 
         if (relationType == CadReplayGeometryRules.EqualConstraintType
@@ -1318,6 +1340,11 @@ namespace Velum.ReactiveCore
 
       foreach (string anchorRef in anchors)
       {
+        // Совпадение с origin уже применено из DSL (случай 145) — повторная привязка
+        // не нужна и только добавила бы дубль relation'а.
+        if (HasCoincidentWithOrigin(dsl, anchorRef))
+          continue;
+
         double[] coords;
         if (!pointCoords.TryGetValue(anchorRef ?? string.Empty, out coords))
           continue;
@@ -1408,6 +1435,94 @@ namespace Velum.ReactiveCore
       }
 
       return false;
+    }
+
+    /// <summary>
+    /// Есть ли в DSL ограничение «совпадение точки с началом координат»
+    /// (<c>coincident</c>, entities = [<c>origin</c>, ref точки], случай 145).
+    /// </summary>
+    /// <param name="dsl">DSL эскиза.</param>
+    /// <param name="pointRef">Ссылка на точку.</param>
+    /// <returns><c>true</c>, если ограничение есть.</returns>
+    private static bool HasCoincidentWithOrigin(CadSketchDsl dsl, string pointRef)
+    {
+      foreach (CadSketchConstraint constraint in dsl.Constraints)
+      {
+        if (!string.Equals(constraint.Kind, "coincident", StringComparison.Ordinal))
+          continue;
+
+        if (constraint.Entities.Contains(pointRef)
+            && constraint.Entities.Contains(CadReplayGeometryRules.OriginEntityToken))
+          return true;
+      }
+
+      return false;
+    }
+
+    /// <summary>
+    /// Применяет ограничение «совпадение точки с началом координат» (случай 145):
+    /// точка ищется по координатам в созданном эскизе, начало координат выделяется
+    /// <c>SelectByID2</c>, затем одна команда <c>sgCOINCIDENT</c>. Неудача выделения —
+    /// предупреждение и пропуск (привязка к origin не валит реплей).
+    /// </summary>
+    /// <param name="doc">Документ детали.</param>
+    /// <param name="sketch">Активный эскиз.</param>
+    /// <param name="targets">Сущности ограничения (<c>origin</c> и ref точки).</param>
+    /// <param name="pointCoords">Координаты точек в метрах по <c>ref</c> лога.</param>
+    /// <param name="kind">Вид ограничения из лога (для сообщения об ошибке).</param>
+    /// <param name="error">Текст ошибки при неудаче.</param>
+    /// <returns><c>true</c>, если ограничение применено или безопасно пропущено.</returns>
+    private static bool TryApplyCoincidentToOrigin(
+        ModelDoc2 doc,
+        Sketch sketch,
+        IList<string> targets,
+        IDictionary<string, double[]> pointCoords,
+        string kind,
+        out string error)
+    {
+      error = null;
+
+      string pointRef = null;
+      foreach (string target in targets)
+      {
+        if (!string.Equals(target, CadReplayGeometryRules.OriginEntityToken, StringComparison.Ordinal))
+          pointRef = target;
+      }
+
+      if (string.IsNullOrEmpty(pointRef))
+      {
+        error = "ограничение '" + kind + "': ожидается пара [origin, точка]";
+        return false;
+      }
+
+      double[] coords;
+      if (!pointCoords.TryGetValue(pointRef, out coords))
+      {
+        error = "ограничение '" + kind + "' ссылается на неизвестную точку: " + pointRef;
+        return false;
+      }
+
+      SketchPoint point = FindSketchPoint(sketch, coords[0], coords[1]);
+      if (point == null)
+      {
+        Logger.Warning("CadReplay: точка '" + pointRef + "' не найдена в эскизе — совпадение с origin пропущено");
+        return true;
+      }
+
+      doc.ClearSelection2(true);
+      if (!point.Select2(false, 0))
+      {
+        Logger.Warning("CadReplay: точка '" + pointRef + "' не выделилась — совпадение с origin пропущено");
+        return true;
+      }
+
+      if (!TrySelectOriginPoint(doc.Extension, pointRef))
+      {
+        doc.ClearSelection2(true);
+        return true;
+      }
+
+      return TryAddCoincidentConstraint(doc, pointRef, out error);
     }
 
     /// <summary>
@@ -1737,11 +1852,213 @@ namespace Velum.ReactiveCore
           continue;
         }
 
+        if (string.Equals(dimension.Kind, CadReplayGeometryRules.AngleDimensionKind, StringComparison.OrdinalIgnoreCase))
+        {
+          // Случай 145: угловой размер между двумя непараллельными отрезками.
+          // В DSL значение хранится в градусах; SystemValue углового размера — в радианах.
+          if (dimension.Targets.Count != 2)
+          {
+            error = "размер '" + dimension.Ref + "': angle требует два отрезка";
+            return false;
+          }
+
+          SketchSegment segA;
+          SketchSegment segB;
+          if (!segments.TryGetValue(dimension.Targets[0] ?? string.Empty, out segA)
+              || !segments.TryGetValue(dimension.Targets[1] ?? string.Empty, out segB))
+          {
+            error = "размер '" + dimension.Ref + "' ссылается на неизвестный отрезок";
+            return false;
+          }
+
+          double[] aStart;
+          double[] aEnd;
+          double[] bStart;
+          double[] bEnd;
+          if (!pointCoords.TryGetValue(FindSegmentStart(dsl, dimension.Targets[0]), out aStart)
+              || !pointCoords.TryGetValue(FindSegmentEnd(dsl, dimension.Targets[0]), out aEnd)
+              || !pointCoords.TryGetValue(FindSegmentStart(dsl, dimension.Targets[1]), out bStart)
+              || !pointCoords.TryGetValue(FindSegmentEnd(dsl, dimension.Targets[1]), out bEnd))
+          {
+            error = "размер '" + dimension.Ref + "': у отрезков не найдены концевые точки";
+            return false;
+          }
+
+          double valueRadians = CadReplayGeometryRules.DegreesToRadians(valueMm);
+          if (!TryAddAngleDimension(
+                  doc, segA, segB, aStart, aEnd, bStart, bEnd,
+                  dimension.Ref, valueRadians, out error))
+            return false;
+
+          continue;
+        }
+
+        if (string.Equals(dimension.Kind, CadReplayGeometryRules.PointLineDistanceDimensionKind, StringComparison.OrdinalIgnoreCase))
+        {
+          // Случай 145: расстояние от точки до отрезка. Цели — ref точки и ref отрезка
+          // (порядок не важен; SolidWorks отдаёт пару в своём порядке attached-сущностей).
+          if (dimension.Targets.Count != 2)
+          {
+            error = "размер '" + dimension.Ref + "': point_line_distance требует точку и отрезок";
+            return false;
+          }
+
+          string pointRef = null;
+          string lineRef = null;
+          foreach (string target in dimension.Targets)
+          {
+            if (pointCoords.ContainsKey(target ?? string.Empty))
+              pointRef = target;
+            else if (segments.ContainsKey(target ?? string.Empty))
+              lineRef = target;
+          }
+
+          if (string.IsNullOrEmpty(pointRef) || string.IsNullOrEmpty(lineRef))
+          {
+            error = "размер '" + dimension.Ref + "': point_line_distance требует точку и отрезок";
+            return false;
+          }
+
+          double[] pointCoordsMeters;
+          pointCoords.TryGetValue(pointRef, out pointCoordsMeters);
+          SketchPoint point = FindSketchPoint(sketch, pointCoordsMeters[0], pointCoordsMeters[1]);
+          if (point == null)
+          {
+            error = "размер '" + dimension.Ref + "': точка не найдена в эскизе SolidWorks";
+            return false;
+          }
+
+          SketchSegment segment = segments[lineRef];
+          double[] lineStart;
+          double[] lineEnd;
+          if (!pointCoords.TryGetValue(FindSegmentStart(dsl, lineRef), out lineStart)
+              || !pointCoords.TryGetValue(FindSegmentEnd(dsl, lineRef), out lineEnd))
+          {
+            error = "размер '" + dimension.Ref + "': у отрезка не найдены концевые точки";
+            return false;
+          }
+
+          if (!TryAddPointLineDistanceDimension(
+                  doc, point, segment, pointCoordsMeters, lineStart, lineEnd,
+                  dimension.Ref, valueMeters, out error))
+            return false;
+
+          continue;
+        }
+
         error = "неизвестный вид размера: " + dimension.Kind;
         return false;
       }
 
       return true;
+    }
+
+    /// <summary>
+    /// Создаёт угловой размер между двумя отрезками (случай 145) и задаёт его значение:
+    /// оба отрезка выделяются, затем <c>AddDimension2</c> (SolidWorks по выделению двух
+    /// непараллельных линий создаёт угловой размер), значение задаётся в радианах.
+    /// </summary>
+    /// <param name="doc">Документ детали.</param>
+    /// <param name="segA">Первый отрезок эскиза.</param>
+    /// <param name="segB">Второй отрезок эскиза.</param>
+    /// <param name="aStart">Начало отрезка A, метры.</param>
+    /// <param name="aEnd">Конец отрезка A, метры.</param>
+    /// <param name="bStart">Начало отрезка B, метры.</param>
+    /// <param name="bEnd">Конец отрезка B, метры.</param>
+    /// <param name="dimensionRef">Имя размера в логе (для сообщения об ошибке).</param>
+    /// <param name="valueRadians">Значение угла в радианах.</param>
+    /// <param name="error">Текст ошибки при неудаче.</param>
+    /// <returns><c>true</c>, если размер создан и задан.</returns>
+    private static bool TryAddAngleDimension(
+        ModelDoc2 doc,
+        SketchSegment segA,
+        SketchSegment segB,
+        double[] aStart,
+        double[] aEnd,
+        double[] bStart,
+        double[] bEnd,
+        string dimensionRef,
+        double valueRadians,
+        out string error)
+    {
+      error = null;
+      doc.ClearSelection2(true);
+      if (!segA.Select2(false, 0) || !segB.Select2(true, 0))
+      {
+        error = "размер '" + dimensionRef + "': не удалось выделить отрезки для углового размера";
+        return false;
+      }
+
+      // Точка постановки углового размера — середина между серединами отрезков.
+      double placementX = (aStart[0] + aEnd[0] + bStart[0] + bEnd[0]) / 4d;
+      double placementY = (aStart[1] + aEnd[1] + bStart[1] + bEnd[1]) / 4d;
+
+      DisplayDimension display = null;
+      try
+      {
+        display = doc.AddDimension2(placementX, placementY, 0d) as DisplayDimension;
+      }
+      catch
+      {
+        display = null;
+      }
+
+      if (display == null)
+      {
+        error = "размер '" + dimensionRef + "': AddDimension2 не создал угловой размер";
+        return false;
+      }
+
+      return TryAssignDimensionValue(display, dimensionRef, valueRadians, out error);
+    }
+
+    /// <summary>
+    /// Создаёт размер «расстояние от точки до отрезка» (случай 145) и задаёт его значение:
+    /// выделяются точка и отрезок, затем <c>AddDimension2</c>; при неудаче — горизонтальный
+    /// или вертикальный размер по направлению от точки к отрезку.
+    /// </summary>
+    /// <param name="doc">Документ детали.</param>
+    /// <param name="point">Точка эскиза.</param>
+    /// <param name="segment">Отрезок эскиза.</param>
+    /// <param name="pointCoordsMeters">Координаты точки, метры.</param>
+    /// <param name="lineStart">Начало отрезка, метры.</param>
+    /// <param name="lineEnd">Конец отрезка, метры.</param>
+    /// <param name="dimensionRef">Имя размера в логе (для сообщения об ошибке).</param>
+    /// <param name="valueMeters">Значение размера в метрах.</param>
+    /// <param name="error">Текст ошибки при неудаче.</param>
+    /// <returns><c>true</c>, если размер создан и задан.</returns>
+    private static bool TryAddPointLineDistanceDimension(
+        ModelDoc2 doc,
+        SketchPoint point,
+        SketchSegment segment,
+        double[] pointCoordsMeters,
+        double[] lineStart,
+        double[] lineEnd,
+        string dimensionRef,
+        double valueMeters,
+        out string error)
+    {
+      error = null;
+      doc.ClearSelection2(true);
+      if (!point.Select2(false, 0) || !segment.Select2(true, 0))
+      {
+        error = "размер '" + dimensionRef + "': не удалось выделить точку и отрезок";
+        return false;
+      }
+
+      double placementX = (pointCoordsMeters[0] + lineStart[0] + lineEnd[0]) / 3d;
+      double placementY = (pointCoordsMeters[1] + lineStart[1] + lineEnd[1]) / 3d;
+      int direction = CadReplayGeometryRules.ResolveDimensionDirection(
+          pointCoordsMeters[0], pointCoordsMeters[1], lineStart[0], lineStart[1]);
+
+      DisplayDimension display = TryCreateDisplayDimension(doc, placementX, placementY, direction);
+      if (display == null)
+      {
+        error = "размер '" + dimensionRef + "': AddDimension не создал размер от точки до отрезка";
+        return false;
+      }
+
+      return TryAssignDimensionValue(display, dimensionRef, valueMeters, out error);
     }
 
     /// <summary>

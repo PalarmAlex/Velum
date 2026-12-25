@@ -1418,8 +1418,9 @@ namespace Velum.ReactiveCore
           continue;
         }
 
-        // Линейные размеры: swDimensionParamTypeDoubleLinear = 0.
-        // Угловые (1) и целочисленные (2) — вне MVP контракта (§3.3).
+        // Линейные размеры: swDimensionParamTypeDoubleLinear = 0. Угловые
+        // (swDimensionParamTypeDoubleAngular = 1) поддерживаются с случая 145
+        // (вид angle, значение в градусах). Целочисленные (2) — вне MVP контракта (§3.3).
         int dimType;
         try
         {
@@ -1435,7 +1436,8 @@ namespace Velum.ReactiveCore
           continue;
         }
 
-        if (dimType != VelumTemplateUnitsRules.SwDimensionParamTypeDoubleLinear)
+        bool isAngular = dimType == VelumTemplateUnitsRules.SwDimensionParamTypeDoubleAngular;
+        if (dimType != VelumTemplateUnitsRules.SwDimensionParamTypeDoubleLinear && !isAngular)
         {
           // E196(а): пропуск без лога недопустим — линейные размеры в логе сессии
           // и без того теряются, а тип (0 — линейный, 1 — угловой, 2 — целочисленный)
@@ -1443,7 +1445,7 @@ namespace Velum.ReactiveCore
           Logger.Warning("CadSessionCapture: размер #" + (dimOrdinal + 1).ToString(CultureInfo.InvariantCulture)
               + " пропущен: тип " + dimType.ToString(CultureInfo.InvariantCulture)
               + " (ожидается линейный " + VelumTemplateUnitsRules.SwDimensionParamTypeDoubleLinear
-              + ")");
+              + " или угловой " + VelumTemplateUnitsRules.SwDimensionParamTypeDoubleAngular + ")");
 
           dispDim = sketchFeature.GetNextDisplayDimension(dispDim) as DisplayDimension;
           continue;
@@ -1452,8 +1454,11 @@ namespace Velum.ReactiveCore
         double valueMm;
         try
         {
-          // IDimension.SystemValue — в метрах (системные единицы SolidWorks).
-          valueMm = dim.SystemValue * 1000d;
+          // IDimension.SystemValue — в метрах (линейные) или радианах (угловые).
+          // Угловой размер хранится в DSL в градусах (случай 145).
+          valueMm = isAngular
+              ? CadReplayGeometryRules.RadiansToDegrees(dim.SystemValue)
+              : dim.SystemValue * 1000d;
         }
         catch (Exception ex)
         {
@@ -1528,7 +1533,21 @@ namespace Velum.ReactiveCore
 
         string targetRef;
         IList<string> targetRefs;
-        if (CadReplayGeometryRules.TryResolveDimensionKind(
+        if (isAngular)
+        {
+          // Угловой размер (случай 145): две связанные линии — вид angle, цели —
+          // ref двух отрезков (TryResolveAngleDimensionKind). TryResolveDimensionKind
+          // для пары линий вернул бы line_distance — угловой вид определяется типом
+          // размера, а не геометрией.
+          if (CadReplayGeometryRules.TryResolveAngleDimensionKind(
+                  dsl.Segments, attachedKinds, attachedPoints, points, out targetRefs))
+          {
+            kind = CadReplayGeometryRules.AngleDimensionKind;
+            distanceTargets.Clear();
+            distanceTargets.AddRange(targetRefs);
+          }
+        }
+        else if (CadReplayGeometryRules.TryResolveDimensionKind(
                 points, dsl.Segments, attachedKinds, attachedPoints,
                 out kind, out targetRef, out targetRefs))
         {
@@ -2060,13 +2079,16 @@ namespace Velum.ReactiveCore
 
         // GetRelationType возвращает swConstraintType_e, а НЕ
         // swSketchFullyDefineRelationType_e (случай 143): Tangent здесь — 6
-        // (swConstraintType_TANGENT), Midpoint — 12 (swConstraintType_ATMIDDLE).
+        // (swConstraintType_TANGENT), Midpoint — 12 (swConstraintType_ATMIDDLE),
+        // Coincident — 9 (swConstraintType_COINCIDENT, случай 145).
         // Раньше сравнивали с 8/256 и relation'ы не снимались — слепая зона съёма.
         string kind;
         if (relationType == CadReplayGeometryRules.TangentRelationTypeCode)
           kind = "tangent";
         else if (relationType == CadReplayGeometryRules.MidpointRelationTypeCode)
           kind = "midpoint";
+        else if (relationType == CadReplayGeometryRules.CoincidentRelationTypeCode)
+          kind = "coincident";
         else
           continue;
 
@@ -2089,6 +2111,33 @@ namespace Velum.ReactiveCore
           continue;
 
         var constraint = new CadSketchConstraint { Kind = kind };
+
+        if (string.Equals(kind, "coincident", StringComparison.Ordinal))
+        {
+          // Совпадение точки с началом координат (случай 145): обе сущности relation'а —
+          // SketchPoint с координатами (0, 0) (origin и точка эскиза), поэтому общий
+          // цикл ниже схлопнул бы их в один токен origin. Записываем пару [origin, ref
+          // точки DSL у нуля]: при реплее она воспроизводится sgCOINCIDENT.
+          int coincidentPointCount = 0;
+          foreach (object entity in entityList)
+          {
+            if (entity as SketchPoint != null)
+              coincidentPointCount++;
+          }
+
+          string originPointRef = FindDslPointAtOrigin(dsl.Points);
+          if (coincidentPointCount >= 2 && !string.IsNullOrEmpty(originPointRef))
+          {
+            constraint.Entities.Add(CadReplayGeometryRules.OriginEntityToken);
+            constraint.Entities.Add(originPointRef);
+            dsl.Constraints.Add(constraint);
+          }
+
+          // Иные совпадения (точка-точка) в DSL уже выражены общими точками по ref —
+          // пропускаем без предупреждения.
+          continue;
+        }
+
         foreach (object entity in entityList)
         {
           if (entity == null)
@@ -2126,6 +2175,33 @@ namespace Velum.ReactiveCore
         else
           Logger.Warning("CadSessionCapture: relation " + kind + " не сопоставлен с сегментами эскиза — пропущен");
       }
+    }
+
+    /// <summary>
+    /// Ищет <c>ref</c> точки DSL, которая находится в начале координат (в пределах
+    /// <see cref="CadReplayGeometryRules.OriginAnchorToleranceMm"/>). Нужна для съёма
+    /// relation'а <c>coincident</c> точки с origin (случай 145): в <c>GetEntities()</c>
+    /// origin и точка эскиза приходят обе как <c>SketchPoint(0, 0)</c>, и различает их
+    /// только наличие такой точки в DSL.
+    /// </summary>
+    /// <param name="points">Точки DSL.</param>
+    /// <returns><c>ref</c> точки у нуля либо пустая строка.</returns>
+    private static string FindDslPointAtOrigin(IList<CadSketchPoint> points)
+    {
+      if (points == null)
+        return string.Empty;
+
+      foreach (CadSketchPoint point in points)
+      {
+        if (point == null || string.IsNullOrEmpty(point.Ref))
+          continue;
+
+        if (Math.Abs(point.X) <= CadReplayGeometryRules.OriginAnchorToleranceMm
+            && Math.Abs(point.Y) <= CadReplayGeometryRules.OriginAnchorToleranceMm)
+          return point.Ref;
+      }
+
+      return string.Empty;
     }
 
     /// <summary>

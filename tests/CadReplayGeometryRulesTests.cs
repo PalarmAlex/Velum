@@ -833,5 +833,158 @@ namespace Velum.ReactiveCore.Tests
       Assert.Equal("sgATMIDDLE", CadReplayGeometryRules.ResolveConstraintCommand(relationType));
       Assert.Equal(2, CadReplayGeometryRules.MidpointTargetCount);
     }
+
+    [Fact]
+    public void TryResolveDimensionKind_PointAndLine_ResolvesPointLineDistance()
+    {
+      // Случай 145: линейный размер «от точки до отрезка» привязан SolidWorks к паре
+      // точка+отрезок (живой лог s_20261225_0920: attached=SketchPoint(67.647, 15),
+      // SketchLine(0, 0) -> 50, 0), value=15 мм). Раньше пара не распознавалась и
+      // размер терялся с предупреждением.
+      var points = new Dictionary<string, CadSketchPoint>
+      {
+        { "p4", new CadSketchPoint { Ref = "p4", X = 0d, Y = 0d } },
+        { "p5", new CadSketchPoint { Ref = "p5", X = 50d, Y = 0d } },
+        { "p6", new CadSketchPoint { Ref = "p6", X = 67.647d, Y = 15d } }
+      };
+      var segments = new List<CadSketchSegment>
+      {
+        new CadSketchSegment { Ref = "l1", Kind = CadSegmentKind.Line, Start = "p4", End = "p5" }
+      };
+
+      string kind;
+      string target;
+      IList<string> targets;
+      Assert.True(CadReplayGeometryRules.TryResolveDimensionKind(
+          points, segments,
+          new List<int> { 0, 2 },
+          new List<double[]> { new[] { 67.647d, 15d }, new[] { 0d, 0d, 50d, 0d } },
+          out kind, out target, out targets));
+
+      Assert.Equal(CadReplayGeometryRules.PointLineDistanceDimensionKind, kind);
+      Assert.Equal(new[] { "p6", "l1" }, targets);
+    }
+
+    [Fact]
+    public void TryResolveDimensionKind_LineAndPoint_ResolvesPointLineDistance()
+    {
+      // Случай 145: порядок attached-сущностей не важен — точка может идти второй.
+      var points = new Dictionary<string, CadSketchPoint>
+      {
+        { "p4", new CadSketchPoint { Ref = "p4", X = 0d, Y = 0d } },
+        { "p5", new CadSketchPoint { Ref = "p5", X = 50d, Y = 0d } },
+        { "p6", new CadSketchPoint { Ref = "p6", X = 67.647d, Y = 15d } }
+      };
+      var segments = new List<CadSketchSegment>
+      {
+        new CadSketchSegment { Ref = "l1", Kind = CadSegmentKind.Line, Start = "p4", End = "p5" }
+      };
+
+      string kind;
+      string target;
+      IList<string> targets;
+      Assert.True(CadReplayGeometryRules.TryResolveDimensionKind(
+          points, segments,
+          new List<int> { 2, 0 },
+          new List<double[]> { new[] { 0d, 0d, 50d, 0d }, new[] { 67.647d, 15d } },
+          out kind, out target, out targets));
+
+      Assert.Equal(CadReplayGeometryRules.PointLineDistanceDimensionKind, kind);
+      Assert.Equal(new[] { "p6", "l1" }, targets);
+    }
+
+    [Fact]
+    public void TryResolveAngleDimensionKind_TwoLines_ResolvesAngle()
+    {
+      // Случай 145: угловой размер (оператор проставил углы на непараллельных
+      // отрезках пластины-многогранника) привязан к двум отрезкам; вид определяется
+      // типом размера (swDimensionParamTypeDoubleAngular), а не геометрией — поэтому
+      // отдельное правило, а не ветка TryResolveDimensionKind (там пара линий — это
+      // line_distance).
+      var points = new Dictionary<string, CadSketchPoint>
+      {
+        { "p4", new CadSketchPoint { Ref = "p4", X = 0d, Y = 0d } },
+        { "p5", new CadSketchPoint { Ref = "p5", X = 50d, Y = 0d } },
+        { "p6", new CadSketchPoint { Ref = "p6", X = 67.647d, Y = 15d } }
+      };
+      var segments = new List<CadSketchSegment>
+      {
+        new CadSketchSegment { Ref = "l1", Kind = CadSegmentKind.Line, Start = "p4", End = "p5" },
+        new CadSketchSegment { Ref = "l2", Kind = CadSegmentKind.Line, Start = "p5", End = "p6" }
+      };
+
+      IList<string> targets;
+      Assert.True(CadReplayGeometryRules.TryResolveAngleDimensionKind(
+          segments,
+          new List<int> { 2, 2 },
+          new List<double[]> { new[] { 0d, 0d, 50d, 0d }, new[] { 50d, 0d, 67.647d, 15d } },
+          points,
+          out targets));
+
+      Assert.Equal(new[] { "l1", "l2" }, targets);
+    }
+
+    [Fact]
+    public void TryResolveAngleDimensionKind_SameLine_Fails()
+    {
+      // Случай 145: угловой размер не может быть привязан к одному и тому же отрезку
+      // дважды — вид не распознаётся.
+      var points = new Dictionary<string, CadSketchPoint>
+      {
+        { "p4", new CadSketchPoint { Ref = "p4", X = 0d, Y = 0d } },
+        { "p5", new CadSketchPoint { Ref = "p5", X = 50d, Y = 0d } }
+      };
+      var segments = new List<CadSketchSegment>
+      {
+        new CadSketchSegment { Ref = "l1", Kind = CadSegmentKind.Line, Start = "p4", End = "p5" }
+      };
+
+      IList<string> targets;
+      Assert.False(CadReplayGeometryRules.TryResolveAngleDimensionKind(
+          segments,
+          new List<int> { 2, 2 },
+          new List<double[]> { new[] { 0d, 0d, 50d, 0d }, new[] { 0d, 0d, 50d, 0d } },
+          points,
+          out targets));
+      Assert.Empty(targets);
+    }
+
+    [Fact]
+    public void RadiansToDegrees_DegreesToRadians_RoundTrip()
+    {
+      // Случай 145: SystemValue углового размера — в радианах (системные единицы
+      // SolidWorks), в DSL значение хранится в градусах.
+      Assert.Equal(90d, CadReplayGeometryRules.RadiansToDegrees(System.Math.PI / 2d), 9);
+      Assert.Equal(System.Math.PI / 2d, CadReplayGeometryRules.DegreesToRadians(90d), 9);
+      Assert.Equal(45d, CadReplayGeometryRules.RadiansToDegrees(CadReplayGeometryRules.DegreesToRadians(45d)), 9);
+    }
+
+    [Fact]
+    public void CoincidentRelationTypeCode_MatchesSwConstraintType()
+    {
+      // Случай 145: в GetRelationType совпадение — swConstraintType_COINCIDENT = 9.
+      Assert.Equal(9, CadReplayGeometryRules.CoincidentRelationTypeCode);
+    }
+
+    [Fact]
+    public void TryResolveConstraintTargets_Coincident_MapsTypeAndCommand()
+    {
+      // Случай 145: совпадение точки эскиза с началом координат снимается при съёме
+      // (relation type=9) и ставится при реплее командой sgCOINCIDENT по выделению
+      // точки и origin (origin — токен, не сегмент).
+      int relationType;
+      IList<string> targets;
+      string error;
+      Assert.True(CadReplayGeometryRules.TryResolveConstraintTargets(
+          "coincident",
+          new[] { "origin", "p4" },
+          out relationType,
+          out targets,
+          out error));
+      Assert.Equal(CadReplayGeometryRules.CoincidentConstraintType, relationType);
+      Assert.Equal(new[] { "origin", "p4" }, targets);
+      Assert.Null(error);
+      Assert.Equal("sgCOINCIDENT", CadReplayGeometryRules.ResolveConstraintCommand(relationType));
+    }
   }
 }

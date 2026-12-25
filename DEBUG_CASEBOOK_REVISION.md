@@ -1680,4 +1680,24 @@ JSONL. В `CaptureTree` (финальный полный обход) поряд�
 
 **Живая проверка (за оператором — ПОДТВЕРЖДЕНА, лог `s_20261225_0817`):** `relation'ов в эскизе — 19`, `relation midpoint type=12 attached=SketchPoint(0, 0), SketchLine(-30, 0) -> 30, 0)`, `relation tangent type=6` × 8, `relation type=14` × 3; в DSL — `midpoint` (`origin` + `l1`), 8 × `tangent`, 3 × `equal`; в реплее — `TrySelectOriginPoint` (`Point1@Исходная точка`) + `FullyDefineSketch`, вердикт=ok, **эскиз чёрный**.
 
+### Ревизия 2026-12-25 (случай 145, эвристика E208 — слепые зоны съёма размеров и `coincident`; пластина-многогранник)
+
+**Что сделано:**
+- Случай 145 (живой лог `s_20261225_0920`): три бага. (1) Начальная точка `p4`=(0,0) не прицепилась к нулю — `CaptureSketchRelations` обрабатывал только Tangent=6 и Midpoint=12, а `coincident` (`swConstraintType_COINCIDENT = 9`) молча пропускался, поэтому в DSL не было `coincident` точки с origin. (2) Угловые размеры не снимались: `CaptureDimensions` фильтровал `dimType != DoubleLinear` и отбрасывал угловые (`swDimensionParamTypeDoubleAngular = 1`) с предупреждением «размер #N пропущен: тип 1». (3) Размер #2 `15 мм` (`attached=SketchPoint(67.647, 15), SketchLine(0, 0) -> 50, 0)`) не распознавался — `TryResolveDimensionKind` не знал пару [точка, отрезок].
+- Исправления: (а) `CaptureSketchRelations` — ветка `coincident` → constraint `coincident` с entities `[origin, ref точки]` (точка у нуля ищется `FindDslPointAtOrigin`; общий цикл схлопнул бы обе точки (0,0) в один `origin`); (б) `CadReplayGeometryRules` — `CoincidentRelationTypeCode=9`, `CoincidentConstraintType=16`, `CoincidentConstraintCommand="sgCOINCIDENT"`, ветки в `TryResolveConstraintTargets`/`ResolveConstraintCommand`; `AngleDimensionKind="angle"`, `PointLineDistanceDimensionKind="point_line_distance"`, `TryResolveAngleDimensionKind` (две линии → `angle` по ТИПУ размера, а не по геометрии), `RadiansToDegrees`/`DegreesToRadians`, ветка [точка, отрезок] в `TryResolveDimensionKind`; (в) `CaptureDimensions` — тип 1 читается, `valueMm = RadiansToDegrees(SystemValue)`; (г) `CadReplayEngine` — `TryApplyCoincidentToOrigin` + `HasCoincidentWithOrigin` (без дубля в `TryAnchorSketchToOrigin`), `TryAddAngleDimension` (два отрезка → `AddDimension2` → `SystemValue` в радианах), `TryAddPointLineDistanceDimension`; (д) `CadLogParser` — валидация `coincident`/`angle`/`point_line_distance`; (е) `CadSessionLogRules` — `targets` для новых видов.
+- Ответ на вопрос оператора: команда «Полностью определить эскиз» (`ISketchManager.FullyDefineSketch`) УЖЕ вызывается программно без диалогового окна (`TryFullyDefineSketch`, E205, случай 142) после размеров и до `GetConstrainedStatus()`; в логе `s_20261225_0920` — «FullyDefineSketch применён». Но она не заменяет съём: угловые размеры и `coincident` должны попадать в DSL, иначе реплей не воспроизводит замысел оператора.
+
+**Противоречия сняты доказательством (лог `s_20261225_0920`):**
+- E204(б) (origin-токен) **⚠ уточнён случаем 145**: origin-точка теперь снимается и через `coincident` (пара [origin, ref точки]), не только через `midpoint`.
+- E206 (коды `swConstraintType_e`) **⚠ уточнён случаем 145**: к числу подтверждённых кодов добавлен Coincident=9 (было 6/12/14).
+- E205 (FullyDefineSketch) **не отменён**: остаётся штатным механизмом доопределения, но не заменяет съём.
+- E207 (геометрическое сопоставление) **не затронут** — `FindSegmentRef` переиспользован как есть.
+- E160/E161/E162/E195/E197/E201/E202/E203 **не затронуты**.
+
+**Якоря кода живы:** `CadSessionCapture.CaptureSketchRelations` (ветка coincident, `FindDslPointAtOrigin`), `CadSessionCapture.CaptureDimensions` (тип 1), `CadReplayGeometryRules.TryResolveAngleDimensionKind`/`RadiansToDegrees`/`DegreesToRadians`/`PointLineDistanceDimensionKind`/`CoincidentConstraintType`, `CadReplayEngine.TryApplyCoincidentToOrigin`/`HasCoincidentWithOrigin`/`TryAddAngleDimension`/`TryAddPointLineDistanceDimension`, `CadLogParser` (валидация), `CadSessionLogRules` (сериализация), `tests\CadReplayGeometryRulesTests.cs` (+7 тестов).
+
+**Счётчики:** velum — `MSBuild velum.csproj -t:Build -p:Configuration=Debug` EXIT=0; тесты **1069/1069** (+7 тестов `CadReplayGeometryRulesTests`: point+line и line+point → `point_line_distance`, `angle` по двум линиям, одна и та же линия → отказ, радианы↔градусы, coincident-код 9, coincident-команда).
+
+**Живая проверка (за оператором — НЕ ВЫПОЛНЕНА):** стадия 2 — пластина-многогранник → в логе сессии в `"constraints"` появляется `coincident` (`origin` + `p4`); в `"dimensions"` — `angle` (градусы) и `point_line_distance` (15 мм); реплей ставит угловые размеры и привязывает `p4` к origin, эскиз чёрный.
+
 

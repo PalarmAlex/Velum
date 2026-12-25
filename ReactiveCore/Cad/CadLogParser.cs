@@ -560,7 +560,8 @@ namespace Velum.ReactiveCore
       {
         if (string.Equals(constraint.Kind, "equal", StringComparison.Ordinal)
             || string.Equals(constraint.Kind, "tangent", StringComparison.Ordinal)
-            || string.Equals(constraint.Kind, "midpoint", StringComparison.Ordinal))
+            || string.Equals(constraint.Kind, "midpoint", StringComparison.Ordinal)
+            || string.Equals(constraint.Kind, "coincident", StringComparison.Ordinal))
         {
           if (constraint.Entities.Count != 2)
             record.Errors.Add("ограничение '" + constraint.Kind + "': ожидается ровно две сущности");
@@ -571,6 +572,11 @@ namespace Velum.ReactiveCore
           // «origin» — токен начала координат (случай 141): линия, привязанная к нулевой
           // точке по центру линии; origin не является сегментом эскиза.
           if (string.Equals(entity, CadReplayGeometryRules.OriginEntityToken, StringComparison.Ordinal))
+            continue;
+
+          // coincident точки с origin (случай 145): entities = [origin, ref точки].
+          if (string.Equals(constraint.Kind, "coincident", StringComparison.Ordinal)
+              && pointRefs.Contains(entity))
             continue;
 
           if (!segmentRefs.Contains(entity))
@@ -615,9 +621,36 @@ namespace Velum.ReactiveCore
               record.Errors.Add("размер '" + dimension.Ref + "' ссылается на несуществующий отрезок '" + target + "'");
           }
         }
+        else if (string.Equals(dimension.Kind, "angle", StringComparison.Ordinal))
+        {
+          // Угловой размер (случай 145): цель — два отрезка; значение в градусах.
+          if (dimension.Targets.Count != 2)
+            record.Errors.Add("размер '" + dimension.Ref + "': ожидается ровно два отрезка для 'angle'");
+
+          foreach (string target in dimension.Targets)
+          {
+            if (!segmentRefs.Contains(target))
+              record.Errors.Add("размер '" + dimension.Ref + "' ссылается на несуществующий отрезок '" + target + "'");
+          }
+        }
+        else if (string.Equals(dimension.Kind, "point_line_distance", StringComparison.Ordinal))
+        {
+          // Расстояние от точки до отрезка (случай 145): цель — ref точки и ref отрезка.
+          if (dimension.Targets.Count != 2)
+            record.Errors.Add("размер '" + dimension.Ref + "': ожидается точка и отрезок для 'point_line_distance'");
+          else
+          {
+            bool hasPoint = pointRefs.Contains(dimension.Targets[0]) || pointRefs.Contains(dimension.Targets[1]);
+            bool hasLine = segmentRefs.Contains(dimension.Targets[0]) || segmentRefs.Contains(dimension.Targets[1]);
+            if (!hasPoint)
+              record.Errors.Add("размер '" + dimension.Ref + "': 'point_line_distance' не ссылается на точку");
+            if (!hasLine)
+              record.Errors.Add("размер '" + dimension.Ref + "': 'point_line_distance' не ссылается на отрезок");
+          }
+        }
         else
         {
-          record.Errors.Add("размер '" + dimension.Ref + "': неизвестный вид '" + dimension.Kind + "' (допустимо: length, distance, radius, line_distance)");
+          record.Errors.Add("размер '" + dimension.Ref + "': неизвестный вид '" + dimension.Kind + "' (допустимо: length, distance, radius, line_distance, angle, point_line_distance)");
         }
       }
     }
