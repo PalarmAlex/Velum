@@ -59,14 +59,6 @@ namespace Velum.ReactiveCore
     }
 
     /// <summary>
-    /// Режим «Cad-обучение» (флажок на панели задач). Включён — звено в активном документе
-    /// оператора исполняется полностью: создаётся новый эскиз (с уникальным именем) и признак,
-    /// поэтому автоматизм работает и на пустом дереве построения. Выключен — как раньше:
-    /// шаги создания эскиза пропускаются, профилем служит последний свободный эскиз дерева.
-    /// </summary>
-    internal static bool CadTrainingMode { get; set; }
-
-    /// <summary>
     /// Пытается исполнить моторное действие как звено CadOps-цепочки.
     /// </summary>
     /// <param name="action">Активное моторное действие движка (с <c>Params</c> образа звена).</param>
@@ -189,7 +181,7 @@ namespace Velum.ReactiveCore
         {
           SessionId = sessionId
         };
-        return activeEngine.ReplaySliceInActiveDocument(parsed, seqFrom, seqTo, CadTrainingMode);
+        return activeEngine.ReplaySliceInActiveDocument(parsed, seqFrom, seqTo);
       }
 
       // Заголовок сессии хранит путь активной детали оператора; у несохранённой детали он пуст.

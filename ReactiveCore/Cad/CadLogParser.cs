@@ -558,8 +558,21 @@ namespace Velum.ReactiveCore
 
       foreach (CadSketchConstraint constraint in sketch.Constraints)
       {
+        if (string.Equals(constraint.Kind, "equal", StringComparison.Ordinal)
+            || string.Equals(constraint.Kind, "tangent", StringComparison.Ordinal)
+            || string.Equals(constraint.Kind, "midpoint", StringComparison.Ordinal))
+        {
+          if (constraint.Entities.Count != 2)
+            record.Errors.Add("ограничение '" + constraint.Kind + "': ожидается ровно две сущности");
+        }
+
         foreach (string entity in constraint.Entities)
         {
+          // «origin» — токен начала координат (случай 141): линия, привязанная к нулевой
+          // точке по центру линии; origin не является сегментом эскиза.
+          if (string.Equals(entity, CadReplayGeometryRules.OriginEntityToken, StringComparison.Ordinal))
+            continue;
+
           if (!segmentRefs.Contains(entity))
             record.Errors.Add("ограничение '" + constraint.Kind + "' ссылается на несуществующий сегмент '" + entity + "'");
         }
@@ -586,9 +599,25 @@ namespace Velum.ReactiveCore
               record.Errors.Add("размер '" + dimension.Ref + "' ссылается на несуществующую точку '" + target + "'");
           }
         }
+        else if (string.Equals(dimension.Kind, "radius", StringComparison.Ordinal))
+        {
+          if (!segmentRefs.Contains(dimension.Target))
+            record.Errors.Add("размер '" + dimension.Ref + "' ссылается на несуществующий сегмент '" + dimension.Target + "'");
+        }
+        else if (string.Equals(dimension.Kind, "line_distance", StringComparison.Ordinal))
+        {
+          if (dimension.Targets.Count != 2)
+            record.Errors.Add("размер '" + dimension.Ref + "': ожидается ровно два отрезка для 'line_distance'");
+
+          foreach (string target in dimension.Targets)
+          {
+            if (!segmentRefs.Contains(target))
+              record.Errors.Add("размер '" + dimension.Ref + "' ссылается на несуществующий отрезок '" + target + "'");
+          }
+        }
         else
         {
-          record.Errors.Add("размер '" + dimension.Ref + "': неизвестный вид '" + dimension.Kind + "' (допустимо: length, distance)");
+          record.Errors.Add("размер '" + dimension.Ref + "': неизвестный вид '" + dimension.Kind + "' (допустимо: length, distance, radius, line_distance)");
         }
       }
     }

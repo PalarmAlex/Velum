@@ -205,7 +205,6 @@ namespace Velum.UI
       if (_chkCadTraining != null)
       {
         _chkCadTraining.Checked = false;
-        CadReplayChainRunner.CadTrainingMode = false;
         _chkCadTraining.CheckedChanged += OnCadTrainingCheckedChanged;
       }
       if (_chkAutoAddSensors != null)
@@ -829,13 +828,14 @@ namespace Velum.UI
     }
 
     /// <summary>
-    /// Обработчик флажка «Cad-обучение»: включает режим полного реплея CAD-звена в активном
-    /// документе (создание эскиза с уникальным именем и признака) — автоматизм срабатывает и
-    /// на пустом дереве построения.
+    /// Обработчик флажка «Cad-обучение»: включает запись обучения (CadOps-сессию) — флажок
+    /// нужен только для записи, при воспроизведении обученного CAD-автоматизма не требуется:
+    /// режим создания эскиза при реплее определяется состоянием дерева построения (случай 136,
+    /// E198). CadOps-сессия пишется автоматически при стадии эволюции ≥ 2
+    /// (<see cref="Velum.UI.Cad.VelumCadSessionCaptureHost"/>); перерисовка панели — для свёртки подписей.
     /// </summary>
     private void OnCadTrainingCheckedChanged(object sender, EventArgs e)
     {
-      CadReplayChainRunner.CadTrainingMode = _chkCadTraining != null && _chkCadTraining.Checked;
       LayoutScrollContents();
     }
 

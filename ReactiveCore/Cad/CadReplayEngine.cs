@@ -225,10 +225,12 @@ namespace Velum.ReactiveCore
     /// Реплей слайса звена в <b>активном документе оператора</b> (живой сдвиг стадии 3):
     /// оператор нарисовал эскиз и нажал «Отправить» — агент достраивает выученный следующий шаг
     /// в том же окне. В отличие от <see cref="ReplaySlice"/> документ не создаётся из шаблона
-    /// и не закрывается. При <paramref name="buildSketches"/>=<c>false</c> шаги создания эскиза
-    /// пропускаются: эскиз уже есть в дереве модели (профиль операции — последний свободный
-    /// эскиз, см. <see cref="TrySelectLastSketch"/>). При <paramref name="buildSketches"/>=<c>true</c>
-    /// (режим «Cad-обучение») эскиз создаётся — шаг исполняется и на пустом дереве построения.
+    /// и не закрывается. Режим исполнения шагов создания эскиза определяется состоянием дерева
+    /// построения (<see cref="CadReplayGeometryRules.ShouldBuildSketches"/>): свободный эскиз
+    /// в дереве есть — шаги создания эскиза пропускаются (профиль операции — последний свободный
+    /// эскиз, см. <see cref="TrySelectLastSketch"/>); свободного эскиза нет — эскиз строится,
+    /// поэтому шаг исполняется и на пустом дереве построения. Флажок «Cad-обучение» на режим
+    /// реплея не влияет — он управляет только записью обучения (случай 136, E198).
     /// Перед построением выполняется гейт: если образ звена уже совпадает с текущим деревом
     /// (отпечаток геометрии совпал с эталоном), запуск пропускается.
     /// Эталон геометрии обучающей сессии после построения здесь не сверяется — у оператора свой документ.
@@ -236,17 +238,11 @@ namespace Velum.ReactiveCore
     /// <param name="parsed">Полный разбор лога сессии.</param>
     /// <param name="seqFrom">Первая операция слайса (включительно).</param>
     /// <param name="seqTo">Последняя операция слайса (включительно).</param>
-    /// <param name="buildSketches">
-    /// Режим «Cad-обучение» (флажок пульта): шаги создания эскиза исполняются, даже если
-    /// в дереве построения пусто. При <c>false</c> эскизы пропускаются — профиль операции
-    /// берётся из последнего свободного эскиза дерева.
-    /// </param>
     /// <returns>Результат реплея шага (эталон не сверяется; <c>ok</c> — фича построена).</returns>
     internal CadReplayOutcome ReplaySliceInActiveDocument(
         CadParseResult parsed,
         int seqFrom,
-        int seqTo,
-        bool buildSketches)
+        int seqTo)
     {
       CadParseResult slice = CadChainSegmentationRules.SliceByRange(parsed, seqFrom, seqTo);
       if (slice == null)
@@ -297,6 +293,15 @@ namespace Velum.ReactiveCore
           Record(skipped);
           return skipped;
         }
+
+        // Режим шагов создания эскиза — по состоянию дерева построения (случай 136, E198):
+        // свободный эскиз в дереве есть — оператор уже нарисовал профиль, достраиваем шаг;
+        // нет — строим эскиз сами, иначе на пустом дереве профиль не выделился бы.
+        int freeSketchCount = CountFreeSketches(doc);
+        bool buildSketches = CadReplayGeometryRules.ShouldBuildSketches(freeSketchCount);
+        Logger.Info("CadReplay: режим эскиза — " + (buildSketches
+            ? "строится (свободных эскизов в дереве нет)"
+            : "пропускается (свободных эскизов в дереве: " + freeSketchCount + ")"));
 
         RunPlanSteps(
             doc,
@@ -403,6 +408,54 @@ namespace Velum.ReactiveCore
       catch (Exception ex)
       {
         Logger.Warning("CadReplay: переименование эскиза в '" + uniqueName + "' — " + ex.Message);
+      }
+    }
+
+    /// <summary>
+    /// Число свободных эскизов в дереве фич документа (тип <c>ProfileFeature</c> на верхнем
+    /// уровне, см. <see cref="CadReplayGeometryRules.SketchTypeName"/>). Свободный эскиз —
+    /// профиль для операции выдавливания/выреза (<see cref="TrySelectLastSketch"/>);
+    /// поглощённые признаком эскизы в обход <c>FirstFeature</c>/<c>GetNextFeature</c> не попадают.
+    /// Используется для режима шагов создания эскиза при реплее в активном документе
+    /// (<see cref="CadReplayGeometryRules.ShouldBuildSketches"/>, случай 136).
+    /// </summary>
+    /// <param name="doc">Документ детали.</param>
+    /// <returns>Число свободных эскизов; 0 — если обход не удался или эскизов нет.</returns>
+    private static int CountFreeSketches(ModelDoc2 doc)
+    {
+      if (doc == null)
+        return 0;
+
+      try
+      {
+        int count = 0;
+        Feature feature = doc.FirstFeature() as Feature;
+        while (feature != null)
+        {
+          string typeName = null;
+          try
+          {
+            typeName = feature.GetTypeName2();
+          }
+          catch
+          {
+            typeName = null;
+          }
+
+          if (string.Equals(
+                  typeName,
+                  CadReplayGeometryRules.SketchTypeName,
+                  StringComparison.OrdinalIgnoreCase))
+            count++;
+
+          feature = feature.GetNextFeature() as Feature;
+        }
+
+        return count;
+      }
+      catch
+      {
+        return 0;
       }
     }
 
@@ -841,6 +894,13 @@ namespace Velum.ReactiveCore
         return false;
       }
 
+      // Команда «Полностью определить эскиз» (FullyDefineSketch) — автономный механизм
+      // доопределения: SolidWorks сам ставит недостающие взаимосвязи (касательность, средняя
+      // точка, совпадение) и размеры (случай 142, пользователь подтвердил эффект на живом
+      // эскизе). Вызывается ПОСЛЕ собственных размеров: FullyDefineSketch не трогает уже
+      // существующие размеры, а недостающие добирает; статус проверяется ниже.
+      TryFullyDefineSketch(doc, sketchManager);
+
       fullyConstrained = sketch.GetConstrainedStatus() == CadReplayGeometryRules.FullyConstrainedStatus;
 
       ExitSketch(doc);
@@ -886,6 +946,32 @@ namespace Velum.ReactiveCore
           return false;
         }
 
+        if (relationType == CadReplayGeometryRules.EqualConstraintType
+            || relationType == CadReplayGeometryRules.TangentConstraintType
+            || relationType == CadReplayGeometryRules.MidpointConstraintType)
+        {
+          // Ограничения на ПАРУ сущностей: «равенство» (равные радиусы дуг),
+          // «касательность» (сопряжённые скругления углов — дуга + отрезок, случай 141),
+          // «средняя точка» (точка в середине отрезка — линия, привязанная к нулевой
+          // точке по центру, случай 141): обе сущности выделяются, затем одна команда
+          // (AddRelation на API-созданном эскизе даёт AV — случай 98).
+          // Цель «origin» — начало координат (не сегмент): выделяется SelectByID2.
+          int expected = relationType == CadReplayGeometryRules.MidpointConstraintType
+              ? CadReplayGeometryRules.MidpointTargetCount
+              : 2;
+          if (targets.Count != expected)
+          {
+            error = "ограничение '" + constraint.Kind + "': ожидается ровно "
+                + expected.ToString() + " сущностей";
+            return false;
+          }
+
+          if (!TryAddPairRelation(doc, segments, targets, relationType, constraint.Kind, out error))
+            return false;
+
+          continue;
+        }
+
         foreach (string entityRef in targets)
         {
           SketchSegment segment;
@@ -901,6 +987,85 @@ namespace Velum.ReactiveCore
       }
 
       return true;
+    }
+
+    /// <summary>
+    /// Ставит ограничение на пару сущностей (равенство радиусов дуг): обе сущности
+    /// выделяются, затем одна команда <c>SketchAddConstraints</c>.
+    /// </summary>
+    /// <param name="doc">Документ детали.</param>
+    /// <param name="segments">Сегменты по <c>ref</c> лога.</param>
+    /// <param name="targets">Ссылки на сущности (не менее двух).</param>
+    /// <param name="relationType">Тип ограничения.</param>
+    /// <param name="kind">Вид ограничения (для сообщения об ошибке).</param>
+    /// <param name="error">Текст ошибки при неудаче.</param>
+    /// <returns><c>true</c>, если ограничение поставлено.</returns>
+    private static bool TryAddPairRelation(
+        ModelDoc2 doc,
+        IDictionary<string, SketchSegment> segments,
+        IList<string> targets,
+        int relationType,
+        string kind,
+        out string error)
+    {
+      error = null;
+      string command = CadReplayGeometryRules.ResolveConstraintCommand(relationType);
+      if (command == null)
+      {
+        error = "ограничение '" + kind + "' не имеет команды SolidWorks";
+        return false;
+      }
+
+      try
+      {
+        doc.ClearSelection2(true);
+        for (int i = 0; i < targets.Count; i++)
+        {
+          // Цель «origin» (случай 141) — начало координат: не сегмент эскиза,
+          // выделяется SelectByID2 по локализованным именам признака (случай 135).
+          if (string.Equals(targets[i], CadReplayGeometryRules.OriginEntityToken, StringComparison.Ordinal))
+          {
+            if (!TrySelectOriginPoint(doc.Extension, targets[i]))
+            {
+              error = "ограничение '" + kind + "': начало координат не выделилось";
+              return false;
+            }
+
+            continue;
+          }
+
+          SketchSegment segment;
+          if (!segments.TryGetValue(targets[i] ?? string.Empty, out segment))
+          {
+            error = "ограничение '" + kind + "' ссылается на неизвестный отрезок: " + targets[i];
+            return false;
+          }
+
+          if (!segment.Select2(i > 0, 0))
+          {
+            error = "ограничение '" + kind + "': не удалось выделить сущность '" + targets[i] + "'";
+            return false;
+          }
+        }
+
+        doc.SketchAddConstraints(command);
+        doc.ClearSelection2(true);
+        return true;
+      }
+      catch (AccessViolationException ex)
+      {
+        Logger.Warning(
+            "Velum CadReplay SketchAddConstraints AV kind=" + kind + ": " + ex.Message);
+        error = "ограничение '" + kind + "' вызвало AccessViolation";
+        return false;
+      }
+      catch (SEHException ex)
+      {
+        Logger.Warning(
+            "Velum CadReplay SketchAddConstraints SEH kind=" + kind + ": " + ex.Message);
+        error = "ограничение '" + kind + "' вызвало SEH";
+        return false;
+      }
     }
 
     /// <summary>
@@ -1116,9 +1281,10 @@ namespace Velum.ReactiveCore
     /// </summary>
     /// <remarks>
     /// Точки берутся из эскиза SolidWorks по координатам DSL (<see cref="FindSketchPoint"/>),
-    /// начало координат — по имени <see cref="CadReplayGeometryRules.OriginPointName"/>
-    /// (приём макросов SolidWorks, <c>SelectByID2</c> с типом
-    /// <see cref="CadReplayGeometryRules.OriginPointSelectionType"/>). Повторные совпадающие
+    /// начало координат — перебором кандидатов имени
+    /// (<see cref="CadReplayGeometryRules.GetOriginPointCandidateNames"/>, приём макросов
+    /// SolidWorks: <c>SelectByID2</c> с типом <see cref="CadReplayGeometryRules.OriginPointSelectionType"/>;
+    /// имя признака Origin локализовано — случай 135). Повторные совпадающие
     /// точки пропускаются: у них один и тот же <c>SketchPoint</c> в эскизе.
     /// <para>
     /// Неудача привязки не считается сбоем реплея (вызывается только предупреждением):
@@ -1173,13 +1339,8 @@ namespace Velum.ReactiveCore
           continue;
         }
 
-        if (extension == null
-            || !extension.SelectByID2(
-                CadReplayGeometryRules.OriginPointName,
-                CadReplayGeometryRules.OriginPointSelectionType,
-                0d, 0d, 0d, true, 0, null, 0))
+        if (!TrySelectOriginPoint(extension, anchorRef))
         {
-          Logger.Warning("CadReplay: начало координат не выделилось — привязка точки '" + anchorRef + "' пропущена");
           doc.ClearSelection2(true);
           continue;
         }
@@ -1191,6 +1352,44 @@ namespace Velum.ReactiveCore
       }
 
       return true;
+    }
+
+    /// <summary>
+    /// Выделяет начало координат эскиза (<c>SelectByID2</c> с типом
+    /// <see cref="CadReplayGeometryRules.OriginPointSelectionType"/>). Имя признака Origin
+    /// **локализовано** (в английской SolidWorks — «Origin», в русской — «Исходная точка»),
+    /// поэтому перебираются кандидаты <see cref="CadReplayGeometryRules.GetOriginPointCandidateNames"/>;
+    /// выигрывает первый выделившийся (случай 135, E197). Точка-кандидат должна быть уже выделена —
+    /// начало координат добавляется к текущему выделению (<c>add=true</c>).
+    /// </summary>
+    /// <param name="extension">Расширение документа (<c>IModelDocExtension</c>).</param>
+    /// <param name="anchorRef">Имя точки-кандидата из лога (для текста сообщения).</param>
+    /// <returns><c>true</c>, если начало координат выделено.</returns>
+    private static bool TrySelectOriginPoint(ModelDocExtension extension, string anchorRef)
+    {
+      if (extension == null)
+      {
+        Logger.Warning("CadReplay: расширение документа недоступно — начало координат не выделилось");
+        return false;
+      }
+
+      IList<string> candidates = CadReplayGeometryRules.GetOriginPointCandidateNames();
+      foreach (string candidateName in candidates)
+      {
+        if (extension.SelectByID2(
+                candidateName,
+                CadReplayGeometryRules.OriginPointSelectionType,
+                0d, 0d, 0d, true, 0, null, 0))
+        {
+          Logger.Info("CadReplay: начало координат выделено по имени '" + candidateName
+              + "' (точка '" + anchorRef + "')");
+          return true;
+        }
+      }
+
+      Logger.Warning("CadReplay: начало координат не выделилось (перебраны имена: "
+          + string.Join(", ", candidates) + ") — привязка точки '" + anchorRef + "' пропущена");
+      return false;
     }
 
     /// <summary>
@@ -1483,6 +1682,61 @@ namespace Velum.ReactiveCore
           continue;
         }
 
+        if (string.Equals(dimension.Kind, CadReplayGeometryRules.RadiusDimensionKind, StringComparison.OrdinalIgnoreCase))
+        {
+          SketchSegment segment;
+          if (!segments.TryGetValue(dimension.Target ?? string.Empty, out segment))
+          {
+            error = "размер '" + dimension.Ref + "' ссылается на неизвестный сегмент: " + dimension.Target;
+            return false;
+          }
+
+          if (!TryAddRadialDimension(doc, segment, dimension.Ref, valueMeters, out error))
+            return false;
+
+          continue;
+        }
+
+        if (string.Equals(dimension.Kind, CadReplayGeometryRules.LineDistanceDimensionKind, StringComparison.OrdinalIgnoreCase))
+        {
+          // Случай 140: расстояние между двумя параллельными отрезками (стороны пластины).
+          // Цели — два отрезка; реплей выделяет оба и создаёт линейный размер между ними.
+          if (dimension.Targets.Count != 2)
+          {
+            error = "размер '" + dimension.Ref + "': line_distance требует два отрезка";
+            return false;
+          }
+
+          SketchSegment segA;
+          SketchSegment segB;
+          if (!segments.TryGetValue(dimension.Targets[0] ?? string.Empty, out segA)
+              || !segments.TryGetValue(dimension.Targets[1] ?? string.Empty, out segB))
+          {
+            error = "размер '" + dimension.Ref + "' ссылается на неизвестный отрезок";
+            return false;
+          }
+
+          double[] aStart;
+          double[] aEnd;
+          double[] bStart;
+          double[] bEnd;
+          if (!pointCoords.TryGetValue(FindSegmentStart(dsl, dimension.Targets[0]), out aStart)
+              || !pointCoords.TryGetValue(FindSegmentEnd(dsl, dimension.Targets[0]), out aEnd)
+              || !pointCoords.TryGetValue(FindSegmentStart(dsl, dimension.Targets[1]), out bStart)
+              || !pointCoords.TryGetValue(FindSegmentEnd(dsl, dimension.Targets[1]), out bEnd))
+          {
+            error = "размер '" + dimension.Ref + "': у отрезков не найдены концевые точки";
+            return false;
+          }
+
+          if (!TryAddLineDistanceDimension(
+                  doc, segA, segB, aStart, aEnd, bStart, bEnd,
+                  dimension.Ref, valueMeters, out error))
+            return false;
+
+          continue;
+        }
+
         error = "неизвестный вид размера: " + dimension.Kind;
         return false;
       }
@@ -1529,6 +1783,109 @@ namespace Velum.ReactiveCore
       if (display == null)
       {
         error = "размер '" + dimensionRef + "': AddDimension не создал размер (направление="
+            + direction.ToString() + ")";
+        return false;
+      }
+
+      return TryAssignDimensionValue(display, dimensionRef, valueMeters, out error);
+    }
+
+    /// <summary>
+    /// Создаёт радиусный размер дуги (скругления) и задаёт его значение: выделение дуги
+    /// + <c>AddRadialDimension2</c> (порядок — как в макросе-эталоне SolidWorks:
+    /// <c>SelectByID2</c> дуги → <c>AddRadialDimension2</c>), затем <c>SystemValue</c>.
+    /// </summary>
+    /// <param name="doc">Документ детали.</param>
+    /// <param name="segment">Дуга эскиза.</param>
+    /// <param name="dimensionRef">Имя размера в логе (для сообщения об ошибке).</param>
+    /// <param name="valueMeters">Значение радиуса в метрах.</param>
+    /// <param name="error">Текст ошибки при неудаче.</param>
+    /// <returns><c>true</c>, если размер создан и задан.</returns>
+    private static bool TryAddRadialDimension(
+        ModelDoc2 doc,
+        SketchSegment segment,
+        string dimensionRef,
+        double valueMeters,
+        out string error)
+    {
+      error = null;
+      doc.ClearSelection2(true);
+      if (!segment.Select2(false, 0))
+      {
+        error = "размер '" + dimensionRef + "': не удалось выделить дугу";
+        return false;
+      }
+
+      DisplayDimension display = null;
+      try
+      {
+        // IModelDoc2.AddRadialDimension2(x, y, z) — радиальный размер по выделенной дуге.
+        display = doc.AddRadialDimension2(0d, 0d, 0d) as DisplayDimension;
+      }
+      catch
+      {
+        display = null;
+      }
+
+      if (display == null)
+      {
+        error = "размер '" + dimensionRef + "': AddRadialDimension2 не создал радиусный размер";
+        return false;
+      }
+
+      return TryAssignDimensionValue(display, dimensionRef, valueMeters, out error);
+    }
+
+    /// <summary>
+    /// Создаёт размер «расстояние между двумя параллельными отрезками» (<see cref="CadReplayGeometryRules.LineDistanceDimensionKind"/>)
+    /// и задаёт его значение: выделяются ОБА отрезка, затем линейный размер по выделению
+    /// (<see cref="CadReplayGeometryRules.ResolveLineDistancePlacement"/> задаёт точку постановки
+    /// и направление), затем <c>SystemValue</c>. Порядок — как в макросе-эталоне SolidWorks
+    /// (два выделенных параллельных отрезка → линейный размер между ними).
+    /// </summary>
+    /// <param name="doc">Документ детали.</param>
+    /// <param name="segA">Первый отрезок эскиза.</param>
+    /// <param name="segB">Второй отрезок эскиза.</param>
+    /// <param name="aStart">Концы отрезка A, метры.</param>
+    /// <param name="aEnd">Конец отрезка A, метры.</param>
+    /// <param name="bStart">Концы отрезка B, метры.</param>
+    /// <param name="bEnd">Конец отрезка B, метры.</param>
+    /// <param name="dimensionRef">Имя размера в логе (для сообщения об ошибке).</param>
+    /// <param name="valueMeters">Значение размера в метрах.</param>
+    /// <param name="error">Текст ошибки при неудаче.</param>
+    /// <returns><c>true</c>, если размер создан и задан.</returns>
+    private static bool TryAddLineDistanceDimension(
+        ModelDoc2 doc,
+        SketchSegment segA,
+        SketchSegment segB,
+        double[] aStart,
+        double[] aEnd,
+        double[] bStart,
+        double[] bEnd,
+        string dimensionRef,
+        double valueMeters,
+        out string error)
+    {
+      error = null;
+      doc.ClearSelection2(true);
+      if (!segA.Select2(false, 0) || !segB.Select2(true, 0))
+      {
+        error = "размер '" + dimensionRef + "': не удалось выделить отрезки для расстояния";
+        return false;
+      }
+
+      double placementX;
+      double placementY;
+      int direction;
+      CadReplayGeometryRules.ResolveLineDistancePlacement(
+          aStart[0], aStart[1], aEnd[0], aEnd[1],
+          bStart[0], bStart[1], bEnd[0], bEnd[1],
+          out placementX, out placementY, out direction);
+
+      DisplayDimension display = TryCreateDisplayDimension(doc, placementX, placementY, direction);
+      if (display == null)
+      {
+        error = "размер '" + dimensionRef + "': AddDimension не создал размер между отрезками (направление="
             + direction.ToString() + ")";
         return false;
       }
@@ -1781,6 +2138,48 @@ namespace Velum.ReactiveCore
       catch (Exception ex)
       {
         Logger.Warning("CadReplay: выход из эскиза — " + ex.Message);
+      }
+    }
+
+    /// <summary>
+    /// Вызывает команду «Полностью определить эскиз» (<c>ISketchManager.FullyDefineSketch</c>)
+    /// без диалога: SolidWorks сам проставляет недостающие взаимосвязи (касательность, средняя
+    /// точка, совпадение) и размеры. Это автономный механизм доопределения эскиза (случай 142):
+    /// пользователь подтвердил, что в живом SolidWorks та же команда с параметрами «все объекты,
+    /// взаимосвязи, размеры» делает эскиз чёрным. Вызывается после собственных размеров реплея:
+    /// FullyDefineSketch не трогает уже существующие размеры, а недостающие добирает.
+    /// </summary>
+    /// <param name="doc">Документ детали (активный эскиз должен быть открыт).</param>
+    /// <param name="sketchManager">Менеджер эскиза документа.</param>
+    private static void TryFullyDefineSketch(ModelDoc2 doc, SketchManager sketchManager)
+    {
+      if (sketchManager == null)
+        return;
+
+      try
+      {
+        // Все объекты (EntitiesToFullyDefine=true), взаимосвязи (RelationsToApply=1023 —
+        // сумма всех типов swSketchFullyDefineRelationType_e) и размеры (UseDimensions=true).
+        // Схемы/расположения размеров — дефолты диалога SolidWorks (0).
+        int result = sketchManager.FullyDefineSketch(
+            true,
+            true,
+            CadReplayGeometryRules.FullyDefineAllRelations,
+            true,
+            CadReplayGeometryRules.FullyDefineHorizontalDimScheme,
+            null,
+            CadReplayGeometryRules.FullyDefineVerticalDimScheme,
+            null,
+            CadReplayGeometryRules.FullyDefineHorizontalDimPlacement,
+            CadReplayGeometryRules.FullyDefineVerticalDimPlacement);
+        if (result != 0)
+          Logger.Warning("CadReplay: FullyDefineSketch вернул код " + result);
+        else
+          Logger.Info("CadReplay: FullyDefineSketch применён (все объекты, взаимосвязи, размеры)");
+      }
+      catch (Exception ex)
+      {
+        Logger.Warning("CadReplay: FullyDefineSketch не выполнен — " + ex.Message);
       }
     }
 

@@ -1492,4 +1492,192 @@ JSONL. В `CaptureTree` (финальный полный обход) поряд�
 «Cad-обучение»: (а) эскиз полностью определён (случай 133); (б) пластина со скруглёнными углами
 воспроизводится с дугами, знак `dir` совпадает с образцом (случай 134).
 
+### Ревизия 2026-12-25 (случай 135, эвристика E197 — имя точки начала координат локализовано)
+
+**Что сделано:**
+- Случай 135: привязка к origin из случая 133 не сработала на русской локализации — `TryAnchorSketchToOrigin` выделял начало координат жёстко по `SelectByID2("Point1@Origin", …)`, а имя признака Origin локализовано (в русской SolidWorks — «Исходная точка»). Добавлены `CadReplayGeometryRules.OriginPointNameRu` + `GetOriginPointCandidateNames()` и `CadReplayEngine.TrySelectOriginPoint` (перебор кандидатов имени, E197).
+
+**Снято правкой описаний (противоречие снято доказательством случая 135 — лог `начало координат не выделилось` + макрос, записанный русской SolidWorks с `Point1@Исходная точка`):**
+- Статус случая 133 и E195(г) помечены «⚠ УТОЧНЕНО случаем 135»: имя начала координат не универсально, а локализовано. Корень случая 133 (отсутствие привязки к origin из-за `AddToDB=true`) **не отменён** — уточнён только способ выбора имени.
+- Уточнение к ревизии 2026-12-24: живая проверка случаев 133–134 была помечена «за оператором, не выполнена»; случай 135 — первая живая проверка оператора, и она выявила локале-проблему (английское `Point1@Origin` на русской SolidWorks не выделяется).
+
+**Сужено случаем 135:** нет (E195 не отменён, уточнён только пункт (г); E197 — новая).
+
+**Якоря кода живы:** `CadReplayGeometryRules.OriginPointName`/`OriginPointNameRu`/`GetOriginPointCandidateNames`/`FindOriginAnchorPoints`, `CadReplayEngine.TryAnchorSketchToOrigin`/`TrySelectOriginPoint`/`TryAddCoincidentConstraint`.
+
+**Счётчики:** velum — `MSBuild velum.csproj -t:Build -p:Configuration=Debug` EXIT=0; тесты **1043/1044** (падает несвязанный `VelumHelpNavTests.NavMenu_ContainsEveryPage` — в `nav.js` нет `video-guide.html`, падал и до правок). **+1 тест** `CadReplayGeometryRulesTests.GetOriginPointCandidateNames_ContainsEnglishAndMacroRussianName`.
+
+**Живая проверка (за оператором, не выполнена):** стадия 2, пустой документ + «пр» с флажком «Cad-обучение» → в логе должно появиться `CadReplay: начало координат выделено по имени 'Point1@Исходная точка'`, эскиз полностью определён (чёрный), угол сцеплен с origin.
+
+### Ревизия 2026-12-25 (случай 136, эвристика E198 — режим эскиза от состояния дерева, флажок только для записи)
+
+**Что сделано:**
+- Случай 136: флажок «Cad-обучение» требовался и для воспроизведения обученного CAD-автоматизма — `CadReplayChainRunner.CadTrainingMode` (из `CheckBox.Checked`) пробрасывался в `ReplaySliceInActiveDocument` как `buildSketches`, поэтому без флажка «пр» в пустом документе падал с `sw_error`. Режим теперь вычисляется из состояния дерева построения: `CadReplayGeometryRules.ShouldBuildSketches(freeSketchCount)` (нет свободного эскиза → строим; есть → достраиваем поверх, E191(в)), `CadReplayEngine.CountFreeSketches` + авто-решение в `ReplaySliceInActiveDocument` (E198). `CadTrainingMode` удалён; обработчик `_chkCadTraining` больше не управляет реплеем; ToolTip и справка `forms\agent-taskpane.html` переписаны.
+
+**Снято правкой описаний (противоречие снято кодом HEAD — `CadTrainingMode` удалён, режим = предикат от дерева):**
+- E193(г) случая 131 помечена «⚠ УТОЧНЕНО случаем 136»: режим создания эскиза в активном документе — не флажок пульта, а состояние дерева построения. Гейт `IsImageAlreadyInTree`, уникальные имена эскизов и сам факт «на пустом дереве нужен режим построения эскиза» **не отменены**.
+- Пункт 2 разбора случая 131 помечен «⚠ УТОЧНЕНО случаем 136» (привязка режима к флажку отменена).
+- Уточнение к ревизии случаев 133–135: живая проверка 135 выполнена оператором — эскиз чёрный (привязка к origin на ru-локали сработала, `Point1@Исходная точка`).
+
+**Сужено случаем 136:** нет (E191(в) — достраивание поверх свободного эскиза — сохранено и выполняется автоматически; E192 не затронута; E198 — новая).
+
+**Якоря кода живы:** `CadReplayGeometryRules.ShouldBuildSketches`, `CadReplayEngine.CountFreeSketches`/`ReplaySliceInActiveDocument` (без параметра `buildSketches`), `CadReplayChainRunner.RunSlice` (без `CadTrainingMode`), `VelumAgentTaskPane.OnCadTrainingCheckedChanged` (только перерисовка), `VelumAgentTaskPane.Designer._chkCadTraining` (ToolTip), `docs\help\forms\agent-taskpane.html` (описание флажка).
+
+**Счётчики:** velum — `MSBuild velum.csproj -t:Build -p:Configuration=Debug` EXIT=0; тесты **1045/1046** (падает несвязанный `VelumHelpNavTests.NavMenu_ContainsEveryPage` — в `nav.js` нет `video-guide.html`, падал и до правок). **+2 теста** `CadReplayGeometryRulesTests` (`ShouldBuildSketches_EmptyTree_BuildsSketch`, `ShouldBuildSketches_FreeSketchPresent_SkipsSketchCreation`).
+
+**Живая проверка (за оператором, не выполнена):** стадия 2 — (а) пустой документ + «пр» **без** флажка «Cad-обучение» → пластина строится, эскиз полностью определён; (б) деталь со свободным эскизом + «пр» → шаг достраивается поверх эскиза, второй эскиз не создаётся.
+
+### Ревизия 2026-12-25 (случай 137, эвристика E199 — молчаливый `continue` в съёмщике = потеря данных)
+
+**Что сделано:**
+- Случай 137: скруглённая пластина по вербальному стимулу воспроизводится без размеров — в логе сессии `s_20261225_0338` у `sk_001` записано `"dimensions":[]`, хотя оператор размеры проставил (макрос `Macro1.swb`: `AddDimension2` + `Parameter("D2@Эскиз1").SystemValue = 0.1`). `CadSessionCapture.CaptureDimensions` терял размеры **молча**: на каждом пути отказа (`GetDimension`/`GetType`/`SystemValue`/`GetAttachedEntities3`/нераспознанный вид) шёл `continue` без лога. Добавлено логирование каждого пропуска (номер, причина, тип, значение, описание attached-сущностей — `DescribeAttachedEntities`), распознавание вида переведено в чистое правило `CadReplayGeometryRules.TryResolveDimensionKind` (E199).
+
+**Снято правкой описаний (противоречие снято доказательством случая 137 — лог `"dimensions":[]` при живых размерах в эскизе + макрос с `AddDimension2`):**
+- E196(а) случая 134 помечена «⚠ УТОЧНЕНО случаем 137»: правило «каждый путь съёма, отбрасывающий сущность, обязан логировать» распространяется не только на сегменты, но и на размеры; случай 137 — прямой пример нарушения E196(а), который сама эвристика предписывала поймать. Корень случая 134 (отбрасывание дуг/окружностей) **не отменён**.
+- Уточнение к ревизии случаев 135–136: живая проверка 136 выполнена оператором — «проверил в солиде, все ОК» (пластина строится без флажка «Cad-обучение»).
+
+**Сужено случаем 137:** нет (E196 не отменён, уточнён только пункт (а); E199 — новая).
+
+**Якоря кода живы:** `CadSessionCapture.CaptureDimensions`/`DescribeAttachedEntities`, `CadReplayGeometryRules.TryResolveDimensionKind`/`DimensionAttachToleranceMm`, `tests\CadReplayGeometryRulesTests.cs` (+5 тестов).
+
+**Счётчики:** velum — `MSBuild velum.csproj -t:Build -p:Configuration=Debug` EXIT=0; тесты **1050/1051** (падает несвязанный `VelumHelpNavTests.NavMenu_ContainsEveryPage` — в `nav.js` нет `video-guide.html`, падал и до правок). **+5 тестов** `CadReplayGeometryRulesTests` (`TryResolveDimensionKind_TwoSketchPoints_ResolvesDistance`, `TryResolveDimensionKind_LineEndpoints_ResolvesDistance`, `TryResolveDimensionKind_LineEndpointsOutsideDsl_NotResolved`, `TryResolveDimensionKind_ArcAttached_NotResolved`, `TryResolveDimensionKind_WrongEntityCount_NotResolved`).
+
+**Живая проверка (за оператором, не выполнена):** стадия 2 — скруглённый прямоугольник с размерами → в логе сессии `"dimensions"` непустой; при нераспознанном виде в логе SolidWorks появляется `CadSessionCapture: размер #N не распознан: type=…, value=… мм, attached=…`.
+
+### Ревизия 2026-12-25 (случай 138, эвристика E200 — attached-сущности RCW: тип по `GetTypeName2`, радиус — вид DSL)
+
+**Что сделано:**
+- Случай 138: после правок 137 скруглённая пластина всё ещё воспроизводится без размеров — в логе SolidWorks Warning-строки есть (`attached=__ComObject`), но `"dimensions"` пуст. Два корня: (1) attached-сущности из `GetAttachedEntities3` — RCW `__ComObject`, и приведение `as SketchPoint`/`as SketchArc` в прежнем коде давало null (класс случая 73/E121) — ни один размер не распознавался; (2) радиус скругления (одна attached-дуга) был вне DSL (только `length`/`distance`). Исправление: `CadSessionCapture.TryReadAttachedEntity` — тип определяется **структурно по членам PIA** (`as SketchArc` → `GetCenterPoint2` → дуга; `as SketchPoint` → `X`/`Y` → точка), координаты — через `TryGetSketchPointMm`; `CadReplayGeometryRules` — вид `radius` + ветка «одна дуга → radius» + `FindArcRefByCenter` (по координатам центра); `CadLogParser` — валидация `radius`; `CadReplayEngine` — ветка `radius` + `TryAddRadialDimension` (`AddRadialDimension2` по выделенной дуге).
+- **Тупик (живая проверка, случай 138):** COM late-bound `InvokeMember("GetTypeName2", …)` на attached-сущности падает с `COMException: Неизвестное имя (DISP_E_UNKNOWNNAME, 0x80020006)` — у сущностей эскиза у `IDispatch` НЕТ `GetTypeName2` (он есть у `IFeature`/`IFace2`; рефлексия PIA 32.x подтверждает). PIA-интерфейсы у attached-сущностей при этом доступны — поэтому структурное определение по членам и есть рабочий способ.
+
+**Снято правкой описаний (противоречие снято доказательством случая 138 — Warning-строки `attached=__ComObject` + макрос с `AddRadialDimension2`/радиусом + живой `DISP_E_UNKNOWNNAME` на `GetTypeName2`):**
+- E121 (случай 73) **не отменяется** — случай 138 — её подтверждение на новом источнике (`GetAttachedEntities3`), но с уточнением: «тип по `GetTypeName2`» работает для **фич** (`IFeature`); для **сущностей эскиза** — структурное определение по членам PIA (у них `GetTypeName2` у `IDispatch` нет).
+- E199 (случай 137) уточняется: «отпечаток» сущности обязан печатать реальный тип (структурно: `SketchPoint(x, y)`/`SketchArc`), иначе диагностика врёт (`__ComObject` вместо `SketchPoint`). Корень 137 (молчаливый `continue`) **не отменён** — его логирование и обнажило корень 138.
+- Пункт 2 разбора случая 137 («дуги/окружности как цель в MVP не распознаются») **⚠ УТОЧНЕНО случаем 138**: дуга как цель радиусного размера распознаётся (`radius`), реплей — `AddRadialDimension2`.
+
+**Сужено случаем 138:** нет (E121/E199 не отменены; E200 — новая).
+
+**Якоря кода живы:** `CadSessionCapture.TryReadAttachedEntity`/`DescribeAttachedEntities` (структурное определение типа по членам PIA), `CadReplayGeometryRules.RadiusDimensionKind`/`AttachedPointKind`/`AttachedArcKind`/`FindArcRefByCenter`/`TryResolveDimensionKind`, `CadLogParser` (валидация `radius`), `CadReplayEngine.ApplyDimensions`/`TryAddRadialDimension`, `tests\CadReplayGeometryRulesTests.cs` (+2 теста).
+
+**Счётчики:** velum — `MSBuild velum.csproj -t:Build -p:Configuration=Debug` EXIT=0; тесты **1052/1053** (падает несвязанный `VelumHelpNavTests.NavMenu_ContainsEveryPage` — в `nav.js` нет `video-guide.html`, падал и до правок). **+2 теста** `CadReplayGeometryRulesTests` (`TryResolveDimensionKind_ArcAttachedWithCenter_ResolvesRadius`, `FindArcRefByCenter_MatchesArcCenter_ReturnsRef`).
+
+**Живая проверка (за оператором, не выполнена):** стадия 2 — скруглённый прямоугольник с размерами → в логе сессии `"dimensions"` непустой (50/80 мм — distance, 10 мм — radius), реплей проставляет размеры; при нераспознанном виде Warning-строка печатает реальный тип attached-сущности.
+
+### Ревизия 2026-12-25 (случай 139, эвристика E201 — attached-отрезки линейного размера; признак одинаковости радиусов)
+
+**Что сделано:**
+- Случай 139: после правок 138 линейные размеры (50/80 мм) не распознаются — живой лог `attached=SketchSegment(type=0), SketchSegment(type=0)`: линейный размер привязан к **двум отрезкам** (не точкам). Кроме того, из 4 одинаковых радиусов скруглений при реплее проставился только 1 — признак одинаковости (relation Equal) при съёме не снимался и не воспроизводился. Исправление: `CadSessionCapture.TryReadAttachedEntity` — ветка `SketchSegment` с `GetType()==swSketchLINE` → `AttachedLineKind` + 4 координаты концов; `CadReplayGeometryRules.TryResolveDimensionKind` — ветка «два attached-отрезка → length» (`LineEndsMatch`); `CadSessionCapture.CaptureEqualArcRelations` — `sketch.RelationManager.GetRelations(0)` + `GetRelationType()==Equal(1)` → ограничение `equal` с дугами; `CadReplayEngine.TryApplyConstraints` — ветка `equal` + `TryAddPairRelation` (групповое выделение + `SketchAddConstraints("sgSAMELENGTH")`).
+- **Рефлексия PIA (`.build-temp\refl-relation-filter.ps1`, `refl-relations.ps1`, `refl-sketch-relations.ps1`, `refl-sketchrelation*.ps1`):** `ISketch.RelationManager` (свойство), `ISketchRelationManager.GetRelations(Int32 Filter)`, `ISketchRelation.GetRelationType()`/`GetEntities()`; `swSketchFullyDefineRelationType_e.Equal = 1`; `swSketchRelationFilterType_e.swAll = 0`; `swSketchRelationEntityTypes_e.swSketchRelationEntityType_Arc = 4`.
+- **Тупик (внешняя база SW-Macro-Database, probe на SW 2026):** `sgEQUAL` на двух дугах/окружностях **не срабатывает** (радиусы остаются разными) — рабочая константа для равенства радиусов/длин — **`sgSAMELENGTH`**. `ISketchRelationManager.AddRelation` на API-созданном эскизе даёт `AccessViolationException` (случай 98) — ограничение ставится командой `SketchAddConstraints` по групповому выделению.
+
+**Снято правкой описаний (противоречие снято доказательством случая 139 — живой лог `attached=SketchSegment(type=0)` + рефлексия PIA + внешний probe `sgSAMELENGTH`):**
+- E200(а) (случай 138) помечена «⚠ УТОЧНЕНО случаем 139»: у attached-сущностей линейного размера тип — `SketchSegment` с `GetType()==swSketchLINE`, а не `SketchPoint`; ветка «две точки → distance» остаётся в силе для точечных размеров. Корень 138 (каст к `__ComObject` → null) **не отменён** — структурное определение из 138 и дало тип `SketchSegment(type=0)` в живом логе.
+- E199 (случай 137) **не отменена** — логирование пропусков сработало и здесь: Warning-строки с `SketchSegment(type=0)` обнажили корень.
+- E121 (случай 73) **не отменена** — подтверждена случаем 138 (RCW-каст), случай 139 — её продолжение на attached-отрезках.
+
+**Сужено случаем 139:** нет (E121/E199/E200 не отменены; E201 — новая).
+
+**Якоря кода живы:** `CadSessionCapture.TryReadAttachedEntity`/`DescribeAttachedEntities`/`CaptureEqualArcRelations`, `CadReplayGeometryRules.TryResolveDimensionKind` (ветка attached-отрезков)/`LineEndsMatch`/`EqualConstraintType`/`EqualConstraintCommand`, `CadReplayEngine.TryApplyConstraints`/`TryAddPairRelation`, `tests\CadReplayGeometryRulesTests.cs` (+3 теста).
+
+**Счётчики:** velum — `MSBuild velum.csproj -t:Build -p:Configuration=Debug` EXIT=0; тесты **1055/1056** (падает несвязанный `VelumHelpNavTests.NavMenu_ContainsEveryPage` — в `nav.js` нет `video-guide.html`, падал и до правок). **+3 теста** `CadReplayGeometryRulesTests` (`TryResolveDimensionKind_TwoAttachedLines_ResolvesLength`, `TryResolveDimensionKind_TwoAttachedLinesOutsideDsl_NotResolved`, `TryResolveConstraintTargets_Equal_MapsTypeAndCommand`).
+
+**Живая проверка (за оператором, не выполнена):** стадия 2 — скруглённая пластина с размерами 50/80 мм и 4 одинаковыми радиусами → в логе сессии `"dimensions"` содержит length (50/80) + radius, `"constraints"` содержит `equal`; реплей проставляет все размеры (включая все 4 радиуса через одинаковость).
+
+### Ревизия 2026-12-25 (случай 140, эвристика E202 — линейный размер сторон = расстояние между ДВУМЯ РАЗНЫМИ параллельными отрезками; вид `line_distance`)
+
+**Что сделано:**
+- Случай 140: после правок 139 линейные размеры сторон (50/80 мм) по-прежнему не ставятся — живой лог `s_20261225_0521` печатает `attached=SketchLine(-30,0)->30,0), SketchLine(-30,50)->30,50)` и `SketchLine(-40,10)->(-40,40), SketchLine(40,10)->(40,40)`: attached-отрезки — **ДВА РАЗНЫХ параллельных отрезка** (противоположные стороны пластины), а не два конца одного. Правило 139 «два attached-отрезка → length (один сегмент)» было неверным. Исправление: новый вид DSL `line_distance` (цели — два отрезка). `CadReplayGeometryRules`: константа `LineDistanceDimensionKind`, ветка «два attached-отрезка → `line_distance`» (`FindLineRefByEnds` по концам, `ref0 != ref1`), отдельная ветка «один attached-отрезок → `length`», `ResolveLineDistancePlacement` (точка/направление), `LineEndsMatch` заменён на `FindLineRefByEnds` + `PointMatches`. `CadLogParser` — валидация `line_distance` (2 targets ∈ segmentRefs). `CadSessionLogRules` — сериализация `line_distance` → `targets`. `CadLogModels` — комментарий `Targets`. `CadReplayEngine.ApplyDimensions` — ветка `line_distance` + `TryAddLineDistanceDimension` (групповое выделение двух отрезков + `AddDimension`).
+
+**Снято правкой описаний (противоречие снято доказательством случая 140 — живой лог `attached=SketchLine(...)` с РАЗНЫМИ прямыми + тесты):**
+- Ветка «два attached-отрезка → length» случая 139 (E201(б)) **отменена** — живой лог показал, что attached-отрезки разные (разные оси/координаты), вид — `line_distance`. В остальном случай 139 **в силе**: правка съёма (`SketchSegment` → `AttachedLineKind` + 4 координаты, `DescribeAttachedEntities`) и ветка `equal` (E201(в)–(д)) не затронуты.
+- E201(б) помечена «⚠ УТОЧНЕНО случаем 140»: два attached-отрезка ≠ один сегмент; вид размера определяет форму attached-сущностей — два параллельных отрезка → `line_distance`, один отрезок → `length`.
+- E200 (случай 138) **не отменена** — структурное определение типа сработало (лог печатает `SketchLine(...)`).
+- E199 (случай 137) **не отменена** — Warning-строки с координатами отрезков обнажили, что attached-отрезки разные.
+
+**Сужено случаем 140:** нет (E199/E200/E201 не отменены; E202 — новая).
+
+**Якоря кода живы:** `CadReplayGeometryRules.LineDistanceDimensionKind`/`TryResolveDimensionKind` (ветки attached-отрезков)/`FindLineRefByEnds`/`PointMatches`/`ResolveLineDistancePlacement`, `CadLogParser` (валидация `line_distance`), `CadSessionLogRules` (сериализация), `CadReplayEngine.ApplyDimensions`/`TryAddLineDistanceDimension`, `tests\CadReplayGeometryRulesTests.cs` (+4/−1 теста). `LineEndsMatch` — **удалён** (заменён на `FindLineRefByEnds`).
+
+**Счётчики:** velum — `MSBuild velum.csproj -t:Build -p:Configuration=Debug` EXIT=0; тесты **1058/1059** (падает несвязанный `VelumHelpNavTests.NavMenu_ContainsEveryPage`). **+4/−1 теста** `CadReplayGeometryRulesTests` (`TryResolveDimensionKind_TwoParallelAttachedLines_ResolvesLineDistance`, `TryResolveDimensionKind_SingleAttachedLine_ResolvesLength`, `TryResolveDimensionKind_TwoAttachedLinesOutsideDsl_NotResolved`, `ResolveLineDistancePlacement_HorizontalLines_PlacesToSideVerticalDirection`, `ResolveLineDistancePlacement_VerticalLines_PlacesAboveHorizontalDirection`; удалён `TryResolveDimensionKind_TwoAttachedLines_ResolvesLength`).
+
+**Живая проверка (за оператором, не выполнена):** стадия 2 — скруглённая пластина → в логе сессии `"dimensions"` содержит `line_distance` (50/80) + radius; реплей проставляет размеры сторон и все 4 радиуса.
+
+### Ревизия 2026-12-25 (случай 141, эвристики E203/E204 — сопряжения касательности и средняя точка: relation'ы Tangent/Midpoint при съёме не снимались и при реплее не воспроизводились; эскиз оставался синим)
+
+**Что сделано:**
+- Случай 141: после правок 140 размеры (50/80 мм) и один радиус проставились, но эскиз остался **синим** (недоопределённым) — в обучении радиусы скруглений сопряжены с линиями **по касательной**, а одна линия привязана к **нулевой точке по центру** (средняя точка). Лог `s_20261225_0556`: в `"constraints"` только `horizontal`/`vertical` — ни `tangent`, ни `midpoint` не записаны. Исправление: новые виды ограничений `tangent`/`midpoint`. `CadReplayGeometryRules`: `TangentConstraintType = 8`, `MidpointConstraintType = 256`, команды `sgTANGENT`/`sgATMIDDLE`, типы relation'ов `TangentRelationType = 8`/`MidpointRelationType = 256`, токен `OriginEntityToken = "origin"`, `MidpointTargetCount = 2`; `TryResolveConstraintTargets`/`ResolveConstraintCommand` расширены. `CadSessionCapture.CaptureSketchRelations` — новый метод съёма (RelationManager: Tangent=8/Midpoint=256 → ограничения `tangent`/`midpoint`; origin-точка → токен `origin`; `FindSegmentRef` — сопоставление сущностей с `ref` сегментов). `CadReplayEngine.TryApplyConstraints` — ветки `tangent`/`midpoint` через `TryAddPairRelation`; цель `origin` → `TrySelectOriginPoint`. `CadLogParser` — валидация `equal`/`tangent`/`midpoint` = 2 цели, токен `origin` не проверяется как сегмент. `CadLogModels` — комментарий `Kind`.
+
+**Рефлексия PIA (`.build-temp\refl-relation-types.ps1`):** `swSketchFullyDefineRelationType_e`: Equal=1, Horizontal=2, Vertical=4, **Tangent=8**, Perpendicular=16, Colinear=32, Concentric=64, Parallel=128, **Midpoint=256**, Coincident=512.
+
+**Внешняя база (макросы SolidWorks, thecadcoder.com «Add Sketch Relations»):** касательность — `SketchAddConstraints("sgTANGENT")` по выделению двух сущностей (отрезок + дуга/окружность); средняя точка — `SketchAddConstraints("sgATMIDDLE")` по выделению отрезка + точки (origin: `SelectByID2("Point1@Origin")`). Строки `sgTANGENT`/`sgATMIDDLE` в скомпилированных PIA не встречаются (проверено сканированием DLL) — подтверждены только внешними макросами.
+
+**Снято правкой описаний (противоречие снято доказательством случая 141 — живой лог `s_20261225_0556` без `tangent`/`midpoint` + рефлексия PIA + внешние макросы):**
+- E201(в)–(д) (случай 139, `equal`) **не отменены** — та же механика `RelationManager` + `SketchAddConstraints` по групповому выделению используется для `tangent`/`midpoint`; случай 141 — её продолжение на другие типы relation'ов.
+- E202 (случай 140, `line_distance`) **не отменена** — живой лог `s_20261225_0556` подтверждает: размеры 50/80 проставились как `line_distance`.
+- E197 (случай 135, локализованные имена origin) **не отменена** — перебор кандидатов (`Point1@Origin` / `Point1@Исходная точка`) используется и для цели `midpoint`/`origin` (`TrySelectOriginPoint`).
+- E199 (случай 137) **не отменена** — логирование пропусков сработало и здесь (в логе видно, что `tangent`/`midpoint` не записаны).
+
+**Сужено случаем 141:** нет (E197/E199/E201/E202 не отменены; E203/E204 — новые).
+
+**Якоря кода живы:** `CadReplayGeometryRules.TangentConstraintType`/`MidpointConstraintType`/`TangentConstraintCommand`/`MidpointConstraintCommand`/`TangentRelationType`/`MidpointRelationType`/`OriginEntityToken`/`MidpointTargetCount`/`TryResolveConstraintTargets`/`ResolveConstraintCommand`, `CadSessionCapture.CaptureSketchRelations`/`FindSegmentRef`, `CadReplayEngine.TryApplyConstraints`/`TryAddPairRelation`/`TrySelectOriginPoint`, `CadLogParser` (валидация `tangent`/`midpoint`/`origin`), `tests\CadReplayGeometryRulesTests.cs` (+2 теста).
+
+**Счётчики:** velum — `MSBuild velum.csproj -t:Build -p:Configuration=Debug` EXIT=0; тесты **1060/1061** (падает несвязанный `VelumHelpNavTests.NavMenu_ContainsEveryPage`). **+2 теста** `CadReplayGeometryRulesTests` (`TryResolveConstraintTargets_Tangent_MapsTypeAndCommand`, `TryResolveConstraintTargets_Midpoint_MapsTypeAndCommand`).
+
+**Живая проверка (за оператором, не выполнена):** стадия 2 — скруглённая пластина → в логе сессии `"constraints"` содержит `tangent` (дуги + отрезки) и `midpoint` (отрезок + `origin`); реплей ставит сопряжения, эскиз чёрный (полностью определён).
+
+### Ревизия 2026-12-25 (случай 142, эвристика E205 — «Полностью определить эскиз» программно: `ISketchManager.FullyDefineSketch` как автономный механизм доопределения)
+
+**Что сделано:**
+- Случай 142: после правок 141 `CaptureSketchRelations` **не снял** ни одного `tangent`/`midpoint` (живой лог `s_20261225_0628`: в `"constraints"` только `horizontal`/`vertical`), эскиз реплея остался **синим**. Оператор проверил вручную: команда «Полностью определить эскиз» («все объекты», «взаимосвязи», «размеры») делает эскиз чёрным — просил программную версию **без диалога**. Решение: `CadReplayEngine.TryFullyDefineSketch` — `ISketchManager.FullyDefineSketch(true, true, 1023, true, 0, null, 0, null, 0, 0)` (сигнатура подтверждена рефлексией PIA `.build-temp\refl-fullydefine2.ps1`: `Int32`, 10 параметров, все `IsIn`), вызов **после** `TryApplyDimensions` и **до** проверки `GetConstrainedStatus()`; код возврата ≠ 0 / исключение → `Logger.Warning` (реплей не валить). `CadReplayGeometryRules`: `FullyDefineAllRelations = 1023` (сумма всех типов `swSketchFullyDefineRelationType_e`: 1+2+4+8+16+32+64+128+256+512), `FullyDefineHorizontal/VerticalDimScheme = 0`, `FullyDefineHorizontal/VerticalDimPlacement = 0` (дефолты диалога SolidWorks). `tests\CadReplayGeometryRulesTests.cs` — факт констант в `Constants_MatchConfirmedPiaValues`.
+
+**Рефлексия PIA (`.build-temp\refl-fullydefine.ps1`/`refl-fullydefine2.ps1`):** `ISketchManager.FullyDefineSketch` существует (Method); параметры: `EntitiesToFullyDefine` (bool), `UseRelations` (bool), `RelationsToApply` (int), `UseDimensions` (bool), `HorizontalDimScheme`/`VerticalDimScheme` (int), `HorizontalDatumDisp`/`VerticalDatumDisp` (object), `HorizontalDimPlacement`/`VerticalDimPlacement` (int); возврат `Int32`. Строки `sgTANGENT`/`sgATMIDDLE` в PIA не встречаются — подтверждены только внешними макросами (случай 141).
+
+**Противоречия сняты доказательством (живой лог `s_20261225_0628` + рефлексия PIA + поведение оператора):**
+- E160 (случай 101, «`FullyDefineSketch` — только отладочный инструмент, не механизм реплея») **⚠ уточнён случаем 142**: `FullyDefineSketch` стал штатным механизмом доопределения эскиза в реплее (автономный, без диалога, после собственной простановки размеров). Та же команда уже применялась старым API-рисовальщиком `bedce3f` (`RecipeExecutorHandlersGeometry.cs`: `FullyDefineSketch(UseDimensions=true, RelationsToApply=1023)`) — случай 142 возвращает этот приём в реплей.
+- E203/E204 (случай 141, ручной съём/реплей `tangent`/`midpoint`) **не отменены** — остаются в силе как контракт DSL; E205 их **дополняет**: `FullyDefineSketch` закрывает и relation'ы, и размеры и не зависит от слепой зоны `CaptureSketchRelations` (Tangent/Midpoint не снимаются на SW 2019 — причина не установлена, оставлена как известная слепая зона).
+- E201/E202/E197/E199 (случаи 139/140/135/137) **не затронуты**.
+
+**Сужено случаем 142:** E160 (FullyDefineSketch — отладочный инструмент → штатный механизм доопределения).
+
+**Якоря кода живы:** `CadReplayGeometryRules.FullyDefineAllRelations`/`FullyDefineHorizontal/VerticalDimScheme`/`FullyDefineHorizontal/VerticalDimPlacement`, `CadReplayEngine.TryFullyDefineSketch` (вызов после `TryApplyDimensions`, до `GetConstrainedStatus()`), `tests\CadReplayGeometryRulesTests.cs` (факт констант).
+
+**Счётчики:** velum — `MSBuild velum.csproj -t:Build -p:Configuration=Debug` EXIT=0; тесты **1061/1061** (`VelumHelpNavTests.NavMenu_ContainsEveryPage` **починен**: в `docs\help\shared\nav.js` добавлен пункт «Видео-справка» → `video-guide.html` — страница существовала, но не была в меню; это не связано с CadOps). **Факт констант** в `Constants_MatchConfirmedPiaValues`.
+
+**Живая проверка (за оператором, не выполнена):** стадия 2 — скруглённая пластина → в логе `CadReplay: FullyDefineSketch применён (все объекты, взаимосвязи, размеры)`; эскиз реплея **чёрный** (полностью определён), сопряжения/средняя точка присутствуют.
+
+### Ревизия 2026-12-25 (случай 143, эвристика E206 — `GetRelationType()` возвращает `swConstraintType_e`, а не `swSketchFullyDefineRelationType_e`: съём Tangent/Midpoint не работал)
+
+**Что сделано:**
+- Случай 143: после правок 142 (`FullyDefineSketch` в реплее) пользователь сообщает: «теперь все сопряжения определились кроме одного, горизонтальная линия сопряжена с нулевой точкой как сопряжение по средней точке». Лог `s_20261225_0713.jsonl`: `FullyDefineSketch применён`, вердикт=ok, но `midpoint` в DSL **отсутствует** (в `constraints` только `horizontal`/`vertical`) — слепая зона съёма. Причина найдена рефлексией PIA: `ISketchRelation.GetRelationType()` возвращает **`swConstraintType_e`** (`swConstraintType_TANGENT = 6`, `swConstraintType_ATMIDDLE = 12`, `swConstraintType_SAMELENGTH = 14`), а `CaptureSketchRelations`/`CaptureEqualArcRelations` сравнивали с кодами `swSketchFullyDefineRelationType_e` (8/256/1) — ни один relation не снимался. Исправление: `CadSessionCapture.CaptureSketchRelations` — сравнение с `TangentRelationTypeCode = 6` / `MidpointRelationTypeCode = 12`; `CaptureEqualArcRelations` — с `EqualRelationTypeCode = 14`; `CadReplayGeometryRules` — новые константы `TangentRelationTypeCode`/`MidpointRelationTypeCode`/`EqualRelationTypeCode`; `tests\CadReplayGeometryRulesTests.cs` — тест `RelationTypeCodes_MatchSwConstraintTypeValues`.
+
+**Рефлексия PIA (`.build-temp\refl-relation-midpoint.ps1`/`refl-constraint-type.ps1`):** `swConstraintType_e` — TANGENT=6, ATMIDDLE=12, SAMELENGTH=14, COINCIDENT=9, DISTANCE=1; `swSketchFullyDefineRelationType_e` — Equal=1…Coincident=512 (только для `FullyDefineSketch.RelationsToApply`). Это **разные пространства кодов**: код 1 = `swConstraintType_DISTANCE` в первом и `Equal` во втором.
+
+**Противоречия сняты доказательством (рефлексия PIA + лог `s_20261225_0713`/`s_20261225_0714`):**
+- E205(г) (случай 142, «слепая зона `CaptureSketchRelations` — Tangent/Midpoint не снимаются на SW 2019, причина не установлена») **⚠ уточнён случаем 143**: причина конкретна — чужой enum в сравнении `GetRelationType()`; после исправления кодов съём снимает relation'ы штатно. E205 в остальном (FullyDefineSketch как штатный механизм доопределения) **не отменён**.
+- E203/E204 (случай 141, ручной съём/реплей relation'ов) **не отменены** — механизм в силе, исправлены только коды сравнения.
+- E160/E161/E162/E195/E197/E201/E202 **не затронуты**.
+
+**Сужено случаем 143:** E205(г) (слепая зона съёма Tangent/Midpoint → устранена, причина — чужой enum).
+
+**Якоря кода живы:** `CadSessionCapture.CaptureSketchRelations` (Tangent=6/Midpoint=12), `CadSessionCapture.CaptureEqualArcRelations` (Equal=14), `CadReplayGeometryRules.TangentRelationTypeCode`/`MidpointRelationTypeCode`/`EqualRelationTypeCode`, `tests\CadReplayGeometryRulesTests.cs` (`RelationTypeCodes_MatchSwConstraintTypeValues`).
+
+**Счётчики:** velum — `MSBuild velum.csproj -t:Build -p:Configuration=Debug` EXIT=0; тесты **1062/1062** (+1 тест `RelationTypeCodes_MatchSwConstraintTypeValues`).
+
+**Живая проверка (за оператором, не выполнена):** стадия 2 — скруглённая пластина → в логе сессии в `"constraints"` появляется `midpoint` (`l1` + `origin`); реплей проставляет среднюю точку к нулевой точке, эскиз чёрный.
+
+### Ревизия 2026-12-25 (случай 144, эвристика E207 — relation'ы не снимаются вообще: диагностика GetRelations + геометрическое сопоставление сегментов)
+
+**Что сделано:**
+- Случай 144: после правок 143 (коды `swConstraintType_e`) `midpoint`/`tangent`/`equal` в DSL **по-прежнему отсутствуют** (лог `s_20261225_0750`: в `constraints` только `horizontal`/`vertical`). Значит коды типов — не единственная причина. Добавлены: (а) диагностика в `CaptureSketchRelations` — `relation'ов в эскизе — N`, `relation type=…` для каждого relation, `DescribeAttachedEntities` сущностей, `Logger.Warning` при `RelationManager == null`, элементе не-`SketchRelation`, исключении `GetRelationType`/`GetEntities`, и при relation, не сопоставленном с сегментами; (б) геометрическое сопоставление в `FindSegmentRef` (отрезок — по координатам концов в любом порядке, дуга — по координатам центра, допуск `DimensionAttachToleranceMm`) + helper `TryGetLineEndsMm`; (в) `CaptureEqualArcRelations` — сопоставление дуг через `FindSegmentRef`.
+
+**Противоречия сняты доказательством (живой лог `s_20261225_0750`):**
+- E206 (случай 143, коды `GetRelationType` = `swConstraintType_e`) **⚠ уточнён случаем 144**: коды исправлены, но relation'ы по-прежнему не снимаются — necessary, но не sufficient; причина не установлена, идёт диагностика.
+- E205 (FullyDefineSketch) **не затронут**.
+
+**Якоря кода живы:** `CadSessionCapture.CaptureSketchRelations` (диагностика), `CadSessionCapture.FindSegmentRef` (геометрическое сопоставление), `CadSessionCapture.TryGetLineEndsMm`, `CadSessionCapture.CaptureEqualArcRelations`.
+
+**Счётчики:** velum — `MSBuild velum.csproj -t:Build -p:Configuration=Debug` EXIT=0; тесты **1062/1062**.
+
+**Живая проверка (за оператором — ПОДТВЕРЖДЕНА, лог `s_20261225_0817`):** `relation'ов в эскизе — 19`, `relation midpoint type=12 attached=SketchPoint(0, 0), SketchLine(-30, 0) -> 30, 0)`, `relation tangent type=6` × 8, `relation type=14` × 3; в DSL — `midpoint` (`origin` + `l1`), 8 × `tangent`, 3 × `equal`; в реплее — `TrySelectOriginPoint` (`Point1@Исходная точка`) + `FullyDefineSketch`, вердикт=ok, **эскиз чёрный**.
+
 

@@ -49,6 +49,7 @@
         { t: "Условные рефлексы", h: "shared/conditioned-reflexes.html" },
         { t: "Автоматизмы", h: "shared/automatisms.html" },
         { t: "Лента команд", h: "ribbon.html" },
+        { t: "Видео-справка", h: "video-guide.html" },
         { t: "Фильтры списков", h: "shared/list-filters.html" }
       ]},
       { title: "Основные формы", items: [

@@ -67,6 +67,65 @@ namespace Velum.ReactiveCore
     internal const int VerticalConstraintType = 5;
 
     /// <summary>
+    /// Ограничение «равенство» (<c>swSketchFullyDefineRelationType_e.Equal</c> —
+    /// «Симметричные/равные радиусы» дуг, как в макросе SolidWorks).
+    /// </summary>
+    internal const int EqualConstraintType = 1;
+
+    /// <summary>
+    /// Ограничение «касательность» (<c>swSketchFullyDefineRelationType_e.Tangent = 8</c>):
+    /// дуга/окружность касается отрезка (сопряжённые скругления углов пластины, случай 141).
+    /// </summary>
+    internal const int TangentConstraintType = 8;
+
+    /// <summary>
+    /// Ограничение «средняя точка» (<c>swSketchFullyDefineRelationType_e.Midpoint = 256</c>):
+    /// точка лежит в середине отрезка (линия, привязанная к нулевой точке по центру линии,
+    /// случай 141).
+    /// </summary>
+    internal const int MidpointConstraintType = 256;
+
+    /// <summary>Тип relation'а «касательность» (<c>swSketchFullyDefineRelationType_e.Tangent = 8</c>).</summary>
+    internal const int TangentRelationType = 8;
+
+    /// <summary>Тип relation'а «средняя точка» (<c>swSketchFullyDefineRelationType_e.Midpoint = 256</c>).</summary>
+    internal const int MidpointRelationType = 256;
+
+    /// <summary>Тип relation'а «равенство» (<c>swSketchFullyDefineRelationType_e.Equal = 1</c>).</summary>
+    internal const int EqualRelationType = 1;
+
+    /// <summary>
+    /// Тип relation'а «касательность» в координатах <c>GetRelationType</c>
+    /// (<c>swConstraintType_e.swConstraintType_TANGENT = 6</c>): <c>GetRelationType</c>
+    /// возвращает значение <c>swConstraintType_e</c>, а НЕ <c>swSketchFullyDefineRelationType_e</c>
+    /// (случай 143 — раньше сравнивали с 8 и relation'ы Tangent не снимались).
+    /// </summary>
+    internal const int TangentRelationTypeCode = 6;
+
+    /// <summary>
+    /// Тип relation'а «средняя точка» в координатах <c>GetRelationType</c>
+    /// (<c>swConstraintType_e.swConstraintType_ATMIDDLE = 12</c>): <c>GetRelationType</c>
+    /// возвращает значение <c>swConstraintType_e</c>, а НЕ <c>swSketchFullyDefineRelationType_e</c>
+    /// (случай 143 — раньше сравнивали с 256 и relation'ы Midpoint не снимались).
+    /// </summary>
+    internal const int MidpointRelationTypeCode = 12;
+
+    /// <summary>
+    /// Тип relation'а «равенство» в координатах <c>GetRelationType</c>
+    /// (<c>swConstraintType_e.swConstraintType_SAMELENGTH = 14</c>): совпадает с
+    /// <see cref="EqualRelationType"/> только по значению 1 в другой enum'е; при съёме
+    /// сравниваем с 14 (случай 143 — до этого сравнение с 1 давало ложные срабатывания).
+    /// </summary>
+    internal const int EqualRelationTypeCode = 14;
+
+    /// <summary>
+    /// Количество целей, которые SolidWorks требует для ограничения «средняя точка»
+    /// (отрезок + точка; при съёме точка может быть началом координат — токен
+    /// <see cref="OriginEntityToken"/>).
+    /// </summary>
+    internal const int MidpointTargetCount = 2;
+
+    /// <summary>
     /// Команда <c>IModelDoc2.SketchAddConstraints</c> для горизонтального ограничения
     /// (как в макросах, записанных SolidWorks).
     /// </summary>
@@ -85,13 +144,60 @@ namespace Velum.ReactiveCore
     internal const string CoincidentConstraintCommand = "sgCOINCIDENT";
 
     /// <summary>
-    /// Имя точки начала координат эскиза для <c>SelectByID2</c> (приём макросов SolidWorks:
-    /// <c>"Point1@Origin"</c> с типом <see cref="OriginPointSelectionType"/>).
+    /// Команда <c>IModelDoc2.SketchAddConstraints</c> для ограничения «равенство»
+    /// (равные радиусы дуг — «Симметричные» в UI SolidWorks, как в макросах записи).
+    /// </summary>
+    /// <remarks>
+    /// Проверено на SolidWorks 2026 (probe SW-Macro-Database): <c>sgEQUAL</c> на двух
+    /// окружностях/дугах НЕ срабатывает (радиусы остаются разными), <c>sgSAMELENGTH</c>
+    /// — делает радиусы равными; для равных отрезков — <c>sgSAMELENGTH</c> (Equal Length).
+    /// </remarks>
+    internal const string EqualConstraintCommand = "sgSAMELENGTH";
+
+    /// <summary>
+    /// Команда <c>IModelDoc2.SketchAddConstraints</c> для ограничения «касательность»
+    /// (две сущности: отрезок + дуга/окружность; как в макросах SolidWorks).
+    /// </summary>
+    internal const string TangentConstraintCommand = "sgTANGENT";
+
+    /// <summary>
+    /// Команда <c>IModelDoc2.SketchAddConstraints</c> для ограничения «средняя точка»
+    /// (две сущности: точка + отрезок; точка ставится в середину отрезка).
+    /// </summary>
+    /// <remarks>
+    /// Строка команды — <c>sgATMIDDLE</c> (не <c>sgMIDPOINT</c>): проверено по внешним
+    /// макросам SolidWorks (thecadcoder.com, «Add Midpoint Sketch Relation»):
+    /// <c>SelectByID2("Line1")</c> + <c>SelectByID2("Point1@Origin")</c> +
+    /// <c>SketchAddConstraints("sgATMIDDLE")</c>.
+    /// </remarks>
+    internal const string MidpointConstraintCommand = "sgATMIDDLE";
+
+    /// <summary>
+    /// Имя точки начала координат эскиза для <c>SelectByID2</c> в английской локализации
+    /// SolidWorks (приём макросов: <c>"Point1@Origin"</c> с типом
+    /// <see cref="OriginPointSelectionType"/>). Имя признака Origin **локализовано**, поэтому
+    /// это лишь первый кандидат — см. <see cref="GetOriginPointCandidateNames"/> (случай 135).
     /// </summary>
     internal const string OriginPointName = "Point1@Origin";
 
+    /// <summary>
+    /// Имя точки начала координат эскиза для <c>SelectByID2</c> в русской локализации SolidWorks:
+    /// признак называется «Исходная точка», поэтому записанный макрос русской SolidWorks выделяет
+    /// его как <c>SelectByID2("Point1@Исходная точка", "EXTSKETCHPOINT", …)</c>, а
+    /// <see cref="OriginPointName"/> на ней не работает (случай 135, E197).
+    /// </summary>
+    internal const string OriginPointNameRu = "Point1@Исходная точка";
+
     /// <summary>Тип выбираемого объекта в <c>SelectByID2</c> (точка начала координат эскиза).</summary>
     internal const string OriginPointSelectionType = "EXTSKETCHPOINT";
+
+    /// <summary>
+    /// Токен «начало координат» в цели ограничения <c>midpoint</c> (случай 141):
+    /// линия, привязанная к нулевой точке по центру линии, при съёме записывается как
+    /// <c>midpoint</c> с целями [отрезок, <c>origin</c>] — origin не является сегментом
+    /// эскиза, поэтому в <c>Entities</c> хранится именно этот токен.
+    /// </summary>
+    internal const string OriginEntityToken = "origin";
 
     /// <summary>
     /// Допуск (мм) «ближайшей к нулю точки» эскиза: точка в пределах этого допуска от
@@ -135,6 +241,34 @@ namespace Velum.ReactiveCore
     /// <summary>Вид размера «расстояние между точками» в DSL эскиза.</summary>
     internal const string DistanceDimensionKind = "distance";
 
+    /// <summary>Вид размера «радиус дуги» в DSL эскиза (скругление угла).</summary>
+    internal const string RadiusDimensionKind = "radius";
+
+    /// <summary>
+    /// Вид размера «расстояние между двумя параллельными отрезками» в DSL эскиза
+    /// (случай 140: линейный размер сторон скруглённой пластины привязан SolidWorks
+    /// к ДВУМ параллельным отрезкам, а не к одному; цель — <c>ref</c> двух отрезков).
+    /// </summary>
+    internal const string LineDistanceDimensionKind = "line_distance";
+
+    /// <summary>Тип связанной сущности SolidWorks: точка эскиза (<c>ISketchPoint</c>).</summary>
+    internal const int AttachedPointKind = 0;
+
+    /// <summary>Тип связанной сущности SolidWorks: дуга (<c>ISketchArc</c>).</summary>
+    internal const int AttachedArcKind = 1;
+
+    /// <summary>Тип связанной сущности SolidWorks: отрезок (<c>ISketchSegment</c>, линейный).</summary>
+    internal const int AttachedLineKind = 2;
+
+    /// <summary>Тип связанной сущности SolidWorks: неизвестно/нет.</summary>
+    internal const int AttachedUnknownKind = -1;
+
+    /// <summary>
+    /// Допуск (мм) совпадения связанной с размером сущности SolidWorks с точкой DSL
+    /// при распознавании вида размера (<c>length</c>/<c>distance</c>).
+    /// </summary>
+    internal const double DimensionAttachToleranceMm = 1e-3;
+
     /// <summary>
     /// Переключатель пользовательских настроек «Ввод значения размера при создании»
     /// (<c>swUserPreferenceToggle_e.swInputDimValOnCreate</c>). Пока он включён, SolidWorks
@@ -143,6 +277,41 @@ namespace Velum.ReactiveCore
     /// переключатель выключается, затем возвращается в исходное состояние.
     /// </summary>
     internal const int InputDimensionValueOnCreateToggle = 10;
+
+    /// <summary>
+    /// Набор relations для <c>ISketchManager.FullyDefineSketch</c> (параметр
+    /// <c>RelationsToApply</c>): все типы ограничений, которые SolidWorks применяет
+    /// командой «Полностью определить эскиз» (<c>swSketchFullyDefineRelationType_e</c>:
+    /// Equal=1, Horizontal=2, Vertical=4, Tangent=8, Perpendicular=16, Colinear=32,
+    /// Concentric=64, Parallel=128, Midpoint=256, Coincident=512). Сумма = <c>1023</c> —
+    /// «все объекты + взаимосвязи», как в диалоге SolidWorks (случай 142).
+    /// </summary>
+    internal const int FullyDefineAllRelations = 1023;
+
+    /// <summary>
+    /// Схема постановки горизонтальных размеров для <c>FullyDefineSketch</c>
+    /// (<c>HorizontalDimScheme</c>): <c>0</c> — «Касательно» (Horizontal Dimension Scheme
+    /// = Tangent), значение по умолчанию диалога «Полностью определить эскиз».
+    /// </summary>
+    internal const int FullyDefineHorizontalDimScheme = 0;
+
+    /// <summary>
+    /// Схема постановки вертикальных размеров для <c>FullyDefineSketch</c>
+    /// (<c>VerticalDimScheme</c>): <c>0</c> — «Касательно» (Tangent).
+    /// </summary>
+    internal const int FullyDefineVerticalDimScheme = 0;
+
+    /// <summary>
+    /// Расположение горизонтальных размеров для <c>FullyDefineSketch</c>
+    /// (<c>HorizontalDimPlacement</c>): <c>0</c> — «Базовое» (Base), значение по умолчанию.
+    /// </summary>
+    internal const int FullyDefineHorizontalDimPlacement = 0;
+
+    /// <summary>
+    /// Расположение вертикальных размеров для <c>FullyDefineSketch</c>
+    /// (<c>VerticalDimPlacement</c>): <c>0</c> — «Базовое» (Base).
+    /// </summary>
+    internal const int FullyDefineVerticalDimPlacement = 0;
 
     /// <summary>
     /// Направление размера по двум точкам: преобладающая ось разницы координат.
@@ -190,6 +359,66 @@ namespace Velum.ReactiveCore
         x = midX + DimensionPlacementOffsetMeters;
         y = midY;
       }
+    }
+
+    /// <summary>
+    /// Точка постановки и направление размера «расстояние между двумя параллельными
+    /// отрезками» (<see cref="LineDistanceDimensionKind"/>). Отрезки параллельны; размер
+    /// измеряет перпендикулярное расстояние между ними, поэтому размерная линия
+    /// перпендикулярна отрезкам, а точку постановки смещаем ВДОЛЬ отрезков за их конец
+    /// (иначе текст размера ложится на геометрию). Направление — по преобладающей оси
+    /// разницы середин отрезков (то же правило, что у <see cref="ResolveDimensionDirection"/>).
+    /// </summary>
+    /// <param name="ax1">X начала отрезка A, метры.</param>
+    /// <param name="ay1">Y начала отрезка A, метры.</param>
+    /// <param name="ax2">X конца отрезка A, метры.</param>
+    /// <param name="ay2">Y конца отрезка A, метры.</param>
+    /// <param name="bx1">X начала отрезка B, метры.</param>
+    /// <param name="by1">Y начала отрезка B, метры.</param>
+    /// <param name="bx2">X конца отрезка B, метры.</param>
+    /// <param name="by2">Y конца отрезка B, метры.</param>
+    /// <param name="x">X точки постановки, метры.</param>
+    /// <param name="y">Y точки постановки, метры.</param>
+    /// <param name="direction">Направление размера (0 — горизонтально, 1 — вертикально).</param>
+    internal static void ResolveLineDistancePlacement(
+        double ax1,
+        double ay1,
+        double ax2,
+        double ay2,
+        double bx1,
+        double by1,
+        double bx2,
+        double by2,
+        out double x,
+        out double y,
+        out int direction)
+    {
+      double midAx = (ax1 + ax2) * 0.5d;
+      double midAy = (ay1 + ay2) * 0.5d;
+      double midBx = (bx1 + bx2) * 0.5d;
+      double midBy = (by1 + by2) * 0.5d;
+
+      direction = ResolveDimensionDirection(midAx, midAy, midBx, midBy);
+
+      double centerX = (midAx + midBx) * 0.5d;
+      double centerY = (midAy + midBy) * 0.5d;
+
+      // Направление вдоль отрезков (они параллельны); точку постановки смещаем за конец
+      // отрезка A, чтобы текст размера не перекрывал геометрию.
+      double dx = ax2 - ax1;
+      double dy = ay2 - ay1;
+      double length = Math.Sqrt(dx * dx + dy * dy);
+      if (length <= DegenerateSegmentToleranceMeters)
+      {
+        x = centerX;
+        y = centerY;
+        return;
+      }
+
+      double halfLength = length * 0.5d;
+      double offset = halfLength + DimensionPlacementOffsetMeters * 3d;
+      x = centerX + (dx / length) * offset;
+      y = centerY + (dy / length) * offset;
     }
 
     /// <summary>
@@ -399,6 +628,12 @@ namespace Velum.ReactiveCore
         relationType = HorizontalConstraintType;
       else if (string.Equals(kind, "vertical", StringComparison.OrdinalIgnoreCase))
         relationType = VerticalConstraintType;
+      else if (string.Equals(kind, "equal", StringComparison.OrdinalIgnoreCase))
+        relationType = EqualConstraintType;
+      else if (string.Equals(kind, "tangent", StringComparison.OrdinalIgnoreCase))
+        relationType = TangentConstraintType;
+      else if (string.Equals(kind, "midpoint", StringComparison.OrdinalIgnoreCase))
+        relationType = MidpointConstraintType;
       else
       {
         error = "неизвестное ограничение: " + kind;
@@ -416,7 +651,9 @@ namespace Velum.ReactiveCore
 
     /// <summary>
     /// Команда <c>IModelDoc2.SketchAddConstraints</c> по типу ограничения
-    /// (<see cref="HorizontalConstraintType"/> / <see cref="VerticalConstraintType"/>).
+    /// (<see cref="HorizontalConstraintType"/> / <see cref="VerticalConstraintType"/> /
+    /// <see cref="EqualConstraintType"/> / <see cref="TangentConstraintType"/> /
+    /// <see cref="MidpointConstraintType"/>).
     /// </summary>
     /// <param name="relationType">Тип ограничения из <see cref="TryResolveConstraintTargets"/>.</param>
     /// <returns>Строка команды либо <c>null</c> для неизвестного типа.</returns>
@@ -433,6 +670,15 @@ namespace Velum.ReactiveCore
 
       if (relationType == VerticalConstraintType)
         return VerticalConstraintCommand;
+
+      if (relationType == EqualConstraintType)
+        return EqualConstraintCommand;
+
+      if (relationType == TangentConstraintType)
+        return TangentConstraintCommand;
+
+      if (relationType == MidpointConstraintType)
+        return MidpointConstraintCommand;
 
       return null;
     }
@@ -566,6 +812,41 @@ namespace Velum.ReactiveCore
     }
 
     /// <summary>
+    /// Кандидаты имени точки начала координат для <c>SelectByID2</c>, в порядке перебора.
+    /// Имя признака Origin **локализовано**: в английской SolidWorks это «Origin», в русской —
+    /// «Исходная точка» (случай 135, E197). Реплей перебирает кандидатов, пока один не выделится,
+    /// поэтому привязка к началу координат работает на любой локализации SolidWorks.
+    /// </summary>
+    /// <returns>Имена для <c>SelectByID2</c>; первым идёт <see cref="OriginPointName"/>.</returns>
+    internal static IList<string> GetOriginPointCandidateNames()
+    {
+      return new List<string> { OriginPointName, OriginPointNameRu };
+    }
+
+    /// <summary>
+    /// Режим исполнения шагов создания эскиза при реплее в активном документе оператора:
+    /// <c>true</c> — эскиз строится, <c>false</c> — шаги создания эскиза пропускаются
+    /// (профилем операции служит последний свободный эскиз дерева, E191(в)).
+    /// </summary>
+    /// <remarks>
+    /// Режим определяется **состоянием дерева построения**, а не флажком пульта: свободный
+    /// эскиз в дереве есть — оператор уже нарисовал профиль, агент лишь достраивает шаг
+    /// (живой сдвиг стадии 3, E191(в)); свободного эскиза нет — агент строит эскиз сам,
+    /// иначе на пустом дереве профиль не выделился бы и шаг упал с <c>sw_error</c>
+    /// (случай 131). Флажок «Cad-обучение» к реплею отношения не имеет: он управляет
+    /// только записью обучения (случай 136, E198).
+    /// </remarks>
+    /// <param name="freeSketchCount">
+    /// Число свободных эскизов в дереве фич документа (<c>ProfileFeature</c> на верхнем
+    /// уровне дерева; поглощённые признаком эскизы в обход не попадают).
+    /// </param>
+    /// <returns><c>true</c> — эскиз нужно построить.</returns>
+    internal static bool ShouldBuildSketches(int freeSketchCount)
+    {
+      return freeSketchCount <= 0;
+    }
+
+    /// <summary>
     /// Точки эскиза, которые в обучении были привязаны к началу координат (в пределах
     /// <see cref="OriginAnchorToleranceMm"/> от (0, 0)). При реплее каждая из них сцепляется
     /// с origin ограничением <see cref="CoincidentConstraintCommand"/>: при <c>AddToDB=true</c>
@@ -604,6 +885,296 @@ namespace Velum.ReactiveCore
         result.Add(candidate.Ref);
 
       return result;
+    }
+
+    /// <summary>
+    /// Вид размера, распознанный при съёме по связанным с ним сущностям
+    /// (<c>IAnnotation.GetAttachedEntities3</c>): <c>length</c> — длина отрезка,
+    /// <c>distance</c> — расстояние между двумя точками, <c>radius</c> — радиус дуги
+    /// (скругление угла), пустая строка — вид не распознан.
+    /// </summary>
+    /// <remarks>
+    /// Чистое ядро распознавания: съём (<c>CadSessionCapture.CaptureDimensions</c>) и
+    /// регресс-тест работают с одними и теми же правилами, поэтому потеря размера
+    /// при съёме видна в тесте, а не только в живом логе (случай 137).
+    /// </remarks>
+    /// <param name="points">Точки DSL по <c>ref</c> (для <c>distance</c>).</param>
+    /// <param name="segments">Сегменты DSL (для <c>length</c> и <c>radius</c>).</param>
+    /// <param name="attachedKinds">
+    /// Типы связанных сущностей SolidWorks: <c>0</c> — точка эскиза, <c>1</c> — дуга,
+    /// <c>2</c> — отрезок, <c>3</c> — окружность, <c>-1</c> — неизвестно/нет.
+    /// </param>
+    /// <param name="attachedPoints">
+    /// Координаты точек-сущностей в мм по тому же индексу, что и <c>attachedKinds</c>
+    /// (для не-точек — <c>null</c>).
+    /// </param>
+    /// <param name="kind">Распознанный вид размера (<see cref="LengthDimensionKind"/> /
+    /// <see cref="DistanceDimensionKind"/> / <see cref="RadiusDimensionKind"/>).</param>
+    /// <param name="target">Для <c>length</c> — <c>ref</c> отрезка-цели; для <c>radius</c> — <c>ref</c> дуги-цели.</param>
+    /// <param name="targets">Для <c>distance</c> — <c>ref</c> двух точек.</param>
+    /// <returns><c>true</c>, если вид распознан.</returns>
+    internal static bool TryResolveDimensionKind(
+        IDictionary<string, CadSketchPoint> points,
+        IList<CadSketchSegment> segments,
+        IList<int> attachedKinds,
+        IList<double[]> attachedPoints,
+        out string kind,
+        out string target,
+        out IList<string> targets)
+    {
+      kind = string.Empty;
+      target = string.Empty;
+      targets = new List<string>();
+
+      if (attachedKinds == null || attachedKinds.Count == 0)
+        return false;
+
+      // Радиус скругления: одна связанная дуга (случай 137, уточнение: операторский
+      // радиусный размер привязан к дуге, а не к паре точек; дуга в DSL уже есть —
+      // её ref ищем по типу 1 и координатам центра, которые съём читает через
+      // GetCenterPoint2). Проверяется до distance/length: у радиуса одна сущность.
+      if (attachedKinds.Count == 1 && attachedKinds[0] == AttachedArcKind)
+      {
+        double[] arcCenter = attachedPoints != null && attachedPoints.Count > 0 ? attachedPoints[0] : null;
+        string arcRef = FindArcRefByCenter(arcCenter, segments, points);
+        if (!string.IsNullOrEmpty(arcRef))
+        {
+          kind = RadiusDimensionKind;
+          target = arcRef;
+          return true;
+        }
+      }
+
+      // Длина отрезка: одна связанная линейная сущность (случай 140: линейный размер
+      // отрезка привязан SolidWorks к самому отрезку). Цель — ref отрезка DSL, концы
+      // которого совпадают с концами связанного отрезка.
+      if (attachedKinds.Count == 1 && attachedKinds[0] == AttachedLineKind)
+      {
+        double[] lineCoords = attachedPoints != null && attachedPoints.Count > 0 ? attachedPoints[0] : null;
+        string lineRef = FindLineRefByEnds(lineCoords, segments, points);
+        if (!string.IsNullOrEmpty(lineRef))
+        {
+          kind = LengthDimensionKind;
+          target = lineRef;
+          return true;
+        }
+      }
+
+      if (attachedKinds.Count != 2)
+        return false;
+
+      // Оба конца — точки эскиза → distance (проверка до length: расстояние между
+      // точками того же отрезка эквивалентно длине, но хранится как пара точек).
+      if (attachedKinds[0] == AttachedPointKind && attachedKinds[1] == AttachedPointKind)
+      {
+        string ref1 = FindPointRefByCoords(attachedPoints[0], points);
+        string ref2 = FindPointRefByCoords(attachedPoints[1], points);
+        if (!string.IsNullOrEmpty(ref1) && !string.IsNullOrEmpty(ref2))
+        {
+          kind = DistanceDimensionKind;
+          targets.Add(ref1);
+          targets.Add(ref2);
+          return true;
+        }
+      }
+
+      // Иначе — ищем отрезок, концы которого совпадают со связанными точками
+      // (в любом порядке). Дуги/окружности как цель не распознаются: у них нет
+      // линейного размера в DSL-контракте MVP.
+      if (segments == null)
+        return false;
+
+      foreach (CadSketchSegment segment in segments)
+      {
+        if (segment == null || segment.Start == segment.End)
+          continue;
+
+        bool matchesDirect = SegmentEndsMatch(attachedKinds, attachedPoints, 0, segment.Start, points)
+            && SegmentEndsMatch(attachedKinds, attachedPoints, 1, segment.End, points);
+        bool matchesReverse = SegmentEndsMatch(attachedKinds, attachedPoints, 0, segment.End, points)
+            && SegmentEndsMatch(attachedKinds, attachedPoints, 1, segment.Start, points);
+
+        if (matchesDirect || matchesReverse)
+        {
+          kind = LengthDimensionKind;
+          target = segment.Ref;
+          return true;
+        }
+      }
+
+      // Attached-отрезки (случай 140): линейный размер сторон пластины привязан
+      // SolidWorks к ДВУМ параллельным отрезкам (не к одному и не к точкам — живой лог
+      // s_20261225_0521: attached=SketchLine(-30,0)->30,0), SketchLine(-30,50)->30,50)).
+      // У каждого отрезка в attachedPoints — координаты его концов [startX, startY,
+      // endX, endY]; вид — line_distance, цели — ref двух отрезков DSL (каждый по своим
+      // концам). Раньше (случай 139) ошибочно искали ОДИН сегмент по концам двух
+      // attached-отрезков — это не срабатывало, т.к. отрезки разные и параллельны.
+      if (attachedKinds[0] == AttachedLineKind && attachedKinds[1] == AttachedLineKind)
+      {
+        if (attachedPoints != null && attachedPoints.Count >= 2)
+        {
+          string ref0 = FindLineRefByEnds(attachedPoints[0], segments, points);
+          string ref1 = FindLineRefByEnds(attachedPoints[1], segments, points);
+          if (!string.IsNullOrEmpty(ref0) && !string.IsNullOrEmpty(ref1) && ref0 != ref1)
+          {
+            kind = LineDistanceDimensionKind;
+            targets.Add(ref0);
+            targets.Add(ref1);
+            return true;
+          }
+        }
+      }
+
+      return false;
+    }
+
+    /// <summary>
+    /// Ищет <c>ref</c> отрезка DSL по координатам концов связанной линейной сущности
+    /// SolidWorks (мм, допуск <see cref="DimensionAttachToleranceMm"/>). Концы связанного
+    /// отрезка — <c>[startX, startY, endX, endY]</c>; совпадение с концами DSL-отрезка
+    /// (в любом порядке) — надёжный признак того же отрезка (случай 140: линейный размер
+    /// привязан к отрезку, а не к точкам).
+    /// </summary>
+    /// <param name="coords">Координаты концов связанного отрезка (4 значения) либо null.</param>
+    /// <param name="segments">Сегменты DSL (рассматриваются только отрезки).</param>
+    /// <param name="points">Точки DSL по <c>ref</c> (концы отрезка хранятся как <c>ref</c>).</param>
+    /// <returns><c>ref</c> отрезка либо пустая строка.</returns>
+    internal static string FindLineRefByEnds(
+        double[] coords,
+        IList<CadSketchSegment> segments,
+        IDictionary<string, CadSketchPoint> points)
+    {
+      if (coords == null || coords.Length < 4 || segments == null || points == null)
+        return string.Empty;
+
+      foreach (CadSketchSegment segment in segments)
+      {
+        if (segment == null || segment.Kind != CadSegmentKind.Line)
+          continue;
+
+        CadSketchPoint start;
+        CadSketchPoint end;
+        if (!points.TryGetValue(segment.Start ?? string.Empty, out start)
+            || !points.TryGetValue(segment.End ?? string.Empty, out end))
+          continue;
+
+        bool matchesDirect = PointMatches(start, coords[0], coords[1])
+            && PointMatches(end, coords[2], coords[3]);
+        bool matchesReverse = PointMatches(start, coords[2], coords[3])
+            && PointMatches(end, coords[0], coords[1]);
+
+        if (matchesDirect || matchesReverse)
+          return segment.Ref;
+      }
+
+      return string.Empty;
+    }
+
+    /// <summary>
+    /// Совпадает ли точка DSL с координатой (мм) в допуске
+    /// <see cref="DimensionAttachToleranceMm"/>.
+    /// </summary>
+    /// <param name="point">Точка DSL (может быть null).</param>
+    /// <param name="x">Координата X, мм.</param>
+    /// <param name="y">Координата Y, мм.</param>
+    /// <returns><c>true</c>, если точка совпадает с координатой.</returns>
+    private static bool PointMatches(CadSketchPoint point, double x, double y)
+    {
+      return point != null
+          && Math.Abs(point.X - x) <= DimensionAttachToleranceMm
+          && Math.Abs(point.Y - y) <= DimensionAttachToleranceMm;
+    }
+
+    /// <summary>
+    /// Ищет <c>ref</c> дуги DSL по координатам центра связанной сущности (мм,
+    /// допуск <see cref="DimensionAttachToleranceMm"/>). Центр дуги в логе — служебная
+    /// точка (<see cref="CadSketchSegment.Center"/>), поэтому совпадение центра —
+    /// надёжный признак той же дуги (случай 137: радиусный размер привязан к дуге).
+    /// </summary>
+    /// <param name="centerCoords">Координаты центра дуги SolidWorks, мм.</param>
+    /// <param name="segments">Сегменты DSL (рассматриваются только дуги).</param>
+    /// <param name="points">Точки DSL по <c>ref</c> (центр дуги хранится как <c>ref</c>).</param>
+    /// <returns><c>ref</c> дуги либо пустая строка.</returns>
+    internal static string FindArcRefByCenter(
+        double[] centerCoords,
+        IList<CadSketchSegment> segments,
+        IDictionary<string, CadSketchPoint> points)
+    {
+      if (centerCoords == null || centerCoords.Length < 2 || segments == null)
+        return string.Empty;
+
+      foreach (CadSketchSegment segment in segments)
+      {
+        if (segment == null || segment.Kind != CadSegmentKind.Arc)
+          continue;
+
+        CadSketchPoint center;
+        if (points == null || string.IsNullOrEmpty(segment.Center)
+            || !points.TryGetValue(segment.Center, out center))
+          continue;
+
+        if (Math.Abs(center.X - centerCoords[0]) <= DimensionAttachToleranceMm
+            && Math.Abs(center.Y - centerCoords[1]) <= DimensionAttachToleranceMm)
+          return segment.Ref;
+      }
+
+      return string.Empty;
+    }
+
+    /// <summary>
+    /// Совпадает ли N-я связанная сущность SolidWorks с точкой DSL по координатам
+    /// (допуск <see cref="DimensionAttachToleranceMm"/>).
+    /// </summary>
+    private static bool SegmentEndsMatch(
+        IList<int> attachedKinds,
+        IList<double[]> attachedPoints,
+        int index,
+        string pointRef,
+        IDictionary<string, CadSketchPoint> points)
+    {
+      if (attachedKinds == null || index < 0 || index >= attachedKinds.Count)
+        return false;
+
+      if (attachedKinds[index] != 0)
+        return false;
+
+      if (attachedPoints == null || index >= attachedPoints.Count)
+        return false;
+
+      CadSketchPoint target;
+      if (string.IsNullOrEmpty(pointRef) || points == null || !points.TryGetValue(pointRef, out target))
+        return false;
+
+      double[] coords = attachedPoints[index];
+      if (coords == null || coords.Length < 2)
+        return false;
+
+      return Math.Abs(target.X - coords[0]) <= DimensionAttachToleranceMm
+          && Math.Abs(target.Y - coords[1]) <= DimensionAttachToleranceMm;
+    }
+
+    /// <summary>
+    /// Ищет <c>ref</c> точки DSL по координатам связанной сущности (мм).
+    /// </summary>
+    private static string FindPointRefByCoords(
+        double[] coords,
+        IDictionary<string, CadSketchPoint> points)
+    {
+      if (coords == null || coords.Length < 2 || points == null)
+        return string.Empty;
+
+      foreach (KeyValuePair<string, CadSketchPoint> pair in points)
+      {
+        CadSketchPoint point = pair.Value;
+        if (point == null)
+          continue;
+
+        if (Math.Abs(point.X - coords[0]) <= DimensionAttachToleranceMm
+            && Math.Abs(point.Y - coords[1]) <= DimensionAttachToleranceMm)
+          return pair.Key;
+      }
+
+      return string.Empty;
     }
   }
 }

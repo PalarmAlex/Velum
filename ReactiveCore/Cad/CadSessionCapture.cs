@@ -1179,6 +1179,11 @@ namespace Velum.ReactiveCore
       // попадают не все (вспомогательная геометрия и дуги/окружности отфильтрованы).
       var lineRefs = new List<KeyValuePair<SketchSegment, string>>();
 
+      // Пары «дуга SolidWorks → ref в DSL» для ограничения «равенство» (равные
+      // радиусы скруглений — случай 139: признак одинаковости в обучении был,
+      // при реплее терялся — проставлялся только один радиус).
+      var arcRefs = new List<KeyValuePair<SketchSegment, string>>();
+
       foreach (object item in segments)
       {
         var segment = item as SketchSegment;
@@ -1327,6 +1332,7 @@ namespace Velum.ReactiveCore
             Center = centerRef,
             Direction = direction
           });
+          arcRefs.Add(new KeyValuePair<SketchSegment, string>(segment, built.Segments[built.Segments.Count - 1].Ref));
           arcOrdinal++;
           continue;
         }
@@ -1346,6 +1352,8 @@ namespace Velum.ReactiveCore
         built.Points.Add(points[reference]);
 
       CaptureConstraints(lineRefs, built);
+      CaptureEqualArcRelations(sketch, arcRefs, built);
+      CaptureSketchRelations(sketch, lineRefs, arcRefs, built);
       CaptureDimensions(sketchFeature, built, points, pointOrder);
       dsl = built;
       return true;
@@ -1390,14 +1398,22 @@ namespace Velum.ReactiveCore
         {
           dim = dispDim.GetDimension() as Dimension;
         }
-        catch
+        catch (Exception ex)
         {
+          // E196(а): пропуск без лога недопустим (случай 137).
+          Logger.Warning("CadSessionCapture: размер #" + (dimOrdinal + 1).ToString(CultureInfo.InvariantCulture)
+              + " пропущен: GetDimension — " + ex.Message);
+
           dispDim = sketchFeature.GetNextDisplayDimension(dispDim) as DisplayDimension;
           continue;
         }
 
         if (dim == null)
         {
+          // E196(а): пропуск без лога недопустим (случай 137).
+          Logger.Warning("CadSessionCapture: размер #" + (dimOrdinal + 1).ToString(CultureInfo.InvariantCulture)
+              + " пропущен: GetDimension вернул null");
+
           dispDim = sketchFeature.GetNextDisplayDimension(dispDim) as DisplayDimension;
           continue;
         }
@@ -1409,14 +1425,26 @@ namespace Velum.ReactiveCore
         {
           dimType = dim.GetType();
         }
-        catch
+        catch (Exception ex)
         {
+          // E196(а): пропуск без лога недопустим (случай 137).
+          Logger.Warning("CadSessionCapture: размер #" + (dimOrdinal + 1).ToString(CultureInfo.InvariantCulture)
+              + " пропущен: GetType — " + ex.Message);
+
           dispDim = sketchFeature.GetNextDisplayDimension(dispDim) as DisplayDimension;
           continue;
         }
 
         if (dimType != VelumTemplateUnitsRules.SwDimensionParamTypeDoubleLinear)
         {
+          // E196(а): пропуск без лога недопустим — линейные размеры в логе сессии
+          // и без того теряются, а тип (0 — линейный, 1 — угловой, 2 — целочисленный)
+          // определяет, доходят ли размеры до съёма вообще (случай 137).
+          Logger.Warning("CadSessionCapture: размер #" + (dimOrdinal + 1).ToString(CultureInfo.InvariantCulture)
+              + " пропущен: тип " + dimType.ToString(CultureInfo.InvariantCulture)
+              + " (ожидается линейный " + VelumTemplateUnitsRules.SwDimensionParamTypeDoubleLinear
+              + ")");
+
           dispDim = sketchFeature.GetNextDisplayDimension(dispDim) as DisplayDimension;
           continue;
         }
@@ -1427,14 +1455,22 @@ namespace Velum.ReactiveCore
           // IDimension.SystemValue — в метрах (системные единицы SolidWorks).
           valueMm = dim.SystemValue * 1000d;
         }
-        catch
+        catch (Exception ex)
         {
+          // E196(а): пропуск без лога недопустим (случай 137).
+          Logger.Warning("CadSessionCapture: размер #" + (dimOrdinal + 1).ToString(CultureInfo.InvariantCulture)
+              + " пропущен: SystemValue — " + ex.Message);
+
           dispDim = sketchFeature.GetNextDisplayDimension(dispDim) as DisplayDimension;
           continue;
         }
 
         if (double.IsNaN(valueMm) || double.IsInfinity(valueMm))
         {
+          // E196(а): пропуск без лога недопустим (случай 137).
+          Logger.Warning("CadSessionCapture: размер #" + (dimOrdinal + 1).ToString(CultureInfo.InvariantCulture)
+              + " пропущен: некорректное значение SystemValue");
+
           dispDim = sketchFeature.GetNextDisplayDimension(dispDim) as DisplayDimension;
           continue;
         }
@@ -1452,57 +1488,71 @@ namespace Velum.ReactiveCore
           Annotation ann = dispDim.GetAnnotation() as Annotation;
           attachedEntities = ann.GetAttachedEntities3() as object[];
         }
-        catch
+        catch (Exception ex)
         {
+          // E196(а): пропуск без лога недопустим (случай 137).
+          Logger.Warning("CadSessionCapture: размер #" + (dimOrdinal + 1).ToString(CultureInfo.InvariantCulture)
+              + " пропущен: GetAttachedEntities3 — " + ex.Message);
+
           dispDim = sketchFeature.GetNextDisplayDimension(dispDim) as DisplayDimension;
           continue;
         }
 
-        if (attachedEntities != null && attachedEntities.Length == 2)
+        // Вид размера распознаётся чистым правилом CadReplayGeometryRules.TryResolveDimensionKind
+        // (общим с регресс-тестом): связанные сущности переводятся в «вид + цель» без COM.
+        //
+        // ВАЖНО (случай 137, уточнение): attached-сущности приходят как __ComObject —
+        // приведение `entity as SketchPoint`/`as SketchArc` к интерфейсам PIA даёт null
+        // (RCW не кастуется, класс случая 73). Поэтому тип и координаты читаются через
+        // GetTypeName2/GetCoords (COM late-bound), а не через каст к PIA-типу.
+        var attachedKinds = new List<int>();
+        var attachedPoints = new List<double[]>();
+        if (attachedEntities != null)
         {
-          // Проверяем: оба конца — это SketchPoint? → distance.
-          // Иначе — ищем совпадение с отрезком → length.
-          var p1 = attachedEntities[0] as SketchPoint;
-          var p2 = attachedEntities[1] as SketchPoint;
-
-          if (p1 != null && p2 != null)
+          foreach (object entity in attachedEntities)
           {
-            string ref1 = FindPointRefByCoords(p1, points, pointOrder);
-            string ref2 = FindPointRefByCoords(p2, points, pointOrder);
-            if (!string.IsNullOrEmpty(ref1) && !string.IsNullOrEmpty(ref2))
+            int entityKind;
+            double[] coords;
+            if (TryReadAttachedEntity(entity, out entityKind, out coords))
             {
-              kind = CadReplayGeometryRules.DistanceDimensionKind;
-              distanceTargets.Add(ref1);
-              distanceTargets.Add(ref2);
+              attachedKinds.Add(entityKind);
+              attachedPoints.Add(coords);
             }
+            else
+            {
+              attachedKinds.Add(CadReplayGeometryRules.AttachedUnknownKind);
+              attachedPoints.Add(null);
+            }
+          }
+        }
+
+        string targetRef;
+        IList<string> targetRefs;
+        if (CadReplayGeometryRules.TryResolveDimensionKind(
+                points, dsl.Segments, attachedKinds, attachedPoints,
+                out kind, out targetRef, out targetRefs))
+        {
+          if (string.Equals(kind, CadReplayGeometryRules.LengthDimensionKind, StringComparison.Ordinal)
+              || string.Equals(kind, CadReplayGeometryRules.RadiusDimensionKind, StringComparison.Ordinal))
+            lengthTarget = targetRef;
+          else
+          {
+            distanceTargets.Clear();
+            distanceTargets.AddRange(targetRefs);
           }
         }
 
         if (string.IsNullOrEmpty(kind))
         {
-          // Проверяем совпадение с сегментами: если оба конца размеров
-          // совпадают с start/end (или end/start) одного сегмента — это length.
-          foreach (CadSketchSegment seg in dsl.Segments)
-          {
-            if (seg.Start == seg.End)
-              continue;
+          // E196(а): пропуск без лога недопустим — размер теряется молча, и в лог
+          // сессии уходит "dimensions":[] при живых размерах в эскизе (случай 137).
+          // Логируем тип и связанные сущности, чтобы причину можно было установить
+          // по логу SolidWorks, не воспроизводя сценарий.
+          Logger.Warning("CadSessionCapture: размер #" + (dimOrdinal + 1).ToString(CultureInfo.InvariantCulture)
+              + " не распознан: type=" + dimType.ToString(CultureInfo.InvariantCulture)
+              + ", value=" + valueMm.ToString("0.######", CultureInfo.InvariantCulture) + " мм, "
+              + DescribeAttachedEntities(attachedEntities));
 
-            bool matchesDirect = AreSketchPointsEqual(attachedEntities, 0, seg.Start, points)
-                && AreSketchPointsEqual(attachedEntities, 1, seg.End, points);
-            bool matchesReverse = AreSketchPointsEqual(attachedEntities, 0, seg.End, points)
-                && AreSketchPointsEqual(attachedEntities, 1, seg.Start, points);
-
-            if (matchesDirect || matchesReverse)
-            {
-              kind = CadReplayGeometryRules.LengthDimensionKind;
-              lengthTarget = seg.Ref;
-              break;
-            }
-          }
-        }
-
-        if (string.IsNullOrEmpty(kind))
-        {
           dispDim = sketchFeature.GetNextDisplayDimension(dispDim) as DisplayDimension;
           continue;
         }
@@ -1514,7 +1564,8 @@ namespace Velum.ReactiveCore
           Expr = valueMm.ToString("0.######", CultureInfo.InvariantCulture)
         };
 
-        if (string.Equals(kind, CadReplayGeometryRules.LengthDimensionKind, StringComparison.Ordinal))
+        if (string.Equals(kind, CadReplayGeometryRules.LengthDimensionKind, StringComparison.Ordinal)
+            || string.Equals(kind, CadReplayGeometryRules.RadiusDimensionKind, StringComparison.Ordinal))
           dimEntry.Target = lengthTarget;
         else
           dimEntry.Targets.AddRange(distanceTargets);
@@ -1558,6 +1609,192 @@ namespace Velum.ReactiveCore
       }
 
       return string.Empty;
+    }
+
+    /// <summary>
+    /// Читает тип и координаты связанной с размером сущности SolidWorks.
+    /// </summary>
+    /// <remarks>
+    /// У сущностей эскиза (в отличие от <c>IFeature</c>) у <c>IDispatch</c> НЕТ члена
+    /// <c>GetTypeName2</c> — вызов даёт <c>DISP_E_UNKNOWNNAME</c> (0x80020006, подтверждено
+    /// живым логом, случай 138). Поэтому тип определяется структурно по доступным членам
+    /// PIA: <c>GetCenterPoint2</c> — дуга, <c>X</c>/<c>Y</c> — точка; координаты читаются
+    /// напрямую через PIA-свойства/методы (у attached-сущностей PIA-интерфейсы доступны —
+    /// в том же файле <c>as SketchPoint</c>/<c>as SketchArc</c> для сегментов работает).
+    /// </remarks>
+    /// <param name="entity">Связанная сущность из <c>IAnnotation.GetAttachedEntities3</c>.</param>
+    /// <param name="kind">Тип сущности (<see cref="CadReplayGeometryRules.AttachedPointKind"/> и т.п.).</param>
+    /// <param name="coords">Координаты (мм): для точки — [x, y]; для дуги — [центрX, центрY];
+    /// для отрезка — [startX, startY, endX, endY].</param>
+    /// <returns><c>true</c>, если тип распознан и координаты прочитаны.</returns>
+    private static bool TryReadAttachedEntity(object entity, out int kind, out double[] coords)
+    {
+      kind = CadReplayGeometryRules.AttachedUnknownKind;
+      coords = null;
+      if (entity == null)
+        return false;
+
+      // Дуга: есть GetCenterPoint2 (у ISketchArc; у точки и отрезка такого члена нет).
+      var arc = entity as SketchArc;
+      if (arc != null)
+      {
+        double centerX;
+        double centerY;
+        if (TryGetSketchPointMm(arc.GetCenterPoint2() as SketchPoint, out centerX, out centerY))
+        {
+          kind = CadReplayGeometryRules.AttachedArcKind;
+          coords = new[] { centerX, centerY };
+          return true;
+        }
+      }
+
+      // Точка: PIA-свойства X/Y (у ISketchPoint; у дуги/отрезка их нет).
+      var point = entity as SketchPoint;
+      if (point != null)
+      {
+        double px;
+        double py;
+        if (TryGetSketchPointMm(point, out px, out py))
+        {
+          kind = CadReplayGeometryRules.AttachedPointKind;
+          coords = new[] { px, py };
+          return true;
+        }
+      }
+
+      // Отрезок (случай 139): линейный размер, снятый по отрезку, приходит как два
+      // связанных SketchSegment (не точки). Тип — по GetType() (swSketchSegments_e:
+      // 0 — LINE, 1 — ARC, 2 — CUBIC, …); координаты — концы GetStartPoint2/GetEndPoint2.
+      var segment = entity as SketchSegment;
+      if (segment != null)
+      {
+        int segmentType;
+        try
+        {
+          segmentType = segment.GetType();
+        }
+        catch
+        {
+          segmentType = -1;
+        }
+
+        if (segmentType == (int)swSketchSegments_e.swSketchLINE)
+        {
+          var line = segment as SketchLine;
+          double startX;
+          double startY;
+          double endX;
+          double endY;
+          if (line != null
+              && TryGetSketchPointMm(line.GetStartPoint2() as SketchPoint, out startX, out startY)
+              && TryGetSketchPointMm(line.GetEndPoint2() as SketchPoint, out endX, out endY))
+          {
+            // Для правила важны концы отрезка: attachedPoints у отрезка — 4 значения
+            // [startX, startY, endX, endY] (правило FindLineRefByEnds сопоставляет эти
+            // концы с концами отрезков DSL — случай 140: линейный размер привязан к
+            // отрезкам, а не к точкам).
+            kind = CadReplayGeometryRules.AttachedLineKind;
+            coords = new[] { startX, startY, endX, endY };
+            return true;
+          }
+        }
+      }
+
+      // Прочие типы (окружность, …) — вне распознавания MVP: возвращаем тип
+      // как неизвестный, чтобы правило не приняло их за точку/дугу/отрезок.
+      return false;
+    }
+
+    /// <summary>
+    /// Строит человекочитаемое описание связанных с размером сущностей для диагностики
+    /// (<c>SketchPoint(10, 7)</c>, <c>SketchArc</c>, …) — по ним видно, почему размер
+    /// не распознан как <c>length</c>/<c>distance</c> (случай 137).
+    /// </summary>
+    /// <remarks>
+    /// Тип определяется структурно (как в <see cref="TryReadAttachedEntity"/>): у сущностей
+    /// эскиза у <c>IDispatch</c> нет <c>GetTypeName2</c> (<c>DISP_E_UNKNOWNNAME</c>, случай 138),
+    /// а <c>entity.GetType().Name</c> для RCW всегда <c>__ComObject</c> и диагностике не верит.
+    /// </remarks>
+    /// <param name="entities">Связанные сущности из <c>IAnnotation.GetAttachedEntities3</c>.</param>
+    /// <returns>Строка вида <c>attached=SketchPoint(30, 0), SketchPoint(40, 10)</c>.</returns>
+    private static string DescribeAttachedEntities(object[] entities)
+    {
+      if (entities == null || entities.Length == 0)
+        return "attached=<нет>";
+
+      var parts = new List<string>();
+      foreach (object entity in entities)
+      {
+        if (entity == null)
+        {
+          parts.Add("<null>");
+          continue;
+        }
+
+        var arc = entity as SketchArc;
+        if (arc != null)
+        {
+          parts.Add("SketchArc");
+          continue;
+        }
+
+        var point = entity as SketchPoint;
+        if (point != null)
+        {
+          double px;
+          double py;
+          if (TryGetSketchPointMm(point, out px, out py))
+            parts.Add("SketchPoint(" + px.ToString("0.###", CultureInfo.InvariantCulture)
+                + ", " + py.ToString("0.###", CultureInfo.InvariantCulture) + ")");
+          else
+            parts.Add("SketchPoint(?)");
+
+          continue;
+        }
+
+        var segment = entity as SketchSegment;
+        if (segment != null)
+        {
+          int segmentType;
+          try
+          {
+            segmentType = segment.GetType();
+          }
+          catch
+          {
+            segmentType = -1;
+          }
+
+          string typeName = segmentType == (int)swSketchSegments_e.swSketchLINE
+              ? "LINE"
+              : segmentType == (int)swSketchSegments_e.swSketchARC ? "ARC"
+              : segmentType.ToString(CultureInfo.InvariantCulture);
+
+          var line = segment as SketchLine;
+          double startX;
+          double startY;
+          double endX;
+          double endY;
+          if (segmentType == (int)swSketchSegments_e.swSketchLINE
+              && line != null
+              && TryGetSketchPointMm(line.GetStartPoint2() as SketchPoint, out startX, out startY)
+              && TryGetSketchPointMm(line.GetEndPoint2() as SketchPoint, out endX, out endY))
+          {
+            parts.Add("SketchLine(" + startX.ToString("0.###", CultureInfo.InvariantCulture)
+                + ", " + startY.ToString("0.###", CultureInfo.InvariantCulture) + ") -> "
+                + endX.ToString("0.###", CultureInfo.InvariantCulture) + ", "
+                + endY.ToString("0.###", CultureInfo.InvariantCulture) + ")");
+            continue;
+          }
+
+          parts.Add("SketchSegment(" + typeName + ")");
+          continue;
+        }
+
+        parts.Add(entity.GetType().Name);
+      }
+
+      return "attached=" + string.Join(", ", parts.ToArray());
     }
 
     /// <summary>
@@ -1628,6 +1865,388 @@ namespace Velum.ReactiveCore
 
       if (vertical.Entities.Count > 0)
         dsl.Constraints.Add(vertical);
+    }
+
+    /// <summary>
+    /// Снимает ограничение «равенство» (равные радиусы дуг — «Симметричные» в UI
+    /// SolidWorks) через <c>ISketch.GetRelationManager</c> / <c>ISketchRelationManager.GetRelations</c>:
+    /// перебираются relation'ы типа <c>Equal</c> (<c>swSketchFullyDefineRelationType_e.Equal = 1</c>)
+    /// и для каждой группы дуг записывается ограничение <c>equal</c> с Entities = дуги (случай 139).
+    /// </summary>
+    /// <param name="sketch">Эскиз SolidWorks.</param>
+    /// <param name="arcRefs">Пары «дуга SolidWorks → ref в DSL».</param>
+    /// <param name="dsl">Снятый DSL (ограничения добавляются в <c>Constraints</c>).</param>
+    private static void CaptureEqualArcRelations(
+        Sketch sketch,
+        IList<KeyValuePair<SketchSegment, string>> arcRefs,
+        CadSketchDsl dsl)
+    {
+      if (arcRefs.Count < 2)
+        return;
+
+      SketchRelationManager relationManager;
+      try
+      {
+        relationManager = sketch.RelationManager;
+      }
+      catch
+      {
+        return;
+      }
+      if (relationManager == null)
+        return;
+
+      object relations;
+      try
+      {
+        relations = relationManager.GetRelations(0);
+      }
+      catch
+      {
+        return;
+      }
+
+      var list = relations as object[];
+      if (list == null || list.Length == 0)
+        return;
+
+      // Словарь «COM-ссылка на дугу → ref DSL» (ReferenceEquals: RCW могут быть разными
+      // объектами при разных вызовах, поэтому сравнение по значению ненадёжно — но
+      // GetEntities возвращает те же RCW, что и GetSketchSegments, в пределах одного
+      // вызова съёма; для надёжности сравним и по типу/координатам центра).
+      foreach (object item in list)
+      {
+        var relation = item as SketchRelation;
+        if (relation == null)
+          continue;
+
+        int relationType;
+        try
+        {
+          relationType = relation.GetRelationType();
+        }
+        catch
+        {
+          continue;
+        }
+
+        // GetRelationType возвращает swConstraintType_e, а НЕ
+        // swSketchFullyDefineRelationType_e (случай 143): Equal здесь —
+        // swConstraintType_SAMELENGTH = 14 (сравнение с 1 давало ложные срабатывания).
+        if (relationType != CadReplayGeometryRules.EqualRelationTypeCode)
+          continue;
+
+        object entities;
+        try
+        {
+          entities = relation.GetEntities();
+        }
+        catch
+        {
+          continue;
+        }
+
+        var entityList = entities as object[];
+        if (entityList == null || entityList.Length < 2)
+          continue;
+
+        var constraint = new CadSketchConstraint { Kind = "equal" };
+        foreach (object entity in entityList)
+        {
+          var segment = entity as SketchSegment;
+          if (segment == null)
+            continue;
+
+          // Случай 144: ReferenceEquals может не сработать (сущности из GetEntities()
+          // — отдельные COM-объекты), FindSegmentRef дополняет сопоставление геометрией.
+          string refName = FindSegmentRef(segment, new List<KeyValuePair<SketchSegment, string>>(), arcRefs);
+          if (refName != null && !constraint.Entities.Contains(refName))
+            constraint.Entities.Add(refName);
+        }
+
+        if (constraint.Entities.Count >= 2)
+          dsl.Constraints.Add(constraint);
+        else
+          Logger.Warning("CadSessionCapture: relation equal не сопоставлен с дугами — пропущен");
+      }
+    }
+
+    /// <summary>
+    /// Снимает ограничения «касательность» и «средняя точка» через
+    /// <c>ISketch.GetRelationManager</c> / <c>ISketchRelationManager.GetRelations</c>:
+    /// перебираются relation'ы типа <c>Tangent</c> (<c>swConstraintType_TANGENT = 6</c>)
+    /// и <c>Midpoint</c> (<c>swConstraintType_ATMIDDLE = 12</c>) и для каждой пары
+    /// записывается ограничение <c>tangent</c>/<c>midpoint</c> с Entities = сущности
+    /// relation'а (случай 141: сопряжения касательных скруглений углов и линия,
+    /// привязанная к нулевой точке по центру линии, при съёме не снимались — эскиз
+    /// реплея оставался недоопределённым).
+    /// <para>
+    /// ВАЖНО (случай 143): <c>GetRelationType</c> возвращает значение
+    /// <c>swConstraintType_e</c>, а НЕ <c>swSketchFullyDefineRelationType_e</c> —
+    /// сравнение с 8/256 давало пустой результат (Tangent/Midpoint никогда не
+    /// снимались); теперь сравниваются коды 6/12.
+    /// </para>
+    /// </summary>
+    /// <param name="sketch">Эскиз SolidWorks.</param>
+    /// <param name="lineRefs">Пары «отрезок SolidWorks → ref в DSL».</param>
+    /// <param name="arcRefs">Пары «дуга SolidWorks → ref в DSL».</param>
+    /// <param name="dsl">Снятый DSL (ограничения добавляются в <c>Constraints</c>).</param>
+    private static void CaptureSketchRelations(
+        Sketch sketch,
+        IList<KeyValuePair<SketchSegment, string>> lineRefs,
+        IList<KeyValuePair<SketchSegment, string>> arcRefs,
+        CadSketchDsl dsl)
+    {
+      SketchRelationManager relationManager;
+      try
+      {
+        relationManager = sketch.RelationManager;
+      }
+      catch
+      {
+        return;
+      }
+      if (relationManager == null)
+      {
+        Logger.Warning("CadSessionCapture: RelationManager вернул null — relation'ы не сняты");
+        return;
+      }
+
+      object relations;
+      try
+      {
+        relations = relationManager.GetRelations(0);
+      }
+      catch (Exception ex)
+      {
+        Logger.Warning("CadSessionCapture: GetRelations — " + ex.Message);
+        return;
+      }
+
+      var list = relations as object[];
+      Logger.Info("CadSessionCapture: relation'ов в эскизе — "
+          + (list == null ? 0 : list.Length).ToString(CultureInfo.InvariantCulture));
+      if (list == null || list.Length == 0)
+        return;
+
+      // Словарь «COM-ссылка на сущность → ref DSL»: relation'ы возвращают те же RCW,
+      // что и перечни сегментов в пределах одного вызова съёма (ReferenceEquals),
+      // но на всякий случай сравниваем и по типу/координатам центра дуги.
+      foreach (object item in list)
+      {
+        var relation = item as SketchRelation;
+        if (relation == null)
+        {
+          Logger.Warning("CadSessionCapture: relation — элемент не SketchRelation: "
+              + (item == null ? "<null>" : item.GetType().Name));
+          continue;
+        }
+
+        int relationType;
+        try
+        {
+          relationType = relation.GetRelationType();
+        }
+        catch (Exception ex)
+        {
+          Logger.Warning("CadSessionCapture: GetRelationType — " + ex.Message);
+          continue;
+        }
+
+        // Диагностика (случай 144): логируется КАЖДЫЙ relation — по коду типа видно,
+        // в каком пространстве кодов их возвращает GetRelationType() (swConstraintType_e
+        // vs swSketchFullyDefineRelationType_e).
+        Logger.Info("CadSessionCapture: relation type=" + relationType.ToString(CultureInfo.InvariantCulture));
+
+        // GetRelationType возвращает swConstraintType_e, а НЕ
+        // swSketchFullyDefineRelationType_e (случай 143): Tangent здесь — 6
+        // (swConstraintType_TANGENT), Midpoint — 12 (swConstraintType_ATMIDDLE).
+        // Раньше сравнивали с 8/256 и relation'ы не снимались — слепая зона съёма.
+        string kind;
+        if (relationType == CadReplayGeometryRules.TangentRelationTypeCode)
+          kind = "tangent";
+        else if (relationType == CadReplayGeometryRules.MidpointRelationTypeCode)
+          kind = "midpoint";
+        else
+          continue;
+
+        object entities;
+        try
+        {
+          entities = relation.GetEntities();
+        }
+        catch (Exception ex)
+        {
+          Logger.Warning("CadSessionCapture: GetEntities (relation " + kind + ") — " + ex.Message);
+          continue;
+        }
+
+        var entityList = entities as object[];
+        Logger.Info("CadSessionCapture: relation " + kind + " type="
+            + relationType.ToString(CultureInfo.InvariantCulture) + " "
+            + DescribeAttachedEntities(entityList));
+        if (entityList == null || entityList.Length < 2)
+          continue;
+
+        var constraint = new CadSketchConstraint { Kind = kind };
+        foreach (object entity in entityList)
+        {
+          if (entity == null)
+            continue;
+
+          // Точка начала координат (случай 141: линия, привязанная к нулевой точке
+          // по центру линии) — origin не является сегментом эскиза, поэтому в цели
+          // записывается токен OriginEntityToken.
+          var point = entity as SketchPoint;
+          if (point != null)
+          {
+            double px;
+            double py;
+            if (TryGetSketchPointMm(point, out px, out py)
+                && Math.Abs(px) <= CadReplayGeometryRules.OriginAnchorToleranceMm
+                && Math.Abs(py) <= CadReplayGeometryRules.OriginAnchorToleranceMm)
+            {
+              if (!constraint.Entities.Contains(CadReplayGeometryRules.OriginEntityToken))
+                constraint.Entities.Add(CadReplayGeometryRules.OriginEntityToken);
+              continue;
+            }
+          }
+
+          var segment = entity as SketchSegment;
+          if (segment == null)
+            continue;
+
+          string refName = FindSegmentRef(segment, lineRefs, arcRefs);
+          if (refName != null && !constraint.Entities.Contains(refName))
+            constraint.Entities.Add(refName);
+        }
+
+        if (constraint.Entities.Count >= 2)
+          dsl.Constraints.Add(constraint);
+        else
+          Logger.Warning("CadSessionCapture: relation " + kind + " не сопоставлен с сегментами эскиза — пропущен");
+      }
+    }
+
+    /// <summary>
+    /// Ищет <c>ref</c> сегмента DSL по COM-ссылке на сущность (сначала в <c>lineRefs</c>,
+    /// затем в <c>arcRefs</c>): <c>ReferenceEquals</c> — основной способ, при его неудаче
+    /// (случай 144: <c>GetEntities()</c> отдаёт сущности отдельными COM-объектами)
+    /// сопоставление геометрическое — отрезок по координатам концов (в любом порядке),
+    /// дуга по координатам центра.
+    /// </summary>
+    /// <param name="segment">Сущность из relation'а.</param>
+    /// <param name="lineRefs">Пары «отрезок → ref».</param>
+    /// <param name="arcRefs">Пары «дуга → ref».</param>
+    /// <returns><c>ref</c> сегмента или <c>null</c>.</returns>
+    private static string FindSegmentRef(
+        SketchSegment segment,
+        IList<KeyValuePair<SketchSegment, string>> lineRefs,
+        IList<KeyValuePair<SketchSegment, string>> arcRefs)
+    {
+      foreach (KeyValuePair<SketchSegment, string> pair in lineRefs)
+      {
+        if (ReferenceEquals(pair.Key, segment))
+          return pair.Value;
+      }
+
+      foreach (KeyValuePair<SketchSegment, string> pair in arcRefs)
+      {
+        if (ReferenceEquals(pair.Key, segment))
+          return pair.Value;
+      }
+
+      double toleranceMm = CadReplayGeometryRules.DimensionAttachToleranceMm;
+
+      var line = segment as SketchLine;
+      if (line != null)
+      {
+        double sx;
+        double sy;
+        double ex;
+        double ey;
+        if (TryGetLineEndsMm(line, out sx, out sy, out ex, out ey))
+        {
+          foreach (KeyValuePair<SketchSegment, string> pair in lineRefs)
+          {
+            var candidate = pair.Key as SketchLine;
+            double csx;
+            double csy;
+            double cex;
+            double cey;
+            if (candidate == null
+                || !TryGetLineEndsMm(candidate, out csx, out csy, out cex, out cey))
+              continue;
+
+            bool direct = Math.Abs(sx - csx) <= toleranceMm && Math.Abs(sy - csy) <= toleranceMm
+                && Math.Abs(ex - cex) <= toleranceMm && Math.Abs(ey - cey) <= toleranceMm;
+            bool reversed = Math.Abs(sx - cex) <= toleranceMm && Math.Abs(sy - cey) <= toleranceMm
+                && Math.Abs(ex - csx) <= toleranceMm && Math.Abs(ey - csy) <= toleranceMm;
+            if (direct || reversed)
+              return pair.Value;
+          }
+        }
+
+        return null;
+      }
+
+      var arc = segment as SketchArc;
+      if (arc != null)
+      {
+        double cx;
+        double cy;
+        if (TryGetSketchPointMm(arc.GetCenterPoint2() as SketchPoint, out cx, out cy))
+        {
+          foreach (KeyValuePair<SketchSegment, string> pair in arcRefs)
+          {
+            var candidate = pair.Key as SketchArc;
+            double ccx;
+            double ccy;
+            if (candidate == null
+                || !TryGetSketchPointMm(candidate.GetCenterPoint2() as SketchPoint, out ccx, out ccy))
+              continue;
+
+            if (Math.Abs(cx - ccx) <= toleranceMm && Math.Abs(cy - ccy) <= toleranceMm)
+              return pair.Value;
+          }
+        }
+      }
+
+      return null;
+    }
+
+    /// <summary>
+    /// Читает координаты концов отрезка эскиза в миллиметрах.
+    /// </summary>
+    /// <param name="line">Отрезок эскиза.</param>
+    /// <param name="startX">X начала, мм.</param>
+    /// <param name="startY">Y начала, мм.</param>
+    /// <param name="endX">X конца, мм.</param>
+    /// <param name="endY">Y конца, мм.</param>
+    /// <returns><c>true</c>, если координаты прочитаны.</returns>
+    private static bool TryGetLineEndsMm(
+        SketchLine line,
+        out double startX,
+        out double startY,
+        out double endX,
+        out double endY)
+    {
+      startX = 0d;
+      startY = 0d;
+      endX = 0d;
+      endY = 0d;
+      if (line == null)
+        return false;
+
+      try
+      {
+        return TryGetSketchPointMm(line.GetStartPoint2() as SketchPoint, out startX, out startY)
+            && TryGetSketchPointMm(line.GetEndPoint2() as SketchPoint, out endX, out endY);
+      }
+      catch
+      {
+        return false;
+      }
     }
 
     /// <summary>

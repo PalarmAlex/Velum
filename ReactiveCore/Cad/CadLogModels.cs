@@ -136,12 +136,13 @@ namespace Velum.ReactiveCore
   }
 
   /// <summary>
-  /// Явное ограничение эскиза: горизонталь/вертикаль по списку сегментов.
-  /// Совпадения в MVP не задаются — они неявные (общие точки).
+  /// Явное ограничение эскиза: горизонталь/вертикаль по списку сегментов, «равенство»
+  /// (равные радиусы дуг), «касательность» (дуга + отрезок), «средняя точка»
+  /// (точка в середине отрезка). Совпадения в MVP не задаются — они неявные (общие точки).
   /// </summary>
   internal sealed class CadSketchConstraint
   {
-    /// <summary>Вид ограничения (<c>horizontal</c>, <c>vertical</c>).</summary>
+    /// <summary>Вид ограничения (<c>horizontal</c>, <c>vertical</c>, <c>equal</c>, <c>tangent</c>, <c>midpoint</c>).</summary>
     public string Kind { get; set; }
 
     /// <summary>Имена сегментов, к которым Applied ограничение.</summary>
@@ -163,7 +164,8 @@ namespace Velum.ReactiveCore
     /// <summary>Для <c>length</c> — имя измеряемого отрезка.</summary>
     public string Target { get; set; }
 
-    /// <summary>Для <c>distance</c> — имена точек (<c>p1</c>, <c>p4</c>).</summary>
+    /// <summary>Для <c>distance</c> — имена точек (<c>p1</c>, <c>p4</c>); для
+    /// <c>line_distance</c> — имена отрезков (<c>l1</c>, <c>l2</c>).</summary>
     public List<string> Targets { get; } = new List<string>();
 
     /// <summary>Выражение значения (число или ссылка на переменную/уравнение).</summary>
