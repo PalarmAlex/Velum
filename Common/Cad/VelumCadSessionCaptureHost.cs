@@ -839,7 +839,10 @@ namespace Velum.UI.Cad
       try
       {
         var channel = SensorySystem.IsInitialized ? SensorySystem.Instance.CadOpsChannel : null;
-        CadChainBuildResult built = new CadChainBuilder().BuildFromSession(capture.LogPath, channel);
+        CadChainBuildResult built = new CadChainBuilder().BuildFromSession(
+            capture.LogPath,
+            channel,
+            LastCadStepRecipeImageId);
 
         if (built.ChainId <= 0)
         {
@@ -848,7 +851,7 @@ namespace Velum.UI.Cad
         }
 
         string text = "Цепочка: chainId=" + built.ChainId + ", звеньев=" + built.LinkCount
-            + ", старт-автоматизм=" + built.StartAutomatizmId
+            + ", прикреплена к автоматизму " + built.AttachedAutomatizmId
             + ", валидна=" + built.IsValid;
 
         if (built.Skipped.Count > 0)

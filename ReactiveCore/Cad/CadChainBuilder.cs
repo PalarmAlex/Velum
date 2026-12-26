@@ -17,8 +17,8 @@ namespace Velum.ReactiveCore
     /// <summary>Число звеньев в собранной цепочке.</summary>
     public int LinkCount { get; set; }
 
-    /// <summary>ID сдвиг-автоматизма первого звена (0 — не создан).</summary>
-    public int StartAutomatizmId { get; set; }
+    /// <summary>ID автоматизма-эхо, к которому прикреплена цепочка (0 — не прикреплена).</summary>
+    public int AttachedAutomatizmId { get; set; }
 
     /// <summary>Цепочка прошла <c>ValidateChain</c> (гейт приёмки фазы E).</summary>
     public bool IsValid { get; set; }
@@ -46,8 +46,7 @@ namespace Velum.ReactiveCore
 
   /// <summary>
   /// Ретроспективный конструктор цепочек (ТЗ CadOps R9/D15): по логу завершённой учебной
-  /// сессии строит цепочку автоматизмов — сегменты самодостаточных дельт (D12) → рецепты
-  /// дельт → сдвиг-автоматизмы (<see cref="AutomatizmSystem.CreateShiftAutomatizm"/>, R11)
+  /// сессии строит цепочку звеньев — сегменты самодостаточных дельт (D12) → рецепты дельт
   /// → <c>AddAutomatizmChain</c> + звенья → <c>ValidateChain</c>.
   /// </summary>
   /// <remarks>
@@ -63,6 +62,11 @@ namespace Velum.ReactiveCore
   /// Системы движка принимаются параметрами (не через <c>*.Instance</c> внутри логики):
   /// конструктор вызывается из хоста записи сессии в момент остановки.
   /// </para>
+  /// <para>
+  /// Цепочка прикреплена к CAD-эхо автоматизму, созданному движком на пульсе обучения
+  /// (через <c>GetMotorsAutomatizmListFromTreeId</c> по вербальному узлу + CAD-рецепту).
+  /// Сдвиг-автоматизмы для сегментов не создаются — они не участвуют в исполнении.
+  /// </para>
   /// </remarks>
   internal sealed class CadChainBuilder
   {
@@ -76,8 +80,12 @@ namespace Velum.ReactiveCore
     /// </summary>
     /// <param name="logPath">Путь к JSONL-логу сессии.</param>
     /// <param name="channel">CadOps-канал (<see cref="SensorySystem.CadOpsChannel"/>) — источник фраз сегментов.</param>
+    /// <param name="lastCadStepRecipeImageId">
+    /// ID CAD-рецепта, переданного в <c>ApplyMultipleInfluenceActions</c> на пульсе обучения.
+    /// Используется для поиска CAD-эхо автоматизма, созданного движком.
+    /// </param>
     /// <returns>Результат сборки; при недоступности движка — с заполненной <see cref="CadChainBuildResult.Error"/>.</returns>
-    internal CadChainBuildResult BuildFromSession(string logPath, VerbalSensorChannel channel)
+    internal CadChainBuildResult BuildFromSession(string logPath, VerbalSensorChannel channel, int lastCadStepRecipeImageId = 0)
     {
       var result = new CadChainBuildResult();
 
@@ -116,7 +124,6 @@ namespace Velum.ReactiveCore
       }
 
       var links = new List<AutomatizmChainsSystem.ChainLink>();
-      int startAutomatizmId = 0;
       int linkNumber = 0;
 
       foreach (CadChainSegment segment in segments)
@@ -145,19 +152,12 @@ namespace Velum.ReactiveCore
           continue;
         }
 
-        int phraseId = ResolvePhraseId(channel, segment);
-        int shiftAutomatizmId = AutomatizmSystem.Instance.CreateShiftAutomatizm(
-            phraseId, deltaImageId, AppGlobalState.EvolutionStage);
-
         linkNumber++;
         links.Add(new AutomatizmChainsSystem.ChainLink
         {
           ActionsImageId = deltaImageId,
           Description = DescribeSegment(segment, linkNumber)
         });
-
-        if (shiftAutomatizmId > 0 && startAutomatizmId == 0)
-          startAutomatizmId = shiftAutomatizmId;
       }
 
       if (links.Count == 0)
@@ -166,18 +166,27 @@ namespace Velum.ReactiveCore
         return result;
       }
 
+      // Находим CAD-эхо автоматизм, созданный движком на пульсе обучения.
+      // Он имеет ActionsImageID == lastCadStepRecipeImageId и BranchID == вербальный узел.
+      int cadEchoAutomatizmId = 0;
+      if (lastCadStepRecipeImageId > 0 && AutomatizmSystem.IsInitialized)
+      {
+        cadEchoAutomatizmId = FindCadEchoAutomatizm(lastCadStepRecipeImageId);
+      }
+
       // Последнее звено — конечное (SuccessNextLink/FailureNextLink = 0): иначе
       // ValidateChain забракует цепочку как бесконечный цикл.
+      int chainStartAutomatizmId = cadEchoAutomatizmId > 0 ? cadEchoAutomatizmId : 0;
       var created = AutomatizmChainsSystem.Instance.AddAutomatizmChain(
           BuildChainName(sessionId),
           "Ретроспективная цепочка CadOps-сессии " + sessionId,
           links,
           treeNodeId: 0,
-          startAutomatizmId: startAutomatizmId);
+          startAutomatizmId: chainStartAutomatizmId);
 
       result.ChainId = created.ChainId;
       result.LinkCount = links.Count;
-      result.StartAutomatizmId = startAutomatizmId;
+      result.AttachedAutomatizmId = cadEchoAutomatizmId;
       result.Issues.AddRange(created.Warnings ?? new string[0]);
 
       // AddAutomatizmChain со списком звеньев не связывает их последовательно
@@ -189,8 +198,11 @@ namespace Velum.ReactiveCore
       result.IsValid = isValid;
       result.Issues.AddRange(issues ?? new string[0]);
 
-      if (startAutomatizmId > 0)
-        AutomatizmSystem.Instance.AttachChainToAutomatizm(startAutomatizmId, created.ChainId);
+      // Прикрепляем цепочку к CAD-эхо автоматизму, если найден.
+      if (cadEchoAutomatizmId > 0)
+      {
+        AutomatizmSystem.Instance.AttachChainToAutomatizm(cadEchoAutomatizmId, created.ChainId);
+      }
 
       // Данные сессии фиксируются на диске сразу: сохранение цепочек/автоматизмов/образов
       // в движке привязано только к Dispose контекста, а выгрузка при закрытии SolidWorks
@@ -199,11 +211,36 @@ namespace Velum.ReactiveCore
       PersistCreatedData(created.ChainId, result, channel);
 
       Logger.Info("CadChainBuilder: цепочка " + created.ChainId + " — звеньев " + links.Count
-          + ", старт-автоматизм " + startAutomatizmId
+          + ", прикреплена к автоматизму " + cadEchoAutomatizmId
           + ", валидна=" + isValid
           + ", пропущено сегментов " + result.Skipped.Count);
 
       return result;
+    }
+
+    /// <summary>
+    /// Находит CAD-эхо автоматизм по ID CAD-рецепта.
+    /// CAD-эхо — автоматизм, созданный движком на пульсе обучения,
+    /// у которого ActionsImageID == recipeImageId.
+    /// </summary>
+    /// <param name="recipeImageId">ID CAD-рецепта (LastAppliedCadStepRecipeImageId).</param>
+    /// <returns>ID автоматизма; 0 — не найден.</returns>
+    private static int FindCadEchoAutomatizm(int recipeImageId)
+    {
+      if (!AutomatizmSystem.IsInitialized)
+        return 0;
+
+      try
+      {
+        var allAutomatizms = AutomatizmSystem.Instance.GetAllAutomatizms();
+        return allAutomatizms
+            .FirstOrDefault(a => a.ActionsImageID == recipeImageId)?.ID ?? 0;
+      }
+      catch (Exception ex)
+      {
+        Logger.Warning("CadChainBuilder: поиск CAD-эхо — " + ex.Message);
+        return 0;
+      }
     }
 
     /// <summary>
