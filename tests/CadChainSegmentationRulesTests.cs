@@ -185,5 +185,101 @@ namespace Velum.ReactiveCore.Tests
       Assert.Null(CadChainSegmentationRules.SliceByRange(parsed, 3, 2));
       Assert.Null(CadChainSegmentationRules.SliceByRange(parsed, 99, 100));
     }
+
+    /// <summary>
+    /// Случай 147: рецепт живого шага (стадия 2, эхо-автоматизм) описывает снимок сессии целиком —
+    /// от первой операции до последнего самодостаточного сегмента. Слайс снимка обязан строить
+    /// реплейный план: обе фичи (вытягивание пластины и вырез) в одном плане.
+    /// </summary>
+    [Fact]
+    public void TryResolveSnapshot_StaticFixture_CoversWholeSession()
+    {
+      CadParseResult parsed = ParseFixture();
+      List<CadChainSegment> segments = CadChainSegmentationRules.Split(parsed.Operations);
+
+      CadChainSnapshot snapshot;
+      string reason;
+      Assert.True(CadChainSegmentationRules.TryResolveSnapshot(segments, out snapshot, out reason));
+      Assert.Null(reason);
+
+      Assert.Equal(1, snapshot.SeqFrom);
+      Assert.Equal(4, snapshot.SeqTo);
+      Assert.NotNull(snapshot.LastSegment);
+      Assert.Equal(3, snapshot.LastSegment.SeqFrom);
+      Assert.Equal(4, snapshot.LastSegment.SeqTo);
+
+      CadReplayPlan plan = CadReplayPlanner.BuildPlan(
+          CadChainSegmentationRules.SliceByRange(parsed, snapshot.SeqFrom, snapshot.SeqTo));
+      Assert.True(plan.CanReplay);
+      Assert.Equal(new[] { 1, 2, 3, 4 }, plan.Steps.Select(step => step.Seq));
+      Assert.Equal(
+          new[] { CadReplayStepKind.CreateSketch, CadReplayStepKind.Extrude, CadReplayStepKind.CreateSketch, CadReplayStepKind.Cut },
+          plan.Steps.Select(step => step.Kind));
+    }
+
+    /// <summary>
+    /// Хвост «голого» эскиза (без фичи) в снимок не входит: воспроизводить его нечего, а в дерево
+    /// построения он добавил бы осиротевший эскиз (D12/R9).
+    /// </summary>
+    [Fact]
+    public void TryResolveSnapshot_TrailingSketchWithoutFeature_IsDropped()
+    {
+      var records = new List<CadLogRecord>
+      {
+        new CadLogRecord
+        {
+          Seq = 1, Id = "sk_001", Op = "sketch.create", Kind = CadLogRecordKind.Operation,
+          Sketch = new CadSketchDsl { Id = "sk_001" }
+        },
+        new CadLogRecord
+        {
+          Seq = 2, Id = "ft_001", Op = "feature.extrude", Kind = CadLogRecordKind.Operation,
+          From = "sk_001"
+        },
+        new CadLogRecord
+        {
+          Seq = 3, Id = "sk_002", Op = "sketch.create", Kind = CadLogRecordKind.Operation,
+          Sketch = new CadSketchDsl { Id = "sk_002" }
+        }
+      };
+
+      List<CadChainSegment> segments = CadChainSegmentationRules.Split(records);
+      Assert.Equal(2, segments.Count);
+
+      CadChainSnapshot snapshot;
+      string reason;
+      Assert.True(CadChainSegmentationRules.TryResolveSnapshot(segments, out snapshot, out reason));
+      Assert.Equal(1, snapshot.SeqFrom);
+      Assert.Equal(2, snapshot.SeqTo);
+      Assert.Equal(1, snapshot.LastSegment.SeqFrom);
+      Assert.Equal(2, snapshot.LastSegment.SeqTo);
+    }
+
+    /// <summary>
+    /// Снимок без самодостаточного сегмента не строится: рецепт-эхо не на что создавать.
+    /// </summary>
+    [Fact]
+    public void TryResolveSnapshot_NoSelfContainedSegment_Fails()
+    {
+      var records = new List<CadLogRecord>
+      {
+        new CadLogRecord
+        {
+          Seq = 1, Id = "sk_001", Op = "sketch.create", Kind = CadLogRecordKind.Operation,
+          Sketch = new CadSketchDsl { Id = "sk_001" }
+        }
+      };
+
+      List<CadChainSegment> segments = CadChainSegmentationRules.Split(records);
+
+      CadChainSnapshot snapshot;
+      string reason;
+      Assert.False(CadChainSegmentationRules.TryResolveSnapshot(segments, out snapshot, out reason));
+      Assert.Null(snapshot);
+      Assert.Contains("самодостаточного сегмента", reason);
+
+      Assert.False(CadChainSegmentationRules.TryResolveSnapshot(null, out snapshot, out reason));
+      Assert.Contains("сегментов нет", reason);
+    }
   }
 }

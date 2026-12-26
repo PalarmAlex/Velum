@@ -23,6 +23,31 @@ namespace Velum.ReactiveCore
   }
 
   /// <summary>
+  /// Снимок CAD-сессии целиком (стадия 2, эхо-автоматизм): префикс операций от первой операции
+  /// сессии до последнего самодостаточного сегмента включительно. Это тот объём построения,
+  /// который оператор прошёл в учебной сессии и который агент воспроизводит как один шаг.
+  /// </summary>
+  /// <remarks>
+  /// Отличается от звена цепочки (<see cref="CadChainSegment"/>): звено — одна дельта
+  /// (эскиз + его фича), снимок — вся деталь. Хвост, продолжающий эскиз без результата,
+  /// в снимок не входит: он ничего не меняет в геометрии и делает слайс невоспроизводимым.
+  /// </remarks>
+  internal sealed class CadChainSnapshot
+  {
+    /// <summary>Первый <c>seq</c> снимка (первая операция сессии).</summary>
+    public int SeqFrom { get; internal set; }
+
+    /// <summary>Последний <c>seq</c> снимка (последняя операция последнего самодостаточного сегмента).</summary>
+    public int SeqTo { get; internal set; }
+
+    /// <summary>
+    /// Последний самодостаточный сегмент снимка. Нужен как носитель эталона
+    /// <c>fingerprint_after</c> (<see cref="CadChainSegmentationRules.ResolveLastFingerprint"/>).
+    /// </summary>
+    public CadChainSegment LastSegment { get; internal set; }
+  }
+
+  /// <summary>
   /// Чистые правила сегментации учебной сессии на звенья цепочки (ТЗ CadOps D12/R9):
   /// граница сегмента — создание эскиза (<c>cad.sketch.create</c>) либо фича, ссылающаяся
   /// на эскиз вне текущего сегмента. Слой не зависит от движка и COM — линкуется в тесты.
@@ -182,6 +207,69 @@ namespace Velum.ReactiveCore
       }
 
       return last;
+    }
+
+    /// <summary>
+    /// Разрешает снимок сессии — весь объём построения от первой операции до последнего
+    /// самодостаточного сегмента включительно (стадия 2: рецепт и реплей эхо-автоматизма
+    /// описывают всю деталь, а не её последнюю дельту).
+    /// </summary>
+    /// <param name="segments">Сегменты из <see cref="Split"/> в порядке лога.</param>
+    /// <param name="snapshot">Границы снимка и последний самодостаточный сегмент.</param>
+    /// <param name="reason">Причина, почему снимок не построен (<c>null</c> — построен).</param>
+    /// <returns><c>true</c>, если снимок построен.</returns>
+    /// <remarks>
+    /// Хвост после последнего самодостаточного сегмента (эскиз без фичи) отбрасывается:
+    /// воспроизводить его нечего, а эскиз-осироту он добавил бы в дерево построения.
+    /// Начальные невалидные сегменты сохраняются — фича последующего сегмента может
+    /// ссылаться на их эскиз, и планировщик реплея иначе отклонил бы слайс.
+    /// </remarks>
+    internal static bool TryResolveSnapshot(
+        IReadOnlyList<CadChainSegment> segments,
+        out CadChainSnapshot snapshot,
+        out string reason)
+    {
+      snapshot = null;
+      reason = null;
+
+      if (segments == null || segments.Count == 0)
+      {
+        reason = "сегментов нет";
+        return false;
+      }
+
+      CadChainSegment last = null;
+      for (int i = segments.Count - 1; i >= 0; i--)
+      {
+        string segmentReason;
+        if (IsSelfContained(segments[i], out segmentReason))
+        {
+          last = segments[i];
+          break;
+        }
+      }
+
+      if (last == null)
+      {
+        reason = "нет самодостаточного сегмента (сегментов=" + segments.Count + ")";
+        return false;
+      }
+
+      snapshot = new CadChainSnapshot
+      {
+        SeqFrom = segments[0].SeqFrom,
+        SeqTo = last.SeqTo,
+        LastSegment = last
+      };
+
+      if (snapshot.SeqFrom <= 0 || snapshot.SeqTo < snapshot.SeqFrom)
+      {
+        snapshot = null;
+        reason = "границы снимка некорректны";
+        return false;
+      }
+
+      return true;
     }
 
     /// <summary>

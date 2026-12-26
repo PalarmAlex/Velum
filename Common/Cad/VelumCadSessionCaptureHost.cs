@@ -396,8 +396,9 @@ namespace Velum.UI.Cad
     internal static int PreviousCadOpImageId { get; private set; }
 
     /// <summary>
-    /// Образ действий — рецепт текущего шага CadOps-сессии (PLAN-4 D22, мотор живого сдвига).
-    /// Строится при успешном пуше токенов: последний самодостаточный сегмент лога →
+    /// Образ действий — рецепт построения модели по CadOps-сессии (PLAN-4 D22, мотор живого
+    /// сдвига; стадия 2 — эхо-автоматизм). Строится при успешном пуше токенов: снимок сессии
+    /// целиком (от первой операции до последнего самодостаточного сегмента) →
     /// <c>ActionsImagesSystem.CreateDeltaRecipeImage</c>. Движок рецепт сам не строит:
     /// сегментация CAD-сессии — зона хоста. 0 — рецепт не создан.
     /// </summary>
@@ -523,16 +524,19 @@ namespace Velum.UI.Cad
     }
 
     /// <summary>
-    /// Создаёт рецепт-образ текущего шага CadOps-сессии (PLAN-4 D22, мотор живого сдвига).
+    /// Создаёт рецепт-образ построения модели по CadOps-сессии (PLAN-4 D22, мотор живого сдвига;
+    /// стадия 2 — эхо-автоматизм: рецепт и реплей описывают всю деталь).
     /// </summary>
     /// <param name="parsed">Разбор лога сессии (как в <see cref="PushTokensOnSend"/>).</param>
-    /// <returns>ID образа действий (рецепта дельты); 0 — рецепт не создан.</returns>
+    /// <returns>ID образа действий (рецепта снимка); 0 — рецепт не создан.</returns>
     /// <remarks>
-    /// Сегментация и валидация — те же, что у ретроспективной сборки цепочки
-    /// (<c>CadChainBuilder</c>, R10): берётся последний самодостаточный сегмент, рецепт строится
-    /// <c>ActionsImagesSystem.CreateDeltaRecipeImage</c> по границам слайса и токен-последовательности
-    /// плана реплея. Движок рецепт сам не строит: сегментация CAD-сессии — зона хоста, а образ
-    /// восприятия CAD-стимула пуст по спискам действий (<c>CreateActionsImage</c> вернул бы 0).
+    /// Снимок — весь объём построения сессии: от первой операции до последнего самодостаточного
+    /// сегмента включительно (<see cref="CadChainSegmentationRules.TryResolveSnapshot"/>).
+    /// Рецепт строится <c>ActionsImagesSystem.CreateDeltaRecipeImage</c> по границам снимка и
+    /// токен-последовательности плана реплея; эталон <c>fingerprint_after</c> — по последнему
+    /// самодостаточному сегменту. Хвост «голого» эскиза (без фичи) в снимок не входит — D12/R9.
+    /// Движок рецепт сам не строит: сегментация CAD-сессии — зона хоста, а образ восприятия
+    /// CAD-стимула пуст по спискам действий (<c>CreateActionsImage</c> вернул бы 0).
     /// </remarks>
     private static int CreateLiveStepRecipeImage(CadParseResult parsed)
     {
@@ -542,53 +546,37 @@ namespace Velum.UI.Cad
           return 0;
 
         List<CadChainSegment> segments = CadChainSegmentationRules.Split(parsed.Operations);
-        if (segments.Count == 0)
+        CadChainSnapshot snapshot;
+        string reason;
+        if (!CadChainSegmentationRules.TryResolveSnapshot(segments, out snapshot, out reason))
         {
-          Logger.Info("CadOps-токены: рецепт шага не создан — сегментов нет (операций="
-              + (parsed.Operations?.Count ?? 0) + ")");
+          Logger.Info("CadOps-токены: рецепт шага не создан — снимок не построен (" + reason
+              + ", операций=" + (parsed.Operations?.Count ?? 0) + ")");
           return 0;
         }
 
-        // Текущий шаг — последний самодостаточный сегмент (эскиз + фича этого эскиза): сегмент
-        // без фичи (голый эскиз) не выполняется автоматически (D12/R9), рецепт для него не нужен.
-        for (int i = segments.Count - 1; i >= 0; i--)
+        CadReplayPlan plan = CadReplayPlanner.BuildPlan(
+            CadChainSegmentationRules.SliceByRange(parsed, snapshot.SeqFrom, snapshot.SeqTo));
+        if (!plan.CanReplay)
         {
-          CadChainSegment segment = segments[i];
-          string reason;
-          if (!CadChainSegmentationRules.IsSelfContained(segment, out reason))
-          {
-            Logger.Info("CadOps-токены: сегмент [" + segment.SeqFrom + ".." + segment.SeqTo
-                + "] не самодостаточен — " + reason);
-            continue;
-          }
-
-          CadReplayPlan plan = CadReplayPlanner.BuildPlan(
-              CadChainSegmentationRules.Slice(parsed, segment));
-          if (!plan.CanReplay)
-          {
-            Logger.Info("CadOps-токены: рецепт шага не создан — план реплея не построен ("
-                + (plan.Errors.Count > 0 ? plan.Errors[0] : "план пуст") + ")");
-            return 0;
-          }
-
-          var (recipeId, _) = ActionsImagesSystem.Instance.CreateDeltaRecipeImage(
-              parsed.Header.SessionId ?? string.Empty,
-              plan.Pattern,
-              CadChainSegmentationRules.ResolveLastFingerprint(segment),
-              segment.SeqFrom,
-              segment.SeqTo,
-              checkUnicum: true);
-
-          if (recipeId > 0)
-            Logger.Info("CadOps-токены: рецепт шага imageId=" + recipeId
-                + " [" + segment.SeqFrom + ".." + segment.SeqTo + "]");
-
-          return recipeId;
+          Logger.Info("CadOps-токены: рецепт шага не создан — план реплея не построен ("
+              + (plan.Errors.Count > 0 ? plan.Errors[0] : "план пуст") + ")");
+          return 0;
         }
 
-        Logger.Info("CadOps-токены: рецепт шага не создан — нет самодостаточного сегмента (сегментов="
-            + segments.Count + ", операций=" + (parsed.Operations?.Count ?? 0) + ")");
-        return 0;
+        var (recipeId, _) = ActionsImagesSystem.Instance.CreateDeltaRecipeImage(
+            parsed.Header.SessionId ?? string.Empty,
+            plan.Pattern,
+            CadChainSegmentationRules.ResolveLastFingerprint(snapshot.LastSegment),
+            snapshot.SeqFrom,
+            snapshot.SeqTo,
+            checkUnicum: true);
+
+        if (recipeId > 0)
+          Logger.Info("CadOps-токены: рецепт шага imageId=" + recipeId
+              + " [" + snapshot.SeqFrom + ".." + snapshot.SeqTo + "]");
+
+        return recipeId;
       }
       catch (Exception ex)
       {

@@ -202,6 +202,31 @@ namespace Velum.ReactiveCore.Tests
       Assert.Matches(@"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$", ts);
     }
 
+    /// <summary>
+    /// Случай 147: живой сдвиг стадии 3 исполняет только последний сегмент снимка — все шаги
+    /// до последнего создания эскиза включительно пропускаются, иначе вторая фича снимка
+    /// достанется эскизу, уже поглощённому первой фичей.
+    /// </summary>
+    [Fact]
+    public void ResolveSketchSkipStartIndex_KeepsLastSegmentOnly()
+    {
+      CadReplayPlan plan = CadReplayPlanner.BuildPlan(ParseFixture());
+      Assert.True(plan.CanReplay);
+      Assert.Equal(4, plan.Steps.Count);
+
+      Assert.Equal(3, CadReplayPlanner.ResolveSketchSkipStartIndex(plan));
+    }
+
+    /// <summary>
+    /// План без шагов (и <c>null</c>) не даёт индекса для исполнения: пропускать нечего.
+    /// </summary>
+    [Fact]
+    public void ResolveSketchSkipStartIndex_EmptyPlan_ReturnsCount()
+    {
+      Assert.Equal(0, CadReplayPlanner.ResolveSketchSkipStartIndex(new CadReplayPlan()));
+      Assert.Equal(0, CadReplayPlanner.ResolveSketchSkipStartIndex(null));
+    }
+
     private static CadReplayOutcome Outcome(string sessionId, string pattern, CadReplayVerdict verdict)
     {
       return new CadReplayOutcome

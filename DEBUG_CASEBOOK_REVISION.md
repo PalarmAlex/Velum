@@ -1733,4 +1733,23 @@ JSONL. В `CaptureTree` (финальный полный обход) поряд�
 
 **Спорные:** новых записей в раздел 4 нет.
 
+### Ревизия 2026-12-26 (случай 147, эвристика E210 — снимок cad-образа живого шага)
+
+**Контекст.** Заведён случай 147: пластина 100×50×10 с круглым вырезом воспроизводилась **только эскизом выреза**. Корень — `VelumCadSessionCaptureHost.CreateLiveStepRecipeImage` брал последний самодостаточный сегмент сессии (`return recipeId` в цикле с конца), поэтому рецепт живого шага был дельтой. Исправление по постановке: рецепт живого шага = **снимок сессии целиком** (`CadChainSnapshot` / `TryResolveSnapshot` + `CadReplayPlanner.BuildPlan(SliceByRange(...))`), эталон `fingerprint_after` — по последнему сегменту; при пропуске создания эскизов (`skipSketches`, живой сдвиг стадии 3) исполняется **только последний сегмент** снимка (`CadReplayPlanner.ResolveSketchSkipStartIndex` + `CadReplayEngine.RunPlanSteps`).
+
+**Чек-лист (раздел 3):**
+1. **Номера:** `Случай 147` уникален во всех частях `DEBUG_CASEBOOK_*.md` (`## Случай 147` встречается один раз, в `DEBUG_CASEBOOK_3.md`); `E210` уникален (последняя занятая до этого — E209). Коллизий нет.
+2. **Новая эвристика не противоречит старым:** E210 **уточняет E198** (случай 136 — режим реплея из состояния среды): в E198 добавлена пометка «⚠ УТОЧНЕНО случаем 147» — при `skipSketches` исполняется не весь снимок, а последний сегмент. E191(в) (достраивание поверх свободного эскиза, случай 129) и E192/E193(г) (авторитарность записи, `sw_error` на пустом дереве) **не отменяются** — E210(в) описывает тот же предикат, но на уровне объёма снимка. E196 (сегментация/самодостаточность) сохранена: хвост «голого» эскиза отбрасывается по D12/R9.
+3. **Дублирование симптома:** нет. Симптом «воспроизводится только часть детали» ранее не разбирался: случаи 131/136 — про отсутствие построения эскиза, случай 134 — про отбрасывание сегментов при съёме, случай 147 — про объём рецепта живого шага.
+4. **Якоря живы:** `CadChainSegmentationRules.cs` (`CadChainSnapshot`, `TryResolveSnapshot`, `SliceByRange`, `ResolveLastFingerprint`), `VelumCadSessionCaptureHost.cs` (`CreateLiveStepRecipeImage`, `LastCadStepRecipeImageId`), `CadReplayPlan.cs` (`CadReplayPlanner.ResolveSketchSkipStartIndex`, `BuildPlan`), `CadReplayEngine.cs` (`RunPlanSteps`, `ReplaySliceInActiveDocument`, `TrySelectLastSketch`, `CountFreeSketches`). Все члены существуют в HEAD; сборка прошла без CS1574 (cref `ResolveLastFingerprint` указан полным именем типа).
+5. **Статус в указателе:** строка 147 — «исправлено (velum EXIT=0, 1074/1074; живая проверка не проводилась)» — соответствует фактическому исходу; в строке явно указано, что живая проверка не проводилась (сценарий для оператора описан). Добавлена строка 146 (ранее отсутствовавшая в указателе).
+6. **Счётчики тестов:** `1074/1074` (было 1069, +5 тестов: `TryResolveSnapshot_StaticFixture_CoversWholeSession`, `TryResolveSnapshot_TrailingSketchWithoutFeature_IsDropped`, `TryResolveSnapshot_NoSelfContainedSegment_Fails`, `ResolveSketchSkipStartIndex_KeepsLastSegmentOnly`, `ResolveSketchSkipStartIndex_EmptyPlan_ReturnsCount`).
+7. **«Три заплатки на одну дыру»:** нет — один корень (объём рецепта живого шага), одно исправление (`TryResolveSnapshot`) плюс защитное правило объёма исполнения при `skipSketches`.
+
+**Сборка/тесты:** `tools\Build-Velum.ps1 Debug` → EXIT=0 (без предупреждений, CS1574 устранён); `dotnet test "tests/Velum.ReactiveCore.Tests.csproj" --no-restore` → **1074/1074**.
+
+**Справка:** `docs\help\forms\agent-taskpane.html` — добавлен пункт «Что именно запоминает кнопка «Отправить»» (рецепт живого шага = деталь целиком; поверх свободного эскиза достраивается последний сегмент; хвостовой эскиз без операции в снимок не входит).
+
+**Спорные:** новых записей в раздел 4 нет. Открывается живая проверка оператором: пластина с вырезом → «Отправить» на пустой детали → вся деталь; в `replay_results.jsonl` `pattern` содержит `cad.feature.extrude`.
+
 

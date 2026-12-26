@@ -166,5 +166,32 @@ namespace Velum.ReactiveCore
 
       return plan;
     }
+
+    /// <summary>
+    /// Индекс первого шага плана, который исполняется при пропуске создания эскизов (живой сдвиг
+    /// стадии 3, <see cref="CadReplayGeometryRules.ShouldBuildSketches"/>): в дереве оператора уже
+    /// есть свободный эскиз, поэтому достраивается только последний сегмент снимка — шаги до него
+    /// (и его шаг создания эскиза) уже отражены в дереве построения оператора.
+    /// </summary>
+    /// <remarks>
+    /// Нужен потому, что рецепт живого шага описывает снимок сессии целиком (несколько сегментов),
+    /// а профиль операции берётся из последнего свободного эскиза: если исполнить все шаги плана,
+    /// вторая фича снимка достанется эскизу, уже поглощённому первой фичей, и вернёт <c>null</c>.
+    /// </remarks>
+    /// <param name="plan">План реплея.</param>
+    /// <returns>Индекс шага-начала; <c>Steps.Count</c> — если шагов нет.</returns>
+    internal static int ResolveSketchSkipStartIndex(CadReplayPlan plan)
+    {
+      if (plan == null)
+        return 0;
+
+      for (int i = plan.Steps.Count - 1; i >= 0; i--)
+      {
+        if (plan.Steps[i].Kind == CadReplayStepKind.CreateSketch)
+          return i + 1;
+      }
+
+      return plan.Steps.Count;
+    }
   }
 }

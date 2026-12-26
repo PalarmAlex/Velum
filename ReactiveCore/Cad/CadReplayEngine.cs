@@ -548,8 +548,11 @@ namespace Velum.ReactiveCore
     /// <param name="closedContourOk">Замкнутость контуров.</param>
     /// <param name="dofOk">Полная определённость эскизов.</param>
     /// <param name="skipSketches">
-    /// Пропускать шаги создания эскиза (исполнение шага в активном документе оператора: эскиз
+    /// Пропускать создание эскизов (исполнение шага в активном документе оператора: эскиз
     /// оператор уже нарисовал, профилем операции служит последний свободный эскиз дерева).
+    /// При этом исполняется только последний сегмент снимка
+    /// (<see cref="CadReplayPlanner.ResolveSketchSkipStartIndex"/>) — ранние сегменты снимка
+    /// уже отражены в дереве построения оператора.
     /// </param>
     private void RunPlanSteps(
         ModelDoc2 doc,
@@ -566,14 +569,16 @@ namespace Velum.ReactiveCore
       closedContourOk = false;
       dofOk = true;
 
-      foreach (CadReplayStep step in plan.Steps)
+      int startIndex = skipSketches
+          ? CadReplayPlanner.ResolveSketchSkipStartIndex(plan)
+          : 0;
+
+      for (int i = startIndex; i < plan.Steps.Count; i++)
       {
+        CadReplayStep step = plan.Steps[i];
         string error;
         if (step.Kind == CadReplayStepKind.CreateSketch)
         {
-          if (skipSketches)
-            continue;
-
           CadContourCheckResult contour = CadSketchContourRules.CheckClosedContour(step.Record.Sketch);
           if (!contour.IsValid)
           {
