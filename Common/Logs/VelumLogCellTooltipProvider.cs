@@ -719,6 +719,31 @@ namespace Velum.UI.Logs
         string moodText = ActionsImagesSystem.GetMoodText(moodId);
         sb.AppendLine(string.IsNullOrEmpty(toneText) ? "Тон: —" : "Тон: " + toneText);
         sb.AppendLine(string.IsNullOrEmpty(moodText) ? "Настроение: —" : "Настроение: " + moodText);
+
+        // CadOps-рецепт: Params (sessionId, token_sequence, fingerprint) — носитель знания для
+        // образов с пустыми ActIdList/PhraseIdList (ТЗ CadOps §3.7). Если Params пуст — это
+        // обычный образ действий/фраз; если есть sessionId — это CadOps-рецепт.
+        if (actionsImage?.Params != null && actionsImage.Params.Count > 0)
+        {
+          var parts = new List<string>();
+          if (actionsImage.Params.TryGetValue("sessionId", out var sessionId))
+            parts.Add("сес.:" + sessionId);
+          if (actionsImage.Params.TryGetValue("token_sequence", out var tokens) && !string.IsNullOrEmpty(tokens))
+            parts.Add("токены:" + tokens);
+          if (actionsImage.Params.TryGetValue("fingerprint", out var fp) && !string.IsNullOrEmpty(fp))
+            parts.Add("fingerprint:" + fp);
+          if (actionsImage.Params.TryGetValue("seq_from", out var seqFrom) && actionsImage.Params.TryGetValue("seq_to", out var seqTo))
+            parts.Add("слайс:" + seqFrom + ".." + seqTo);
+          if (parts.Count > 0)
+            sb.AppendLine("CadOps-рецепт: " + string.Join(", ", parts));
+        }
+
+        // CadPhraseId: узел CadOpPhrases, если автоматизм привязан к CAD-каналу напрямую
+        // (на стадии 3 при живом сдвиге/эхо). На стадии 2 обычно 0 — автоматизм активирован
+        // вербально, мотор пришёл через путь B-CAD.
+        if (actionsImage != null && actionsImage.CadPhraseId > 0)
+          sb.AppendLine("CadPhraseId: " + actionsImage.CadPhraseId.ToString(CultureInfo.InvariantCulture));
+
         sb.AppendLine("Полезность: " + usefulness.ToString(CultureInfo.InvariantCulture));
         return sb.ToString().TrimEnd();
       }

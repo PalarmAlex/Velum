@@ -1717,4 +1717,20 @@ JSONL. В `CaptureTree` (финальный полный обход) поряд�
 
 **Спорные:** новых записей в раздел 4 нет.
 
+### Ревизия 2026-12-25 (точечная, после случая 146; tooltip автоматизмов, CadOps-рецепт)
+
+**Контекст.** Заведён случай 146: tooltip таблицы автоматизмов показывал «нет cad-образа» при работающем автоматизме (создан вербально на стадии 2 с CadPhraseId=0, работает через путь B-CAD). Исправление: добавлены секции «CadOps-рецепт:» и «CadPhraseId:» в `VelumLogCellTooltipProvider.GetAutomatizmTooltip()`, исправлена ошибка сборки (missing `using System.Linq;` в `CadChainBuilder.cs`).
+
+**Чек-лист (раздел 3):**
+1. **Номера:** `Случай 146` уникален в `DEBUG_CASEBOOK_3.md`; `E209` уникален.
+2. **Новая эвристика не противоречит старым:** E209 развивает E200 (COM-объекты), E203 (стадия 2), E204 (CadPhraseId). Конфликтов нет.
+3. **Дублирование симптома:** нет.
+4. **Якоря живы:** `VelumLogCellTooltipProvider.GetAutomatizmTooltip` (секции CadOps-рецепт/CadPhraseId), `CadChainBuilder.cs` (using System.Linq). Все методы существуют в HEAD.
+5. **Статус в указателе:** строка 146 со статусом «Исправлен» — соответствует исходу (сборка EXIT=0, регресс-тест невозможен).
+6. **«Три заплатки на одну дыру»:** нет.
+
+**Сборка/тесты:** `Build.cmd Debug` → EXIT=0. Регрессионный тест невозможен (COM-зависимость синглтонов `AutomatizmSystem.Instance`, `ActionsImagesSystem.Instance`, `SensorySystem.Instance.VerbalChannel`).
+
+**Спорные:** новых записей в раздел 4 нет.
+
 

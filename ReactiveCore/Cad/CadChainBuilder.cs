@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using ISIDA.Common;
 using ISIDA.Psychic.Automatism;
 using ISIDA.Sensors;
