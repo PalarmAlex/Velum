@@ -6,6 +6,7 @@ using System.Runtime.InteropServices;
 using System.Security;
 using ISIDA.Common;
 using SolidWorks.Interop.sldworks;
+using SolidWorks.Interop.swconst;
 using Velum.SolidHomeostasis;
 
 namespace Velum.ReactiveCore
@@ -603,8 +604,9 @@ namespace Velum.ReactiveCore
           continue;
         }
 
-        double depthMm;
-        if (!CadReplayGeometryRules.TryResolveLengthMm(step.Record.DepthExpr, out depthMm))
+        bool throughAll = CadReplayGeometryRules.IsThroughDepth(step.Record.DepthExpr);
+        double depthMm = 0d;
+        if (!throughAll && !CadReplayGeometryRules.TryResolveLengthMm(step.Record.DepthExpr, out depthMm))
         {
           AddStepErrors(outcome, step.Seq, new[] { "глубина операции не является числом: " + step.Record.DepthExpr });
           verdict = CadReplayVerdict.SwError;
@@ -613,8 +615,8 @@ namespace Velum.ReactiveCore
         }
 
         Feature feature = step.Kind == CadReplayStepKind.Extrude
-            ? TryExtrude(doc, depthMm, step.Record.Dir)
-            : TryCut(doc, depthMm, step.Record.Dir);
+            ? TryExtrude(doc, depthMm, step.Record.Dir, throughAll)
+            : TryCut(doc, depthMm, step.Record.Dir, throughAll);
 
         if (feature == null)
         {
@@ -765,13 +767,6 @@ namespace Velum.ReactiveCore
       fullyConstrained = false;
       error = null;
 
-      int planeOrdinal;
-      if (!CadReplayGeometryRules.TryResolvePlaneOrdinal(dsl.Plane, out planeOrdinal))
-      {
-        error = "неизвестная опорная плоскость: " + dsl.Plane;
-        return false;
-      }
-
       ModelDocExtension extension = doc.Extension;
       SketchManager sketchManager = doc.SketchManager;
       if (extension == null || sketchManager == null)
@@ -780,37 +775,85 @@ namespace Velum.ReactiveCore
         return false;
       }
 
-      string planeName;
-      string planeError;
-      if (!TryFindRefPlaneName(doc, planeOrdinal, out planeName, out planeError))
+      // Случай 150: эскиз, записанный на грани тела (face-токен), строится на той же
+      // грани — иначе точка эскиза и кромки тела оказываются не в одной плоскости,
+      // размер point_edge_distance не ставится, и вырез не проходит.
+      double[] faceNormal;
+      double[] facePointMm;
+      bool isFacePlane = CadReplayGeometryRules.TryParseFacePlaneToken(
+          dsl.Plane, out faceNormal, out facePointMm);
+
+      if (isFacePlane)
       {
-        error = planeError;
-        return false;
+        // Перед выбором грани снимаем старое выделение (после предыдущего признака
+        // оно может остаться и мешать Select4/InsertSketch).
+        doc.ClearSelection2(true);
+
+        Face2 face = TryFindModelFace(doc, faceNormal, facePointMm);
+        if (face == null)
+        {
+          error = "не удалось найти грань для эскиза (плоскость " + dsl.Plane + ")";
+          return false;
+        }
+
+        var entity = face as Entity;
+        if (entity == null || !entity.Select4(false, null))
+        {
+          error = "не удалось выбрать грань для эскиза";
+          return false;
+        }
+
+        bool alreadyInSketchFace = sketchManager.ActiveSketch != null;
+        if (!alreadyInSketchFace)
+          sketchManager.InsertSketch(true);
+
+        if (sketchManager.ActiveSketch == null)
+        {
+          error = "эскиз не стал активным после вставки на грань";
+          return false;
+        }
       }
-
-      // Перед выбором плоскости снимаем старое выделение (после предыдущего признака
-      // оно может остаться и мешать SelectByID2/InsertSketch).
-      doc.ClearSelection2(true);
-
-      if (!extension.SelectByID2(
-          planeName,
-          CadReplayGeometryRules.PlaneSelectionType,
-          0d, 0d, 0d, false, 0, null, 0))
+      else
       {
-        error = "не удалось выбрать плоскость " + planeName;
-        return false;
-      }
+        int planeOrdinal;
+        if (!CadReplayGeometryRules.TryResolvePlaneOrdinal(dsl.Plane, out planeOrdinal))
+        {
+          error = "неизвестная опорная плоскость: " + dsl.Plane;
+          return false;
+        }
 
-      // Повторный InsertSketch(true) на уже открытом эскизе ВЫХОДИТ из него, после
-      // чего CreateLine возвращает null. Если эскиз активен — рисуем в нём.
-      bool alreadyInSketch = sketchManager.ActiveSketch != null;
-      if (!alreadyInSketch)
-        sketchManager.InsertSketch(true);
+        string planeName;
+        string planeError;
+        if (!TryFindRefPlaneName(doc, planeOrdinal, out planeName, out planeError))
+        {
+          error = planeError;
+          return false;
+        }
 
-      if (sketchManager.ActiveSketch == null)
-      {
-        error = "эскиз не стал активным после вставки на плоскость " + planeName;
-        return false;
+        // Перед выбором плоскости снимаем старое выделение (после предыдущего признака
+        // оно может остаться и мешать SelectByID2/InsertSketch).
+        doc.ClearSelection2(true);
+
+        if (!extension.SelectByID2(
+            planeName,
+            CadReplayGeometryRules.PlaneSelectionType,
+            0d, 0d, 0d, false, 0, null, 0))
+        {
+          error = "не удалось выбрать плоскость " + planeName;
+          return false;
+        }
+
+        // Повторный InsertSketch(true) на уже открытом эскизе ВЫХОДИТ из него, после
+        // чего CreateLine возвращает null. Если эскиз активен — рисуем в нём.
+        bool alreadyInSketch = sketchManager.ActiveSketch != null;
+        if (!alreadyInSketch)
+          sketchManager.InsertSketch(true);
+
+        if (sketchManager.ActiveSketch == null)
+        {
+          error = "эскиз не стал активным после вставки на плоскость " + planeName;
+          return false;
+        }
       }
 
       // Макрос-эталон делает ClearSelection2 после входа в эскиз и перед CreateLine.
@@ -841,7 +884,7 @@ namespace Velum.ReactiveCore
         {
           if (sketchManager.ActiveSketch == null)
           {
-            error = "перед сегментом '" + segment.Ref + "' эскиз не активен (плоскость: " + planeName + ")";
+            error = "перед сегментом '" + segment.Ref + "' эскиз не активен (плоскость: " + dsl.Plane + ")";
             return false;
           }
 
@@ -1802,8 +1845,14 @@ namespace Velum.ReactiveCore
           continue;
         }
 
-        if (string.Equals(dimension.Kind, CadReplayGeometryRules.RadiusDimensionKind, StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(dimension.Kind, CadReplayGeometryRules.RadiusDimensionKind, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(dimension.Kind, CadReplayGeometryRules.DiameterDimensionKind, StringComparison.OrdinalIgnoreCase))
         {
+          // Радиус дуги и диаметр окружности (случай 148): одинаковый путь — выделение
+          // сегмента + AddRadialDimension2. Для окружности SolidWorks создаёт диаметральный
+          // размер, поэтому вид выставляется явно через IDisplayDimension.Diametric
+          // (случай 149: без этого радиальный размер на окружности получал значение как
+          // диаметр — радиус выходил в 2 раза меньше).
           SketchSegment segment;
           if (!segments.TryGetValue(dimension.Target ?? string.Empty, out segment))
           {
@@ -1811,7 +1860,20 @@ namespace Velum.ReactiveCore
             return false;
           }
 
-          if (!TryAddRadialDimension(doc, segment, dimension.Ref, valueMeters, out error))
+          CadSketchSegment dslSegment = null;
+          foreach (CadSketchSegment candidate in dsl.Segments)
+          {
+            if (candidate != null && string.Equals(candidate.Ref, dimension.Target, StringComparison.Ordinal))
+            {
+              dslSegment = candidate;
+              break;
+            }
+          }
+
+          bool isCircle = dslSegment != null && dslSegment.Kind == CadSegmentKind.Circle;
+          bool isDiameter = string.Equals(dimension.Kind, CadReplayGeometryRules.DiameterDimensionKind, StringComparison.OrdinalIgnoreCase);
+
+          if (!TryAddRadialDimension(doc, segment, dimension.Ref, valueMeters, isCircle, isDiameter, out error))
             return false;
 
           continue;
@@ -1951,6 +2013,64 @@ namespace Velum.ReactiveCore
           continue;
         }
 
+        if (string.Equals(dimension.Kind, CadReplayGeometryRules.PointEdgeDistanceDimensionKind, StringComparison.OrdinalIgnoreCase))
+        {
+          // Случай 148: расстояние от точки эскиза до кромки тела. Цели — ref точки и
+          // токен кромки edge:x1,y1,z1;x2,y2,z2 (кромка вне эскиза, ищется перебором рёбер).
+          if (dimension.Targets.Count != 2)
+          {
+            error = "размер '" + dimension.Ref + "': point_edge_distance требует точку и кромку";
+            return false;
+          }
+
+          string pointRef = dimension.Targets[0] ?? string.Empty;
+          double[] pointCoordsMeters;
+          if (!pointCoords.TryGetValue(pointRef, out pointCoordsMeters))
+          {
+            error = "размер '" + dimension.Ref + "' ссылается на неизвестную точку: " + pointRef;
+            return false;
+          }
+
+          SketchPoint point = FindSketchPoint(sketch, pointCoordsMeters[0], pointCoordsMeters[1]);
+          if (point == null)
+          {
+            error = "размер '" + dimension.Ref + "': точка не найдена в эскизе SolidWorks";
+            return false;
+          }
+
+          double[] edgeCoordsMm;
+          if (!CadReplayGeometryRules.TryParseEdgeToken(dimension.Targets[1], out edgeCoordsMm))
+          {
+            error = "размер '" + dimension.Ref + "': некорректный токен кромки: " + dimension.Targets[1];
+            return false;
+          }
+
+          // Случай 150: кромка ищется сначала точно, затем по проекции на плоскость
+          // эскиза (эскиз может быть на опорной плоскости, а кромка — на грани тела).
+          double sketchPlaneZMm = 0d;
+          double[] faceNormalForZ;
+          double[] facePointMmForZ;
+          if (CadReplayGeometryRules.TryParseFacePlaneToken(
+                  dsl.Plane, out faceNormalForZ, out facePointMmForZ))
+            sketchPlaneZMm = facePointMmForZ[2];
+
+          List<Edge> edgeCandidates = FindModelEdgeCandidates(doc, edgeCoordsMm, sketchPlaneZMm);
+          if (edgeCandidates.Count == 0)
+          {
+            error = "размер '" + dimension.Ref + "': кромка не найдена в модели SolidWorks";
+            return false;
+          }
+
+          Edge edge = edgeCandidates[0];
+
+          if (!TryAddPointEdgeDistanceDimension(
+                  doc, point, edge, pointCoordsMeters,
+                  dimension.Ref, valueMeters, out error))
+            return false;
+
+          continue;
+        }
+
         error = "неизвестный вид размера: " + dimension.Kind;
         return false;
       }
@@ -2067,6 +2187,315 @@ namespace Velum.ReactiveCore
     }
 
     /// <summary>
+    /// Создаёт размер «расстояние от точки эскиза до кромки тела» (случай 148) и задаёт его
+    /// значение: выделяются точка эскиза и кромка (<c>IEntity.Select4</c>), затем
+    /// <c>AddDimension</c>/<c>AddDimension2</c> (с направлением и без), затем <c>SystemValue</c>.
+    /// </summary>
+    /// <param name="doc">Документ детали.</param>
+    /// <param name="point">Точка эскиза.</param>
+    /// <param name="edge">Кромка тела (<c>IEdge</c>).</param>
+    /// <param name="pointCoordsMeters">Координаты точки эскиза, метры.</param>
+    /// <param name="dimensionRef">Имя размера в логе (для сообщения об ошибке).</param>
+    /// <param name="valueMeters">Значение размера в метрах.</param>
+    /// <param name="error">Текст ошибки при неудаче.</param>
+    /// <returns><c>true</c>, если размер создан и задан.</returns>
+    private static bool TryAddPointEdgeDistanceDimension(
+        ModelDoc2 doc,
+        SketchPoint point,
+        Edge edge,
+        double[] pointCoordsMeters,
+        string dimensionRef,
+        double valueMeters,
+        out string error)
+    {
+      error = null;
+      doc.ClearSelection2(true);
+      if (!point.Select2(false, 0))
+      {
+        error = "размер '" + dimensionRef + "': не удалось выделить точку для расстояния до кромки";
+        return false;
+      }
+
+      var entity = edge as Entity;
+      if (entity == null || !entity.Select4(true, null))
+      {
+        error = "размер '" + dimensionRef + "': не удалось выделить кромку для расстояния до точки";
+        return false;
+      }
+
+      // Точка постановки — со смещением от точки: точка на размерируемой геометрии даёт
+      // AddDimension2 = null (см. DimensionPlacementOffsetMeters).
+      double placementX = pointCoordsMeters[0] + CadReplayGeometryRules.DimensionPlacementOffsetMeters;
+      double placementY = pointCoordsMeters[1] + CadReplayGeometryRules.DimensionPlacementOffsetMeters;
+
+      DisplayDimension display = TryCreateDisplayDimension(doc, placementX, placementY, 0);
+      if (display == null)
+        display = TryCreateDisplayDimension(doc, placementX, placementY, 1);
+
+      if (display == null)
+      {
+        error = "размер '" + dimensionRef + "': AddDimension не создал размер от точки до кромки";
+        return false;
+      }
+
+      return TryAssignDimensionValue(display, dimensionRef, valueMeters, out error);
+    }
+
+    /// <summary>
+    /// Ищет кромки тела SolidWorks по записанным координатам концов (мм) — случай 148:
+    /// кромка вне эскиза, поэтому ищется перебором тел и их рёбер (<c>GetBodies2</c> →
+    /// <c>GetEdges</c> → <c>GetStartVertex/GetEndVertex</c> → <c>Vertex.GetPoint</c>),
+    /// порядок концов не важен.
+    /// </summary>
+    /// <remarks>
+    /// Случай 150: в обучении эскиз отверстия мог быть построен на грани тела (кромка
+    /// лежит в плоскости эскиза), а реплей строит эскиз на передней плоскости — та же
+    /// кромка оказывается в <c>ModelEdgeMatchToleranceMm</c> по X/Y, но не по Z, и точное
+    /// сравнение её не находило. Поэтому сначала собираются точные совпадения, затем
+    /// совпадения по проекции на плоскость эскиза (кромка, параллельная этой плоскости),
+    /// упорядоченные по близости к плоскости эскиза.
+    /// </remarks>
+    /// <param name="doc">Документ детали.</param>
+    /// <param name="edgeCoordsMm">Координаты концов кромки, мм (<c>[x1, y1, z1, x2, y2, z2]</c>).</param>
+    /// <param name="sketchPlaneZMm">Координата Z плоскости эскиза, мм.</param>
+    /// <returns>Кромки-кандидаты: сначала точные совпадения, затем совпадения по проекции.</returns>
+    private static List<Edge> FindModelEdgeCandidates(ModelDoc2 doc, double[] edgeCoordsMm, double sketchPlaneZMm)
+    {
+      var result = new List<Edge>();
+      if (doc == null || edgeCoordsMm == null || edgeCoordsMm.Length < CadReplayGeometryRules.EdgeTokenCoordCount)
+        return result;
+
+      var part = doc as PartDoc;
+      if (part == null)
+        return result;
+
+      object[] bodies;
+      try
+      {
+        bodies = part.GetBodies2((int)swBodyType_e.swSolidBody, true) as object[];
+      }
+      catch
+      {
+        return result;
+      }
+
+      if (bodies == null)
+        return result;
+
+      var exact = new List<Edge>();
+      var projected = new List<KeyValuePair<Edge, double>>();
+      double tolerance = CadReplayGeometryRules.ModelEdgeMatchToleranceMm;
+
+      foreach (object bodyObj in bodies)
+      {
+        var body = bodyObj as Body2;
+        if (body == null)
+          continue;
+
+        object[] edges;
+        try
+        {
+          edges = body.GetEdges() as object[];
+        }
+        catch
+        {
+          continue;
+        }
+
+        if (edges == null)
+          continue;
+
+        foreach (object edgeObj in edges)
+        {
+          var edge = edgeObj as Edge;
+          if (edge == null)
+            continue;
+
+          double[] coords;
+          if (!CadSolidEdgeReader.TryGetEdgeEndsMm(edge, out coords))
+            continue;
+
+          if (EdgeEndsMatch(edgeCoordsMm, coords))
+          {
+            exact.Add(edge);
+            continue;
+          }
+
+          // Кромка параллельна плоскости эскиза (оба конца на одной Z) — сравниваем
+          // проекцию: X/Y концов; расстояние до плоскости эскиза — приоритет.
+          if (Math.Abs(coords[2] - coords[5]) > tolerance)
+            continue;
+
+          if (EdgeEndsMatchProjected(edgeCoordsMm, coords))
+            projected.Add(new KeyValuePair<Edge, double>(edge, Math.Abs(coords[2] - sketchPlaneZMm)));
+        }
+      }
+
+      result.AddRange(exact);
+      projected.Sort(delegate(KeyValuePair<Edge, double> left, KeyValuePair<Edge, double> right)
+      {
+        return left.Value.CompareTo(right.Value);
+      });
+
+      foreach (KeyValuePair<Edge, double> candidate in projected)
+        result.Add(candidate.Key);
+
+      return result;
+    }
+
+    /// <summary>
+    /// Совпадают ли концы кромки SolidWorks с записанными координатами (мм, допуск
+    /// <see cref="CadReplayGeometryRules.ModelEdgeMatchToleranceMm"/>); порядок концов не важен.
+    /// </summary>
+    private static bool EdgeEndsMatch(double[] expectedMm, double[] actualMm)
+    {
+      double tolerance = CadReplayGeometryRules.ModelEdgeMatchToleranceMm;
+
+      bool direct = Math.Abs(actualMm[0] - expectedMm[0]) <= tolerance
+          && Math.Abs(actualMm[1] - expectedMm[1]) <= tolerance
+          && Math.Abs(actualMm[2] - expectedMm[2]) <= tolerance
+          && Math.Abs(actualMm[3] - expectedMm[3]) <= tolerance
+          && Math.Abs(actualMm[4] - expectedMm[4]) <= tolerance
+          && Math.Abs(actualMm[5] - expectedMm[5]) <= tolerance;
+
+      bool reverse = Math.Abs(actualMm[0] - expectedMm[3]) <= tolerance
+          && Math.Abs(actualMm[1] - expectedMm[4]) <= tolerance
+          && Math.Abs(actualMm[2] - expectedMm[5]) <= tolerance
+          && Math.Abs(actualMm[3] - expectedMm[0]) <= tolerance
+          && Math.Abs(actualMm[4] - expectedMm[1]) <= tolerance
+          && Math.Abs(actualMm[5] - expectedMm[2]) <= tolerance;
+
+      return direct || reverse;
+    }
+
+    /// <summary>
+    /// Ищет грань тела SolidWorks по плоскости (нормаль + точка, мм) — случай 150:
+    /// эскиз, записанный на грани, при реплее строится на той же грани. Перебираются
+    /// тела и их плоские грани (<c>GetBodies2</c> → <c>GetFaces</c> → <c>IFace2.GetSurface</c>
+    /// → <c>ISurface.IsPlane</c> → <c>PlaneParams</c>), сравниваются нормаль и расстояние
+    /// между плоскостями (<see cref="CadReplayGeometryRules.FacePlaneMatches"/>).
+    /// </summary>
+    /// <param name="doc">Документ детали.</param>
+    /// <param name="normal">Нормаль плоскости из токена.</param>
+    /// <param name="pointMm">Точка на плоскости из токена, мм.</param>
+    /// <returns>Грань либо <c>null</c>.</returns>
+    private static Face2 TryFindModelFace(ModelDoc2 doc, double[] normal, double[] pointMm)
+    {
+      if (doc == null || normal == null || pointMm == null)
+        return null;
+
+      var part = doc as PartDoc;
+      if (part == null)
+        return null;
+
+      object[] bodies;
+      try
+      {
+        bodies = part.GetBodies2((int)swBodyType_e.swSolidBody, true) as object[];
+      }
+      catch
+      {
+        return null;
+      }
+
+      if (bodies == null)
+        return null;
+
+      foreach (object bodyObj in bodies)
+      {
+        var body = bodyObj as Body2;
+        if (body == null)
+          continue;
+
+        object[] faces;
+        try
+        {
+          faces = body.GetFaces() as object[];
+        }
+        catch
+        {
+          continue;
+        }
+
+        if (faces == null)
+          continue;
+
+        foreach (object faceObj in faces)
+        {
+          var face = faceObj as Face2;
+          if (face == null)
+            continue;
+
+          double[] faceNormal;
+          double[] facePointMm;
+          if (!TryReadFacePlaneMm(face, out faceNormal, out facePointMm))
+            continue;
+
+          if (CadReplayGeometryRules.FacePlaneMatches(normal, pointMm, faceNormal, facePointMm))
+            return face;
+        }
+      }
+
+      return null;
+    }
+
+    /// <summary>
+    /// Читает плоскость грани SolidWorks в мм: <c>ISurface.IsPlane</c> → <c>PlaneParams</c>
+    /// (нормаль и точка в метрах).
+    /// </summary>
+    /// <param name="face">Грань (<c>IFace2</c>).</param>
+    /// <param name="normal">Нормаль плоскости.</param>
+    /// <param name="pointMm">Точка на плоскости, мм.</param>
+    /// <returns><c>true</c>, если грань плоская и параметры прочитаны.</returns>
+    private static bool TryReadFacePlaneMm(Face2 face, out double[] normal, out double[] pointMm)
+    {
+      normal = null;
+      pointMm = null;
+      if (face == null)
+        return false;
+
+      try
+      {
+        var surface = face.GetSurface() as Surface;
+        if (surface == null || !surface.IsPlane())
+          return false;
+
+        var raw = surface.PlaneParams as double[];
+        if (raw == null || raw.Length < 6)
+          return false;
+
+        normal = new[] { raw[0], raw[1], raw[2] };
+        pointMm = new[] { raw[3] * 1000d, raw[4] * 1000d, raw[5] * 1000d };
+        return true;
+      }
+      catch
+      {
+        return false;
+      }
+    }
+
+    /// <summary>
+    /// Совпадают ли концы кромки SolidWorks с записанными координатами по X/Y (Z не
+    /// сравнивается) — кромка, отстоящая от плоскости эскиза (случай 150).
+    /// </summary>
+    private static bool EdgeEndsMatchProjected(double[] expectedMm, double[] actualMm)
+    {
+      double tolerance = CadReplayGeometryRules.ModelEdgeMatchToleranceMm;
+
+      bool direct = Math.Abs(actualMm[0] - expectedMm[0]) <= tolerance
+          && Math.Abs(actualMm[1] - expectedMm[1]) <= tolerance
+          && Math.Abs(actualMm[3] - expectedMm[3]) <= tolerance
+          && Math.Abs(actualMm[4] - expectedMm[4]) <= tolerance;
+
+      bool reverse = Math.Abs(actualMm[0] - expectedMm[3]) <= tolerance
+          && Math.Abs(actualMm[1] - expectedMm[4]) <= tolerance
+          && Math.Abs(actualMm[3] - expectedMm[0]) <= tolerance
+          && Math.Abs(actualMm[4] - expectedMm[1]) <= tolerance;
+
+      return direct || reverse;
+    }
+
+    /// <summary>
     /// Создаёт линейный размер отрезка и задаёт его значение. Порядок вызовов повторяет
     /// макрос-эталон SolidWorks: сначала <c>AddDimension2</c> (документный метод, возвращает
     /// <c>DisplayDimension</c>), при неудаче — <c>AddDimension</c> с направлением.
@@ -2113,14 +2542,19 @@ namespace Velum.ReactiveCore
     }
 
     /// <summary>
-    /// Создаёт радиусный размер дуги (скругления) и задаёт его значение: выделение дуги
+    /// Создаёт радиальный/диаметральный размер и задаёт его значение: выделение сегмента
     /// + <c>AddRadialDimension2</c> (порядок — как в макросе-эталоне SolidWorks:
     /// <c>SelectByID2</c> дуги → <c>AddRadialDimension2</c>), затем <c>SystemValue</c>.
+    /// Для окружности вид размера выставляется явно через <c>IDisplayDimension.Diametric</c>
+    /// (случай 149): <c>AddRadialDimension2</c> на окружности создаёт диаметральный размер,
+    /// и радиальный размер получал бы значение как диаметр (радиус в 2 раза меньше).
     /// </summary>
     /// <param name="doc">Документ детали.</param>
-    /// <param name="segment">Дуга эскиза.</param>
+    /// <param name="segment">Сегмент эскиза (дуга или окружность).</param>
     /// <param name="dimensionRef">Имя размера в логе (для сообщения об ошибке).</param>
-    /// <param name="valueMeters">Значение радиуса в метрах.</param>
+    /// <param name="valueMeters">Значение размера в метрах (радиус для <c>radius</c>, диаметр для <c>diameter</c>).</param>
+    /// <param name="isCircle"><c>true</c>, если цель — окружность (а не дуга).</param>
+    /// <param name="isDiameter"><c>true</c>, если размер должен быть диаметральным.</param>
     /// <param name="error">Текст ошибки при неудаче.</param>
     /// <returns><c>true</c>, если размер создан и задан.</returns>
     private static bool TryAddRadialDimension(
@@ -2128,6 +2562,8 @@ namespace Velum.ReactiveCore
         SketchSegment segment,
         string dimensionRef,
         double valueMeters,
+        bool isCircle,
+        bool isDiameter,
         out string error)
     {
       error = null;
@@ -2153,6 +2589,20 @@ namespace Velum.ReactiveCore
       {
         error = "размер '" + dimensionRef + "': AddRadialDimension2 не создал радиусный размер";
         return false;
+      }
+
+      if (isCircle)
+      {
+        try
+        {
+          var displayInterface = display as IDisplayDimension;
+          if (displayInterface != null)
+            displayInterface.Diametric = isDiameter;
+        }
+        catch
+        {
+          // Вид не переключился — значение всё равно присвоится по SystemValue.
+        }
       }
 
       return TryAssignDimensionValue(display, dimensionRef, valueMeters, out error);
@@ -2307,7 +2757,11 @@ namespace Velum.ReactiveCore
       return true;
     }
 
-    /// <summary>Ищет точку эскиза SolidWorks по координатам (допуск — микрон в метрах).</summary>
+    /// <summary>
+    /// Ищет точку эскиза SolidWorks по координатам (допуск — микрон в метрах). Если точки
+    /// с такими координатами нет среди <c>GetSketchPoints2</c>, дополнительно перебираются
+    /// центры окружностей и дуг (<c>ISketchArc.GetCenterPoint2</c>) — случай 150.
+    /// </summary>
     /// <param name="sketch">Активный эскиз.</param>
     /// <param name="x">X в метрах.</param>
     /// <param name="y">Y в метрах.</param>
@@ -2316,25 +2770,54 @@ namespace Velum.ReactiveCore
     {
       const double Tolerance = 1e-6;
 
-      object raw = sketch.GetSketchPoints2();
-      var points = raw as object[];
-      if (points == null)
-        return null;
-
       SketchPoint nearest = null;
       double nearestDistance = double.MaxValue;
 
-      foreach (object item in points)
+      object raw = sketch.GetSketchPoints2();
+      var points = raw as object[];
+      if (points != null)
       {
-        var point = item as SketchPoint;
-        if (point == null)
+        foreach (object item in points)
+        {
+          var point = item as SketchPoint;
+          if (point == null)
+            continue;
+
+          double distance = Math.Abs(point.X - x) + Math.Abs(point.Y - y);
+          if (distance < nearestDistance)
+          {
+            nearestDistance = distance;
+            nearest = point;
+          }
+        }
+      }
+
+      if (nearestDistance <= Tolerance)
+        return nearest;
+
+      // Центр окружности может не попасть в GetSketchPoints2 (случай 150: размер
+      // point_edge_distance от центра окружности не находил точку, эскиз не строился
+      // и вырез не исполнялся) — ищем среди центров сегментов-дуг и окружностей.
+      object rawSegments = sketch.GetSketchSegments();
+      var sketchSegments = rawSegments as object[];
+      if (sketchSegments == null)
+        return null;
+
+      foreach (object item in sketchSegments)
+      {
+        var arc = item as SketchArc;
+        if (arc == null)
           continue;
 
-        double distance = Math.Abs(point.X - x) + Math.Abs(point.Y - y);
+        var center = arc.GetCenterPoint2() as SketchPoint;
+        if (center == null)
+          continue;
+
+        double distance = Math.Abs(center.X - x) + Math.Abs(center.Y - y);
         if (distance < nearestDistance)
         {
           nearestDistance = distance;
-          nearest = point;
+          nearest = center;
         }
       }
 
@@ -2510,10 +2993,11 @@ namespace Velum.ReactiveCore
     /// (<c>FeatureExtrusion2</c>, 23 параметра).
     /// </summary>
     /// <param name="doc">Документ детали.</param>
-    /// <param name="depthMm">Глубина в миллиметрах.</param>
+    /// <param name="depthMm">Глубина в миллиметрах (игнорируется при <c>throughAll</c>).</param>
     /// <param name="dir">Направление (<c>normal</c>/<c>opposite</c>).</param>
+    /// <param name="throughAll">Условие окончания «Насквозь» (<c>depth.expr="through"</c>, случай 152).</param>
     /// <returns>Признак либо <c>null</c>.</returns>
-    private static Feature TryExtrude(ModelDoc2 doc, double depthMm, string dir)
+    private static Feature TryExtrude(ModelDoc2 doc, double depthMm, string dir, bool throughAll)
     {
       if (!TrySelectLastSketch(doc, out string selectionError))
       {
@@ -2522,13 +3006,18 @@ namespace Velum.ReactiveCore
       }
 
       bool dirReverse = CadReplayGeometryRules.ResolveBossDirection(dir);
-      double depthMeters = CadReplayGeometryRules.ToMeters(depthMm);
+      double depthMeters = throughAll
+          ? 0d
+          : CadReplayGeometryRules.ToMeters(depthMm);
+      int endCondition = throughAll
+          ? CadReplayGeometryRules.ThroughAllEndCondition
+          : CadReplayGeometryRules.BlindEndCondition;
 
       return doc.FeatureManager.FeatureExtrusion2(
           true,                                           // Sd — в одну сторону
           false,                                          // Flip — направление задаёт Dir
           dirReverse,                                     // Dir — реверс дефолта (нормаль эскиза)
-          CadReplayGeometryRules.BlindEndCondition,       // T1 — на заданную глубину
+          endCondition,                                   // T1 — глубина или «Насквозь»
           0,                                              // T2
           depthMeters,                                    // D1
           0d,                                             // D2
@@ -2562,25 +3051,67 @@ namespace Velum.ReactiveCore
     /// </para>
     /// </remarks>
     /// <param name="doc">Документ детали.</param>
-    /// <param name="depthMm">Глубина в миллиметрах.</param>
+    /// <param name="depthMm">Глубина в миллиметрах (игнорируется при <c>throughAll</c>).</param>
     /// <param name="dir">Направление (<c>normal</c>/<c>opposite</c>).</param>
+    /// <param name="throughAll">Условие окончания «Насквозь» (<c>depth.expr="through"</c>, случай 152).</param>
     /// <returns>Признак либо <c>null</c>.</returns>
-    private static Feature TryCut(ModelDoc2 doc, double depthMm, string dir)
+    /// <remarks>
+    /// Случай 151: направление выреза зависит от того, с какой стороны плоскости эскиза
+    /// находится материал, а съём пишет <c>dir="normal"</c> без учёта этого. Для выреза на
+    /// передней плоскости (случай 104) материал лежит по нормали эскиза, для выреза на грани
+    /// тела (случай 150) — по противоположной стороне. Если <c>FeatureCut3</c> вернула
+    /// <c>null</c> (достоверный сигнал «вырез ушёл в пустое пространство», случай 104),
+    /// выполняется повтор с противоположным битом <c>Dir</c>.
+    /// </remarks>
+    private static Feature TryCut(ModelDoc2 doc, double depthMm, string dir, bool throughAll)
     {
-      if (!TrySelectLastSketch(doc, out string selectionError))
-      {
-        Logger.Warning("CadReplay: FeatureCut3 — профиль не выделен: " + selectionError);
-        return null;
-      }
-
       bool dirReverse = CadReplayGeometryRules.ResolveCutDirection(dir);
-      double depthMeters = CadReplayGeometryRules.ToMeters(depthMm);
+      double depthMeters = throughAll
+          ? 0d
+          : CadReplayGeometryRules.ToMeters(depthMm);
 
-      Feature feature = doc.FeatureManager.FeatureCut3(
+      Feature feature = InvokeCut3(doc, dirReverse, depthMeters, throughAll, out string selectionError);
+      if (feature != null)
+        return feature;
+
+      Logger.Warning(
+          "CadReplay: FeatureCut3 вернул null (dir=" + dirReverse.ToString()
+          + ", depth=" + depthMeters.ToString(System.Globalization.CultureInfo.InvariantCulture)
+          + "; профиль: " + selectionError + ") — повтор с противоположным направлением");
+
+      feature = InvokeCut3(doc, !dirReverse, depthMeters, throughAll, out selectionError);
+      if (feature == null)
+        Logger.Warning(
+            "CadReplay: FeatureCut3 вернул null и с противоположным направлением (профиль: "
+            + selectionError + ")");
+
+      return feature;
+    }
+
+    /// <summary>
+    /// Вызывает <c>FeatureCut3</c> с заданным битом <c>Dir</c>: выделяет профиль
+    /// (<see cref="TrySelectLastSketch"/>) и выполняет вырез на заданную глубину.
+    /// </summary>
+    /// <param name="doc">Документ детали.</param>
+    /// <param name="dirReverse">Бит <c>Dir</c> (<c>true</c> — реверс дефолта выреза).</param>
+    /// <param name="depthMeters">Глубина в метрах (0 при «Насквозь»).</param>
+    /// <param name="throughAll">Условие окончания «Насквозь» (<c>depth.expr="through"</c>, случай 152).</param>
+    /// <param name="selectionError">Описание состояния выделения для диагностики.</param>
+    /// <returns>Признак либо <c>null</c>.</returns>
+    private static Feature InvokeCut3(ModelDoc2 doc, bool dirReverse, double depthMeters, bool throughAll, out string selectionError)
+    {
+      if (!TrySelectLastSketch(doc, out selectionError))
+        return null;
+
+      int endCondition = throughAll
+          ? CadReplayGeometryRules.ThroughAllEndCondition
+          : CadReplayGeometryRules.BlindEndCondition;
+
+      return doc.FeatureManager.FeatureCut3(
           true,                                           // Sd — в одну сторону
           false,                                          // Flip — не «снаружи профиля»
           dirReverse,                                     // Dir — реверс дефолта выреза
-          CadReplayGeometryRules.BlindEndCondition,       // T1 — на заданную глубину
+          endCondition,                                   // T1 — глубина или «Насквозь»
           0,                                              // T2
           depthMeters,                                    // D1
           0d,                                             // D2
@@ -2596,14 +3127,6 @@ namespace Velum.ReactiveCore
           0,                                              // T0
           0d,                                             // StartOffset
           false) as Feature;                              // FlipStartOffset
-
-      if (feature == null)
-        Logger.Warning(
-            "CadReplay: FeatureCut3 вернул null (dir=" + dirReverse.ToString()
-            + ", depth=" + depthMeters.ToString(System.Globalization.CultureInfo.InvariantCulture)
-            + "; профиль: " + selectionError + ")");
-
-      return feature;
     }
 
     /// <summary>

@@ -228,6 +228,31 @@ namespace Velum.ReactiveCore
     /// <summary>Условие окончания признака «на заданную глубину» (<c>swEndCondBlind</c>).</summary>
     internal const int BlindEndCondition = 0;
 
+    /// <summary>Условие окончания признака «Насквозь» (<c>swEndCondThroughAll</c>).</summary>
+    internal const int ThroughAllEndCondition = 1;
+
+    /// <summary>
+    /// Токен глубины «Насквозь» в поле <c>depth.expr</c> лога. Используется, когда в
+    /// исходной детали признак имеет условие окончания «Насквозь» (у такого признака
+    /// глубина в модели не задана): при реплее признак строится с условием
+    /// <see cref="ThroughAllEndCondition"/>, а не с запасной числовой глубиной.
+    /// </summary>
+    internal const string ThroughAllDepthToken = "through";
+
+    /// <summary>
+    /// Определяет, что <c>depth.expr</c> лога — токен «Насквозь»
+    /// (<see cref="ThroughAllDepthToken"/>, регистронезависимо).
+    /// </summary>
+    /// <param name="expr">Выражение из лога (<c>depth.expr</c>).</param>
+    /// <returns><c>true</c>, если глубина — «Насквозь».</returns>
+    internal static bool IsThroughDepth(string expr)
+    {
+      return string.Equals(
+          (expr ?? string.Empty).Trim(),
+          ThroughAllDepthToken,
+          StringComparison.OrdinalIgnoreCase);
+    }
+
     /// <summary>
     /// Статус эскиза «полностью определён» (<c>swConstrainedStatus_e.swFullyConstrained</c>).
     /// </summary>
@@ -283,6 +308,21 @@ namespace Velum.ReactiveCore
     /// </summary>
     internal const string PointLineDistanceDimensionKind = "point_line_distance";
 
+    /// <summary>
+    /// Вид размера «диаметр окружности» в DSL эскиза (случай 148: оператор проставил
+    /// диаметральный размер на окружности отверстия; SolidWorks отдаёт attached =
+    /// <c>SketchArc</c> и <c>SystemValue</c> = диаметр, а не радиус).
+    /// </summary>
+    internal const string DiameterDimensionKind = "diameter";
+
+    /// <summary>
+    /// Вид размера «расстояние от точки эскиза до кромки тела» в DSL эскиза (случай 148:
+    /// размеры до центра отверстия от кромок пластины привязаны SolidWorks к паре
+    /// «точка эскиза + кромка тела (<c>IEdge</c>)» — кромка в DSL не хранится, её координаты
+    /// концов пишутся в цель как токен <see cref="EdgeTokenPrefix"/>).
+    /// </summary>
+    internal const string PointEdgeDistanceDimensionKind = "point_edge_distance";
+
     /// <summary>Тип связанной сущности SolidWorks: точка эскиза (<c>ISketchPoint</c>).</summary>
     internal const int AttachedPointKind = 0;
 
@@ -292,8 +332,50 @@ namespace Velum.ReactiveCore
     /// <summary>Тип связанной сущности SolidWorks: отрезок (<c>ISketchSegment</c>, линейный).</summary>
     internal const int AttachedLineKind = 2;
 
+    /// <summary>
+    /// Тип связанной сущности SolidWorks: кромка тела (<c>IEdge</c>) — случай 148: линейный
+    /// размер, снятый с кромки пластины (кромка вне эскиза, в DSL-сегментах её нет).
+    /// </summary>
+    internal const int AttachedEdgeKind = 3;
+
     /// <summary>Тип связанной сущности SolidWorks: неизвестно/нет.</summary>
     internal const int AttachedUnknownKind = -1;
+
+    /// <summary>
+    /// Префикс цели-кромки в DSL (<c>edge:x1,y1,z1;x2,y2,z2</c>, мм) — случай 148: кромка
+    /// тела не хранится в сегментах эскиза, поэтому её концы пишутся в цель размера.
+    /// </summary>
+    internal const string EdgeTokenPrefix = "edge:";
+
+    /// <summary>
+    /// Число координат концов кромки в цели-токене (<c>x1,y1,z1,x2,y2,z2</c>) — случай 148.
+    /// </summary>
+    internal const int EdgeTokenCoordCount = 6;
+
+    /// <summary>
+    /// Допуск (мм) совпадения концов кромки SolidWorks с записанной целью при поиске
+    /// кромки на реплее — случай 148.
+    /// </summary>
+    internal const double ModelEdgeMatchToleranceMm = 0.01;
+
+    /// <summary>
+    /// Префикс плоскости-грани в DSL (<c>face:nx,ny,nz,px,py,pz</c>, мм) — случай 150:
+    /// эскиз построен не на опорной плоскости, а на грани тела (например, верхней грани
+    /// пластины), и при реплее его нужно строить на той же грани, иначе точка эскиза и
+    /// кромки тела оказываются не в одной плоскости и размер <c>point_edge_distance</c>
+    /// не ставится. Значения: единичная нормаль плоскости и точка на ней, мм.
+    /// </summary>
+    internal const string FacePlanePrefix = "face:";
+
+    /// <summary>
+    /// Число координат плоскости-грани в токене (<c>nx,ny,nz,px,py,pz</c>) — случай 150.
+    /// </summary>
+    internal const int FacePlaneTokenCoordCount = 6;
+
+    /// <summary>
+    /// Допуск (мм) совпадения точки на плоскости при поиске грани на реплее — случай 150.
+    /// </summary>
+    internal const double FacePlaneMatchToleranceMm = 0.01;
 
     /// <summary>
     /// Допуск (мм) совпадения связанной с размером сущности SolidWorks с точкой DSL
@@ -1037,6 +1119,28 @@ namespace Velum.ReactiveCore
         }
       }
 
+      // Точка + кромка тела (случай 148): линейный размер «от точки эскиза до кромки
+      // пластины» привязан SolidWorks к паре «точка эскиза + кромка тела (IEdge)» —
+      // кромка вне эскиза, в сегментах DSL её нет (живой лог s_20261226_1140:
+      // attached=__ComObject, SketchPoint(60, 30), value=30/60 мм). Цель — ref точки и
+      // токен кромки edge:x1,y1,z1;x2,y2,z2 (порядок attached-сущностей не важен).
+      bool pointFirstEdge = attachedKinds[0] == AttachedPointKind && attachedKinds[1] == AttachedEdgeKind;
+      bool edgeFirst = attachedKinds[0] == AttachedEdgeKind && attachedKinds[1] == AttachedPointKind;
+      if ((pointFirstEdge || edgeFirst) && attachedPoints != null && attachedPoints.Count >= 2)
+      {
+        double[] pointCoords = pointFirstEdge ? attachedPoints[0] : attachedPoints[1];
+        double[] edgeCoords = pointFirstEdge ? attachedPoints[1] : attachedPoints[0];
+        string pointRef = FindPointRefByCoords(pointCoords, points);
+        string edgeToken = FormatEdgeToken(edgeCoords);
+        if (!string.IsNullOrEmpty(pointRef) && !string.IsNullOrEmpty(edgeToken))
+        {
+          kind = PointEdgeDistanceDimensionKind;
+          targets.Add(pointRef);
+          targets.Add(edgeToken);
+          return true;
+        }
+      }
+
       // Иначе — ищем отрезок, концы которого совпадают со связанными точками
       // (в любом порядке). Дуги/окружности как цель не распознаются: у них нет
       // линейного размера в DSL-контракте MVP.
@@ -1208,15 +1312,16 @@ namespace Velum.ReactiveCore
     }
 
     /// <summary>
-    /// Ищет <c>ref</c> дуги DSL по координатам центра связанной сущности (мм,
-    /// допуск <see cref="DimensionAttachToleranceMm"/>). Центр дуги в логе — служебная
-    /// точка (<see cref="CadSketchSegment.Center"/>), поэтому совпадение центра —
-    /// надёжный признак той же дуги (случай 137: радиусный размер привязан к дуге).
+    /// Ищет <c>ref</c> дуги или окружности DSL по координатам центра связанной сущности
+    /// (мм, допуск <see cref="DimensionAttachToleranceMm"/>). Центр дуги/окружности в логе —
+    /// служебная точка (<see cref="CadSketchSegment.Center"/>), поэтому совпадение центра —
+    /// надёжный признак того же сегмента (случай 137: радиусный размер привязан к дуге;
+    /// случай 148: диаметральный размер окружности — SolidWorks отдаёт её как <c>SketchArc</c>).
     /// </summary>
-    /// <param name="centerCoords">Координаты центра дуги SolidWorks, мм.</param>
-    /// <param name="segments">Сегменты DSL (рассматриваются только дуги).</param>
-    /// <param name="points">Точки DSL по <c>ref</c> (центр дуги хранится как <c>ref</c>).</param>
-    /// <returns><c>ref</c> дуги либо пустая строка.</returns>
+    /// <param name="centerCoords">Координаты центра дуги/окружности SolidWorks, мм.</param>
+    /// <param name="segments">Сегменты DSL (рассматриваются дуги и окружности).</param>
+    /// <param name="points">Точки DSL по <c>ref</c> (центр сегмента хранится как <c>ref</c>).</param>
+    /// <returns><c>ref</c> дуги/окружности либо пустая строка.</returns>
     internal static string FindArcRefByCenter(
         double[] centerCoords,
         IList<CadSketchSegment> segments,
@@ -1227,7 +1332,7 @@ namespace Velum.ReactiveCore
 
       foreach (CadSketchSegment segment in segments)
       {
-        if (segment == null || segment.Kind != CadSegmentKind.Arc)
+        if (segment == null || (segment.Kind != CadSegmentKind.Arc && segment.Kind != CadSegmentKind.Circle))
           continue;
 
         CadSketchPoint center;
@@ -1241,6 +1346,211 @@ namespace Velum.ReactiveCore
       }
 
       return string.Empty;
+    }
+
+    /// <summary>
+    /// Определяет, что радиальный размер — <strong>диаметр</strong> (случай 148): для
+    /// окружности SolidWorks отдаёт <c>SystemValue</c> = диаметр (значение ≈ 2 × радиус),
+    /// для дуги — радиус (значение ≈ радиус). У окружности это единственный способ
+    /// различить вид по значению, поскольку attached-сущность у обеих — <c>SketchArc</c>.
+    /// </summary>
+    /// <param name="valueMm">Значение размера, мм (<c>IDimension.SystemValue</c> × 1000).</param>
+    /// <param name="segment">Сегмент-цель (дуга или окружность) из DSL.</param>
+    /// <returns><c>true</c>, если значение соответствует диаметру окружности.</returns>
+    internal static bool IsDiameterDimensionValue(double valueMm, CadSketchSegment segment)
+    {
+      if (segment == null || segment.Kind != CadSegmentKind.Circle || segment.Radius <= 0d)
+        return false;
+
+      return Math.Abs(valueMm - 2d * segment.Radius) <= DimensionAttachToleranceMm;
+    }
+
+    /// <summary>
+    /// Код типа размера <c>IDisplayDimension.Type2</c> — диаметральный
+    /// (<c>swDimensionType_e.swDiameterDimension</c> = 6, проверено рефлексией PIA 32.x).
+    /// </summary>
+    internal const int SwDiameterDimensionTypeCode = 6;
+
+    /// <summary>
+    /// Код типа размера <c>IDisplayDimension.Type2</c> — радиальный
+    /// (<c>swDimensionType_e.swRadialDimension</c> = 5, проверено рефлексией PIA 32.x).
+    /// </summary>
+    internal const int SwRadialDimensionTypeCode = 5;
+
+    /// <summary>
+    /// Определяет вид радиального размера (случай 149): приоритет — код типа размера
+    /// SolidWorks (<see cref="SwDiameterDimensionTypeCode"/> / <see cref="SwRadialDimensionTypeCode"/>),
+    /// потому что SolidWorks знает вид точно, а эвристика по значению ошибалась, когда
+    /// размер окружности был задан как радиус и совпадал с радиусом (запись <c>radius</c>
+    /// при диаметральном размере или наоборот). Если код типа недоступен (0 / иной),
+    /// используется фолбэк по значению — <see cref="IsDiameterDimensionValue"/>.
+    /// </summary>
+    /// <param name="displayTypeCode">Значение <c>IDisplayDimension.Type2</c> (0 — неизвестно).</param>
+    /// <param name="valueMm">Значение размера, мм.</param>
+    /// <param name="segment">Сегмент-цель (дуга или окружность) из DSL.</param>
+    /// <returns>Вид размера: <see cref="DiameterDimensionKind"/> или <see cref="RadiusDimensionKind"/>.</returns>
+    internal static string ResolveRadialDimensionKind(int displayTypeCode, double valueMm, CadSketchSegment segment)
+    {
+      if (displayTypeCode == SwDiameterDimensionTypeCode)
+        return DiameterDimensionKind;
+
+      if (displayTypeCode == SwRadialDimensionTypeCode)
+        return RadiusDimensionKind;
+
+      return IsDiameterDimensionValue(valueMm, segment) ? DiameterDimensionKind : RadiusDimensionKind;
+    }
+
+    /// <summary>
+    /// Формирует цель-токен кромки тела (<c>edge:x1,y1,z1;x2,y2,z2</c>, мм) — случай 148:
+    /// кромка вне эскиза, в сегментах DSL её нет, поэтому концы пишутся в цель размера.
+    /// </summary>
+    /// <param name="coords">Координаты концов кромки: <c>[x1, y1, z1, x2, y2, z2]</c>, мм.</param>
+    /// <returns>Токен цели либо пустая строка, если координаты неполные.</returns>
+    internal static string FormatEdgeToken(double[] coords)
+    {
+      if (coords == null || coords.Length < EdgeTokenCoordCount)
+        return string.Empty;
+
+      var first = new string[3];
+      var second = new string[3];
+      for (int i = 0; i < 3; i++)
+      {
+        first[i] = coords[i].ToString("0.######", CultureInfo.InvariantCulture);
+        second[i] = coords[i + 3].ToString("0.######", CultureInfo.InvariantCulture);
+      }
+
+      return EdgeTokenPrefix + string.Join(",", first) + ";" + string.Join(",", second);
+    }
+
+    /// <summary>
+    /// Разбирает цель-токен кромки тела (<see cref="FormatEdgeToken"/>) — случай 148.
+    /// </summary>
+    /// <param name="token">Значение цели размера.</param>
+    /// <param name="coords">Координаты концов кромки, мм (<see cref="EdgeTokenCoordCount"/> значений).</param>
+    /// <returns><c>true</c>, если токен разобран.</returns>
+    internal static bool TryParseEdgeToken(string token, out double[] coords)
+    {
+      coords = null;
+      if (string.IsNullOrEmpty(token) || !token.StartsWith(EdgeTokenPrefix, StringComparison.Ordinal))
+        return false;
+
+      string body = token.Substring(EdgeTokenPrefix.Length);
+      string[] ends = body.Split(';');
+      if (ends.Length != 2)
+        return false;
+
+      string[] first = ends[0].Split(',');
+      string[] second = ends[1].Split(',');
+      if (first.Length != 3 || second.Length != 3)
+        return false;
+
+      var result = new double[EdgeTokenCoordCount];
+      for (int i = 0; i < 3; i++)
+      {
+        if (!double.TryParse(first[i], NumberStyles.Float, CultureInfo.InvariantCulture, out result[i])
+            || !double.TryParse(second[i], NumberStyles.Float, CultureInfo.InvariantCulture, out result[i + 3]))
+          return false;
+      }
+
+      coords = result;
+      return true;
+    }
+
+    /// <summary>
+    /// Формирует токен плоскости-грани для поля <c>plane</c> DSL (<see cref="FacePlanePrefix"/>)
+    /// — случай 150. Нормаль нормализуется; координаты пишутся в мм.
+    /// </summary>
+    /// <param name="normal">Нормаль плоскости (<c>[nx, ny, nz]</c>).</param>
+    /// <param name="pointMm">Точка на плоскости, мм (<c>[px, py, pz]</c>).</param>
+    /// <returns>Токен <c>face:nx,ny,nz,px,py,pz</c> либо пустая строка.</returns>
+    internal static string FormatFacePlaneToken(double[] normal, double[] pointMm)
+    {
+      if (normal == null || normal.Length < 3 || pointMm == null || pointMm.Length < 3)
+        return string.Empty;
+
+      double length = Math.Sqrt(normal[0] * normal[0] + normal[1] * normal[1] + normal[2] * normal[2]);
+      if (length <= 1e-12)
+        return string.Empty;
+
+      var values = new string[FacePlaneTokenCoordCount];
+      for (int i = 0; i < 3; i++)
+      {
+        values[i] = (normal[i] / length).ToString("0.######", CultureInfo.InvariantCulture);
+        values[i + 3] = pointMm[i].ToString("0.######", CultureInfo.InvariantCulture);
+      }
+
+      return FacePlanePrefix + string.Join(",", values);
+    }
+
+    /// <summary>
+    /// Разбирает токен плоскости-грани (<see cref="FormatFacePlaneToken"/>) — случай 150.
+    /// </summary>
+    /// <param name="plane">Значение поля <c>plane</c> DSL.</param>
+    /// <param name="normal">Нормаль плоскости (<c>[nx, ny, nz]</c>).</param>
+    /// <param name="pointMm">Точка на плоскости, мм (<c>[px, py, pz]</c>).</param>
+    /// <returns><c>true</c>, если токен разобран.</returns>
+    internal static bool TryParseFacePlaneToken(string plane, out double[] normal, out double[] pointMm)
+    {
+      normal = null;
+      pointMm = null;
+      if (string.IsNullOrEmpty(plane) || !plane.StartsWith(FacePlanePrefix, StringComparison.Ordinal))
+        return false;
+
+      string[] parts = plane.Substring(FacePlanePrefix.Length).Split(',');
+      if (parts.Length != FacePlaneTokenCoordCount)
+        return false;
+
+      var values = new double[FacePlaneTokenCoordCount];
+      for (int i = 0; i < FacePlaneTokenCoordCount; i++)
+      {
+        if (!double.TryParse(parts[i], NumberStyles.Float, CultureInfo.InvariantCulture, out values[i]))
+          return false;
+      }
+
+      normal = new[] { values[0], values[1], values[2] };
+      pointMm = new[] { values[3], values[4], values[5] };
+      return true;
+    }
+
+    /// <summary>
+    /// Совпадает ли плоскость-грань с записанной в токене — случай 150: нормали
+    /// параллельны (в любую сторону), расстояние между плоскостями в пределах
+    /// <see cref="FacePlaneMatchToleranceMm"/>.
+    /// </summary>
+    /// <param name="expectedNormal">Нормаль из токена.</param>
+    /// <param name="expectedPointMm">Точка на плоскости из токена, мм.</param>
+    /// <param name="actualNormal">Нормаль грани SolidWorks.</param>
+    /// <param name="actualPointMm">Точка на грани SolidWorks, мм.</param>
+    /// <returns><c>true</c>, если плоскости совпадают.</returns>
+    internal static bool FacePlaneMatches(
+        double[] expectedNormal,
+        double[] expectedPointMm,
+        double[] actualNormal,
+        double[] actualPointMm)
+    {
+      if (expectedNormal == null || expectedNormal.Length < 3
+          || expectedPointMm == null || expectedPointMm.Length < 3
+          || actualNormal == null || actualNormal.Length < 3
+          || actualPointMm == null || actualPointMm.Length < 3)
+        return false;
+
+      double actualLength = Math.Sqrt(
+          actualNormal[0] * actualNormal[0] + actualNormal[1] * actualNormal[1] + actualNormal[2] * actualNormal[2]);
+      if (actualLength <= 1e-12)
+        return false;
+
+      double dot = (expectedNormal[0] * actualNormal[0]
+          + expectedNormal[1] * actualNormal[1]
+          + expectedNormal[2] * actualNormal[2]) / actualLength;
+      if (Math.Abs(dot) < 0.999)
+        return false;
+
+      // Расстояние от точки грани до плоскости токена: |dot(n, p - p0)|.
+      double dx = actualPointMm[0] - expectedPointMm[0];
+      double dy = actualPointMm[1] - expectedPointMm[1];
+      double dz = actualPointMm[2] - expectedPointMm[2];
+      double distance = Math.Abs(expectedNormal[0] * dx + expectedNormal[1] * dy + expectedNormal[2] * dz);
+      return distance <= FacePlaneMatchToleranceMm;
     }
 
     /// <summary>

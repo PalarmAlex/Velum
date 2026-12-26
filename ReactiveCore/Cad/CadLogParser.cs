@@ -285,8 +285,10 @@ namespace Velum.ReactiveCore
       if (string.IsNullOrEmpty(record.Id))
         record.Errors.Add("у операции нет собственного 'id'");
 
-      if (!string.IsNullOrEmpty(record.Plane) && Array.IndexOf(KnownPlanes, record.Plane) < 0)
-        record.Errors.Add("неизвестная плоскость '" + record.Plane + "' (допустимо: " + string.Join(", ", KnownPlanes) + ")");
+      if (!string.IsNullOrEmpty(record.Plane)
+          && Array.IndexOf(KnownPlanes, record.Plane) < 0
+          && !CadReplayGeometryRules.TryParseFacePlaneToken(record.Plane, out _, out _))
+        record.Errors.Add("неизвестная плоскость '" + record.Plane + "' (допустимо: " + string.Join(", ", KnownPlanes) + " или face-токен)");
 
       if (!string.IsNullOrEmpty(record.Dir) && Array.IndexOf(KnownDirs, record.Dir) < 0)
         record.Errors.Add("неизвестное направление '" + record.Dir + "' (допустимо: " + string.Join(", ", KnownDirs) + ")");
@@ -648,9 +650,32 @@ namespace Velum.ReactiveCore
               record.Errors.Add("размер '" + dimension.Ref + "': 'point_line_distance' не ссылается на отрезок");
           }
         }
+        else if (string.Equals(dimension.Kind, "diameter", StringComparison.Ordinal))
+        {
+          // Диаметральный размер окружности (случай 148): цель — ref сегмента-окружности,
+          // значение (expr) — диаметр, а не радиус.
+          if (!segmentRefs.Contains(dimension.Target))
+            record.Errors.Add("размер '" + dimension.Ref + "' ссылается на несуществующий сегмент '" + dimension.Target + "'");
+        }
+        else if (string.Equals(dimension.Kind, "point_edge_distance", StringComparison.Ordinal))
+        {
+          // Расстояние от точки эскиза до кромки тела (случай 148): цель — ref точки и
+          // токен кромки edge:x1,y1,z1;x2,y2,z2 (кромка вне эскиза, в сегментах её нет).
+          if (dimension.Targets.Count != 2)
+            record.Errors.Add("размер '" + dimension.Ref + "': ожидается точка и кромка для 'point_edge_distance'");
+          else
+          {
+            if (!pointRefs.Contains(dimension.Targets[0]))
+              record.Errors.Add("размер '" + dimension.Ref + "': 'point_edge_distance' не ссылается на точку");
+
+            double[] edgeCoords;
+            if (!CadReplayGeometryRules.TryParseEdgeToken(dimension.Targets[1], out edgeCoords))
+              record.Errors.Add("размер '" + dimension.Ref + "': 'point_edge_distance' — некорректный токен кромки '" + dimension.Targets[1] + "'");
+          }
+        }
         else
         {
-          record.Errors.Add("размер '" + dimension.Ref + "': неизвестный вид '" + dimension.Kind + "' (допустимо: length, distance, radius, line_distance, angle, point_line_distance)");
+          record.Errors.Add("размер '" + dimension.Ref + "': неизвестный вид '" + dimension.Kind + "' (допустимо: length, distance, radius, line_distance, angle, point_line_distance, diameter, point_edge_distance)");
         }
       }
     }

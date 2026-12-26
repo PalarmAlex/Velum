@@ -273,7 +273,8 @@ namespace Velum.ReactiveCore
         if (string.Equals(dimension.Kind, "distance", StringComparison.Ordinal)
             || string.Equals(dimension.Kind, "line_distance", StringComparison.Ordinal)
             || string.Equals(dimension.Kind, "angle", StringComparison.Ordinal)
-            || string.Equals(dimension.Kind, "point_line_distance", StringComparison.Ordinal))
+            || string.Equals(dimension.Kind, "point_line_distance", StringComparison.Ordinal)
+            || string.Equals(dimension.Kind, "point_edge_distance", StringComparison.Ordinal))
           item["targets"] = dimension.Targets.ToArray();
         else
           item["target"] = dimension.Target ?? string.Empty;

@@ -205,6 +205,26 @@ namespace Velum.ReactiveCore.Tests
     }
 
     [Fact]
+    public void Parse_FacePlaneToken_IsAccepted()
+    {
+      // Случай 150: plane="face:nx,ny,nz,px,py,pz" (эскиз на грани тела) — валидный
+      // токен плоскости, разбор не должен отклонять его как неизвестную плоскость.
+      const string log =
+          "{\"type\":\"session_header\",\"format\":\"velum.cadlog/1.0\",\"session\":{\"id\":\"s_1\"}}\n" +
+          "{\"type\":\"op\",\"seq\":1,\"id\":\"sk_1\",\"op\":\"sketch.create\",\"plane\":\"face:0,0,1,0,0,10\"," +
+          "\"sketch\":{\"id\":\"sk_1\",\"plane\":\"face:0,0,1,0,0,10\",\"points\":[{\"ref\":\"p1\",\"xy\":[60,30]}]," +
+          "\"segments\":[{\"ref\":\"c1\",\"kind\":\"circle\",\"start\":\"\",\"end\":\"\",\"center\":\"p1\",\"radius\":15}]," +
+          "\"constraints\":[],\"dimensions\":[]}}\n";
+
+      CadParseResult result = CadLogParser.Parse(log);
+
+      Assert.False(result.HasErrors);
+      CadLogRecord record = result.Operations.Single();
+      Assert.Equal("face:0,0,1,0,0,10", record.Plane);
+      Assert.Equal("face:0,0,1,0,0,10", record.Sketch.Plane);
+    }
+
+    [Fact]
     public void Parse_DateLikeStrings_AreKeptAsText()
     {
       // Регресс: Newtonsoft по умолчанию превращает строки, похожие на дату, в DateTime,
@@ -332,6 +352,54 @@ namespace Velum.ReactiveCore.Tests
       CadLogRecord record = result.Records.Single(r => r.Kind == CadLogRecordKind.Operation);
       Assert.False(record.IsValid);
       Assert.Contains(record.Errors, error => error.Contains("'radius'"));
+    }
+
+    [Fact]
+    public void Parse_DiameterAndPointEdgeDistanceDimensions_Valid()
+    {
+      // Случай 148: диаметральный размер окружности (вид diameter, цель — окружность) и
+      // расстояние от точки эскиза до кромки тела (вид point_edge_distance, цели — точка и
+      // токен кромки edge:x1,y1,z1;x2,y2,z2).
+      const string log =
+          "{\"type\":\"session_header\",\"format\":\"velum.cadlog/1.0\",\"session\":{\"id\":\"s_1\"}}\n" +
+          "{\"type\":\"op\",\"seq\":1,\"id\":\"sk_1\",\"op\":\"sketch.create\",\"plane\":\"front\"," +
+          "\"sketch\":{\"id\":\"sk_1\",\"plane\":\"front\"," +
+          "\"points\":[{\"ref\":\"p1\",\"xy\":[60,30]}]," +
+          "\"segments\":[{\"ref\":\"c1\",\"kind\":\"circle\",\"center\":\"p1\",\"radius\":15}]," +
+          "\"dimensions\":[" +
+          "{\"ref\":\"dim1\",\"kind\":\"diameter\",\"target\":\"c1\",\"expr\":\"30\"}," +
+          "{\"ref\":\"dim2\",\"kind\":\"point_edge_distance\",\"targets\":[\"p1\",\"edge:0,0,0;0,0,60\"],\"expr\":\"60\"}]}}\n";
+
+      CadParseResult result = CadLogParser.Parse(log);
+
+      Assert.False(result.HasErrors);
+      CadSketchDsl sketch = result.Operations.Single().Sketch;
+      Assert.Equal(2, sketch.Dimensions.Count);
+      Assert.Equal(CadReplayGeometryRules.DiameterDimensionKind, sketch.Dimensions[0].Kind);
+      Assert.Equal("c1", sketch.Dimensions[0].Target);
+      Assert.Equal(CadReplayGeometryRules.PointEdgeDistanceDimensionKind, sketch.Dimensions[1].Kind);
+      Assert.Equal("p1", sketch.Dimensions[1].Targets[0]);
+      Assert.Equal("edge:0,0,0;0,0,60", sketch.Dimensions[1].Targets[1]);
+    }
+
+    [Fact]
+    public void Parse_PointEdgeDistanceWithBadEdgeToken_ReportsValidationError()
+    {
+      // Случай 148: токен кромки обязан разбираться как edge:x1,y1,z1;x2,y2,z2.
+      const string log =
+          "{\"type\":\"session_header\",\"format\":\"velum.cadlog/1.0\",\"session\":{\"id\":\"s_1\"}}\n" +
+          "{\"type\":\"op\",\"seq\":1,\"id\":\"sk_1\",\"op\":\"sketch.create\",\"plane\":\"front\"," +
+          "\"sketch\":{\"id\":\"sk_1\",\"plane\":\"front\"," +
+          "\"points\":[{\"ref\":\"p1\",\"xy\":[60,30]}]," +
+          "\"segments\":[{\"ref\":\"c1\",\"kind\":\"circle\",\"center\":\"p1\",\"radius\":15}]," +
+          "\"dimensions\":[" +
+          "{\"ref\":\"dim2\",\"kind\":\"point_edge_distance\",\"targets\":[\"p1\",\"edge:0,0\"],\"expr\":\"60\"}]}}\n";
+
+      CadParseResult result = CadLogParser.Parse(log);
+
+      CadLogRecord record = result.Records.Single(r => r.Kind == CadLogRecordKind.Operation);
+      Assert.False(record.IsValid);
+      Assert.Contains(record.Errors, error => error.Contains("point_edge_distance"));
     }
 
     [Fact]

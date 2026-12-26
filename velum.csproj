@@ -198,7 +198,8 @@
     <Compile Include="ReactiveCore\Cad\CadReplayResultsLog.cs" />
     <Compile Include="ReactiveCore\Cad\CadReplayGeometryRules.cs" />
     <Compile Include="ReactiveCore\Cad\CadSessionLogRules.cs" />
-    <Compile Include="ReactiveCore\Cad\CadSessionLogWriter.cs" />   
+    <Compile Include="ReactiveCore\Cad\CadSessionLogWriter.cs" />
+    <Compile Include="ReactiveCore\Cad\CadSolidEdgeReader.cs" />
     <Compile Include="ReactiveCore\Cad\CadIncrementalCaptureRules.cs" />
     <Compile Include="ReactiveCore\Cad\CadSessionCapture.cs" />
     <Compile Include="ReactiveCore\Cad\CadProvenanceRegistry.cs" />

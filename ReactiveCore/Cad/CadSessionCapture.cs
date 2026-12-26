@@ -808,14 +808,12 @@ namespace Velum.ReactiveCore
       // "Cut-Extrude"/"Boss-Extrude" (англ.) либо "Вырез-Вытянуть"/"Бобышка-Вытянуть" (рус.).
       isCut = ResolveIsCutFeature(feature);
 
-      if (double.IsNaN(depthMeters) || depthMeters <= 0d)
+      if (isThrough)
       {
-        // «Насквозь»/«до следующей»: глубина не задана — берём габарит детали
-        // (запас по всем направлениям гарантирует прохождение насквозь).
-        if (!isThrough || doc == null)
-          return false;
-
-        depthMeters = ResolvePartMaxBoxSizeMeters(doc);
+        // «Насквозь»: глубина в модели не задана — записываем токен, а не габарит
+        // детали: при реплее признак строится с условием «Насквозь» (случай 152).
+        depthExpr = CadReplayGeometryRules.ThroughAllDepthToken;
+        return true;
       }
 
       if (double.IsNaN(depthMeters) || double.IsInfinity(depthMeters) || depthMeters <= 0d)
@@ -962,32 +960,6 @@ namespace Velum.ReactiveCore
     private static bool IsThroughEndConditionCode(int condition)
     {
       return condition == 1 || condition == 2 || condition == 9 || condition == 11;
-    }
-
-    /// <summary>
-    /// Максимальный габарит детали в метрах (по <c>GetPartBox</c>) — используется
-    /// как глубина операций «насквозь» (реплей обязан выдать число).
-    /// </summary>
-    /// <param name="doc">Документ детали.</param>
-    /// <returns>Габарит в метрах либо 0, если не прочитан.</returns>
-    private static double ResolvePartMaxBoxSizeMeters(ModelDoc2 doc)
-    {
-      try
-      {
-        var part = doc as PartDoc;
-        if (part == null)
-          return 0d;
-
-        double[] box = part.GetPartBox(true) as double[];
-        if (box == null || box.Length < 6)
-          return 0d;
-
-        return Math.Max(box[3] - box[0], Math.Max(box[4] - box[1], box[5] - box[2]));
-      }
-      catch
-      {
-        return 0d;
-      }
     }
 
     /// <summary>
@@ -1559,6 +1531,28 @@ namespace Velum.ReactiveCore
             distanceTargets.Clear();
             distanceTargets.AddRange(targetRefs);
           }
+
+          // Случай 148/149: диаметральный размер окружности — SolidWorks отдаёт attached =
+          // SketchArc и SystemValue = диаметр (а не радиус). Вид определяется по типу
+          // размера SolidWorks (IDisplayDimension.Type2: 6 — диаметральный, 5 — радиальный);
+          // фолбэк по значению (value ≈ 2 × radius) — только если тип недоступен.
+          if (string.Equals(kind, CadReplayGeometryRules.RadiusDimensionKind, StringComparison.Ordinal))
+          {
+            int displayTypeCode = 0;
+            try
+            {
+              var display = dispDim as IDisplayDimension;
+              if (display != null)
+                displayTypeCode = display.Type2;
+            }
+            catch
+            {
+              displayTypeCode = 0;
+            }
+
+            CadSketchSegment radialSegment = FindSegmentByRef(dsl.Segments, targetRef);
+            kind = CadReplayGeometryRules.ResolveRadialDimensionKind(displayTypeCode, valueMm, radialSegment);
+          }
         }
 
         if (string.IsNullOrEmpty(kind))
@@ -1584,7 +1578,8 @@ namespace Velum.ReactiveCore
         };
 
         if (string.Equals(kind, CadReplayGeometryRules.LengthDimensionKind, StringComparison.Ordinal)
-            || string.Equals(kind, CadReplayGeometryRules.RadiusDimensionKind, StringComparison.Ordinal))
+            || string.Equals(kind, CadReplayGeometryRules.RadiusDimensionKind, StringComparison.Ordinal)
+            || string.Equals(kind, CadReplayGeometryRules.DiameterDimensionKind, StringComparison.Ordinal))
           dimEntry.Target = lengthTarget;
         else
           dimEntry.Targets.AddRange(distanceTargets);
@@ -1719,6 +1714,21 @@ namespace Velum.ReactiveCore
         }
       }
 
+      // Кромка тела (случай 148): линейный размер, снятый с кромки пластины, приходит
+      // как IEdge — к сущностям эскиза (точка/дуга/отрезок) не кастуется. Концы кромки
+      // читаются через GetStartVertex()/GetEndVertex() → Vertex.GetPoint() (метры).
+      var edge = entity as Edge;
+      if (edge != null)
+      {
+        double[] edgeCoords;
+        if (CadSolidEdgeReader.TryGetEdgeEndsMm(edge, out edgeCoords))
+        {
+          kind = CadReplayGeometryRules.AttachedEdgeKind;
+          coords = edgeCoords;
+          return true;
+        }
+      }
+
       // Прочие типы (окружность, …) — вне распознавания MVP: возвращаем тип
       // как неизвестный, чтобы правило не приняло их за точку/дугу/отрезок.
       return false;
@@ -1807,6 +1817,27 @@ namespace Velum.ReactiveCore
           }
 
           parts.Add("SketchSegment(" + typeName + ")");
+          continue;
+        }
+
+        // Кромка тела (случай 148): attached-сущность, не кастующаяся к эскизу,
+        // — <c>IEdge</c>; печатаем её концы в мм, иначе в логе только <c>__ComObject</c>.
+        var edge = entity as Edge;
+        if (edge != null)
+        {
+          double[] edgeCoords;
+          if (CadSolidEdgeReader.TryGetEdgeEndsMm(edge, out edgeCoords))
+          {
+            parts.Add("Edge(" + edgeCoords[0].ToString("0.###", CultureInfo.InvariantCulture)
+                + ", " + edgeCoords[1].ToString("0.###", CultureInfo.InvariantCulture)
+                + ", " + edgeCoords[2].ToString("0.###", CultureInfo.InvariantCulture) + ") -> ("
+                + edgeCoords[3].ToString("0.###", CultureInfo.InvariantCulture)
+                + ", " + edgeCoords[4].ToString("0.###", CultureInfo.InvariantCulture)
+                + ", " + edgeCoords[5].ToString("0.###", CultureInfo.InvariantCulture) + ")");
+          }
+          else
+            parts.Add("Edge(?)");
+
           continue;
         }
 
@@ -2205,6 +2236,27 @@ namespace Velum.ReactiveCore
     }
 
     /// <summary>
+    /// Ищет сегмент DSL по его <c>ref</c> (случай 148: уточнение вида радиального размера
+    /// «диаметр/радиус» требует радиуса окружности-цели).
+    /// </summary>
+    /// <param name="segments">Сегменты DSL.</param>
+    /// <param name="ref">Имя сегмента (<c>c1</c>, <c>a1</c>, …).</param>
+    /// <returns>Сегмент либо <c>null</c>.</returns>
+    private static CadSketchSegment FindSegmentByRef(IList<CadSketchSegment> segments, string @ref)
+    {
+      if (segments == null || string.IsNullOrEmpty(@ref))
+        return null;
+
+      foreach (CadSketchSegment segment in segments)
+      {
+        if (segment != null && string.Equals(segment.Ref, @ref, StringComparison.Ordinal))
+          return segment;
+      }
+
+      return null;
+    }
+
+    /// <summary>
     /// Ищет <c>ref</c> сегмента DSL по COM-ссылке на сущность (сначала в <c>lineRefs</c>,
     /// затем в <c>arcRefs</c>): <c>ReferenceEquals</c> — основной способ, при его неудаче
     /// (случай 144: <c>GetEntities()</c> отдаёт сущности отдельными COM-объектами)
@@ -2388,16 +2440,69 @@ namespace Velum.ReactiveCore
     }
 
     /// <summary>
-    /// Имя опорной плоскости эскиза. Точная привязка к именованной опорной плоскости
-    /// требует выбора сущности, что в логгере недопустимо (он не должен менять
-    /// выделение оператора), поэтому для MVP эскиз сессии считается снятым на
-    /// <c>front</c> — так же, как строится сессия приёмки (§7 ТЗ).
+    /// Имя опорной плоскости эскиза. Для эскиза на опорной плоскости (или если привязку
+    /// прочитать не удалось) — <c>front</c> (как и раньше). Для эскиза, построенного на
+    /// грани тела (случай 150: отверстие рисуется на верхней грани пластины, и при
+    /// реплее эскиз на передней плоскости даёт точку и кромки не в одной плоскости),
+    /// возвращается токен плоскости-грани <see cref="CadReplayGeometryRules.FacePlanePrefix"/>:
+    /// нормаль плоскости и точка на ней.
     /// </summary>
     /// <param name="sketch">Эскиз.</param>
-    /// <returns>Имя плоскости DSL.</returns>
+    /// <returns>Имя плоскости DSL либо токен плоскости-грани.</returns>
     private static string ResolveSketchPlane(Sketch sketch)
     {
+      if (sketch == null)
+        return "front";
+
+      object reference = null;
+      try
+      {
+        int entityType = 0;
+        reference = sketch.GetReferenceEntity(ref entityType);
+      }
+      catch
+      {
+        reference = null;
+      }
+
+      var face = reference as Face2;
+      if (face != null)
+      {
+        string token = TryReadFacePlaneToken(face);
+        if (!string.IsNullOrEmpty(token))
+          return token;
+      }
+
       return "front";
+    }
+
+    /// <summary>
+    /// Читает плоскость грани SolidWorks в токен <see cref="CadReplayGeometryRules.FacePlanePrefix"/>
+    /// (случай 150): <c>ISurface.IsPlane</c> → <c>ISurface.PlaneParams</c> (нормаль и точка
+    /// в метрах, переводятся в мм).
+    /// </summary>
+    /// <param name="face">Грань тела (<c>IFace2</c>).</param>
+    /// <returns>Токен плоскости-грани либо <c>null</c>, если грань не плоская.</returns>
+    private static string TryReadFacePlaneToken(Face2 face)
+    {
+      try
+      {
+        var surface = face.GetSurface() as Surface;
+        if (surface == null || !surface.IsPlane())
+          return null;
+
+        var raw = surface.PlaneParams as double[];
+        if (raw == null || raw.Length < 6)
+          return null;
+
+        var normal = new[] { raw[0], raw[1], raw[2] };
+        var pointMm = new[] { raw[3] * 1000d, raw[4] * 1000d, raw[5] * 1000d };
+        return CadReplayGeometryRules.FormatFacePlaneToken(normal, pointMm);
+      }
+      catch
+      {
+        return null;
+      }
     }
 
     /// <summary>

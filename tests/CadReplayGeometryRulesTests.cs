@@ -986,5 +986,241 @@ namespace Velum.ReactiveCore.Tests
       Assert.Null(error);
       Assert.Equal("sgCOINCIDENT", CadReplayGeometryRules.ResolveConstraintCommand(relationType));
     }
+
+    [Fact]
+    public void FindArcRefByCenter_MatchesCircleCenter_ReturnsRef()
+    {
+      // Случай 148: диаметральный размер окружности отверстия — SolidWorks отдаёт
+      // attached = SketchArc, а в DSL цель — окружность (circle). FindArcRefByCenter
+      // должен находить и окружность (раньше искались только дуги, и диаметр терялся).
+      var points = new Dictionary<string, CadSketchPoint>
+      {
+        { "p1", new CadSketchPoint { Ref = "p1", X = 60d, Y = 30d } }
+      };
+      var segments = new List<CadSketchSegment>
+      {
+        new CadSketchSegment { Ref = "c1", Kind = CadSegmentKind.Circle, Center = "p1", Radius = 15d }
+      };
+
+      Assert.Equal("c1", CadReplayGeometryRules.FindArcRefByCenter(new[] { 60d, 30d }, segments, points));
+      Assert.Equal(string.Empty, CadReplayGeometryRules.FindArcRefByCenter(new[] { 61d, 30d }, segments, points));
+    }
+
+    [Fact]
+    public void IsDiameterDimensionValue_CircleValueEqualsDiameter_ReturnsTrue()
+    {
+      // Случай 148: для окружности SolidWorks отдаёт SystemValue = диаметр (30 мм при
+      // радиусе 15) — вид diameter; для дуги-скругления значение = радиус — вид radius.
+      var circle = new CadSketchSegment { Ref = "c1", Kind = CadSegmentKind.Circle, Radius = 15d };
+      var arc = new CadSketchSegment { Ref = "a1", Kind = CadSegmentKind.Arc, Radius = 15d };
+
+      Assert.True(CadReplayGeometryRules.IsDiameterDimensionValue(30d, circle));
+      Assert.False(CadReplayGeometryRules.IsDiameterDimensionValue(15d, circle));
+      Assert.False(CadReplayGeometryRules.IsDiameterDimensionValue(30d, arc));
+      Assert.False(CadReplayGeometryRules.IsDiameterDimensionValue(30d, null));
+    }
+
+    [Fact]
+    public void ResolveRadialDimensionKind_TypeCode_TakesPriorityOverValue()
+    {
+      // Случай 149: вид радиального размера определяется кодом типа SolidWorks
+      // (IDisplayDimension.Type2: 6 — диаметральный, 5 — радиальный), а не значением.
+      // Живой случай s_20261226_1311: окружность R30 и размер-радиус 30 — код 5 → radius;
+      // прежняя эвристика по значению здесь давала верный radius, но для диаметрального
+      // размера с value, совпавшим с радиусом, ошиблась бы.
+      var circle = new CadSketchSegment { Ref = "c1", Kind = CadSegmentKind.Circle, Radius = 30d };
+
+      Assert.Equal(CadReplayGeometryRules.DiameterDimensionKind,
+          CadReplayGeometryRules.ResolveRadialDimensionKind(
+              CadReplayGeometryRules.SwDiameterDimensionTypeCode, 30d, circle));
+      Assert.Equal(CadReplayGeometryRules.RadiusDimensionKind,
+          CadReplayGeometryRules.ResolveRadialDimensionKind(
+              CadReplayGeometryRules.SwRadialDimensionTypeCode, 30d, circle));
+      // Даже если значение равно радиусу, код диаметрального размера сильнее значения.
+      Assert.Equal(CadReplayGeometryRules.DiameterDimensionKind,
+          CadReplayGeometryRules.ResolveRadialDimensionKind(
+              CadReplayGeometryRules.SwDiameterDimensionTypeCode, 15d, circle));
+    }
+
+    [Fact]
+    public void ResolveRadialDimensionKind_UnknownTypeCode_FallsBackToValue()
+    {
+      // Случай 149: тип недоступен (0/иное) — фолбэк по значению (value ≈ 2 × radius).
+      var circle = new CadSketchSegment { Ref = "c1", Kind = CadSegmentKind.Circle, Radius = 15d };
+      var arc = new CadSketchSegment { Ref = "a1", Kind = CadSegmentKind.Arc, Radius = 15d };
+
+      Assert.Equal(CadReplayGeometryRules.DiameterDimensionKind,
+          CadReplayGeometryRules.ResolveRadialDimensionKind(0, 30d, circle));
+      Assert.Equal(CadReplayGeometryRules.RadiusDimensionKind,
+          CadReplayGeometryRules.ResolveRadialDimensionKind(0, 15d, circle));
+      Assert.Equal(CadReplayGeometryRules.RadiusDimensionKind,
+          CadReplayGeometryRules.ResolveRadialDimensionKind(0, 30d, arc));
+    }
+
+    [Fact]
+    public void TryResolveDimensionKind_CircleAttached_ResolvesRadius()
+    {
+      // Случай 148: окружность в DSL (circle) при attached = SketchArc распознаётся как
+      // радиальный вид с целью-окружностью; уточнение diameter делает CaptureDimensions.
+      var points = new Dictionary<string, CadSketchPoint>
+      {
+        { "p1", new CadSketchPoint { Ref = "p1", X = 60d, Y = 30d } }
+      };
+      var segments = new List<CadSketchSegment>
+      {
+        new CadSketchSegment { Ref = "c1", Kind = CadSegmentKind.Circle, Center = "p1", Radius = 15d }
+      };
+
+      string kind;
+      string target;
+      IList<string> targets;
+      Assert.True(CadReplayGeometryRules.TryResolveDimensionKind(
+          points, segments,
+          new List<int> { 1 },
+          new List<double[]> { new[] { 60d, 30d } },
+          out kind, out target, out targets));
+
+      Assert.Equal(CadReplayGeometryRules.RadiusDimensionKind, kind);
+      Assert.Equal("c1", target);
+    }
+
+    [Fact]
+    public void TryResolveDimensionKind_PointAndEdge_ResolvesPointEdgeDistance()
+    {
+      // Случай 148: размеры до центра отверстия от кромок пластины привязаны SolidWorks
+      // к паре «точка эскиза + кромка тела» (живой лог s_20261226_1140:
+      // attached=__ComObject, SketchPoint(60, 30), value=30/60 мм). Кромка вне эскиза,
+      // поэтому её концы пишутся в цель как токен edge:x1,y1,z1;x2,y2,z2.
+      var points = new Dictionary<string, CadSketchPoint>
+      {
+        { "p1", new CadSketchPoint { Ref = "p1", X = 60d, Y = 30d } }
+      };
+      var segments = new List<CadSketchSegment>();
+      double[] edgeCoords = new[] { 0d, 0d, 0d, 0d, 0d, 60d };
+
+      string kind;
+      string target;
+      IList<string> targets;
+      Assert.True(CadReplayGeometryRules.TryResolveDimensionKind(
+          points, segments,
+          new List<int> { 0, 3 },
+          new List<double[]> { new[] { 60d, 30d }, edgeCoords },
+          out kind, out target, out targets));
+
+      Assert.Equal(CadReplayGeometryRules.PointEdgeDistanceDimensionKind, kind);
+      Assert.Equal("p1", targets[0]);
+      Assert.Equal(CadReplayGeometryRules.FormatEdgeToken(edgeCoords), targets[1]);
+    }
+
+    [Fact]
+    public void TryResolveDimensionKind_EdgeAndPoint_ResolvesPointEdgeDistance()
+    {
+      // Случай 148: порядок attached-сущностей не важен — кромка может идти первой.
+      var points = new Dictionary<string, CadSketchPoint>
+      {
+        { "p1", new CadSketchPoint { Ref = "p1", X = 60d, Y = 30d } }
+      };
+      var segments = new List<CadSketchSegment>();
+      double[] edgeCoords = new[] { 0d, 0d, 0d, 120d, 0d, 0d };
+
+      string kind;
+      string target;
+      IList<string> targets;
+      Assert.True(CadReplayGeometryRules.TryResolveDimensionKind(
+          points, segments,
+          new List<int> { 3, 0 },
+          new List<double[]> { edgeCoords, new[] { 60d, 30d } },
+          out kind, out target, out targets));
+
+      Assert.Equal(CadReplayGeometryRules.PointEdgeDistanceDimensionKind, kind);
+      Assert.Equal("p1", targets[0]);
+      Assert.Equal(CadReplayGeometryRules.FormatEdgeToken(edgeCoords), targets[1]);
+    }
+
+    [Fact]
+    public void FormatEdgeToken_TryParseEdgeToken_RoundTrip()
+    {
+      // Случай 148: цель-токен кромки edge:x1,y1,z1;x2,y2,z2 (мм) — разбор и сборка
+      // обратимы; неполные/битые координаты отклоняются.
+      double[] coords = new[] { 0d, 0d, 0d, 0d, 0d, 60d };
+      string token = CadReplayGeometryRules.FormatEdgeToken(coords);
+      Assert.Equal("edge:0,0,0;0,0,60", token);
+
+      double[] parsed;
+      Assert.True(CadReplayGeometryRules.TryParseEdgeToken(token, out parsed));
+      Assert.Equal(coords, parsed);
+
+      Assert.False(CadReplayGeometryRules.TryParseEdgeToken("edge:0,0,0;0,0", out parsed));
+      Assert.False(CadReplayGeometryRules.TryParseEdgeToken("p1", out parsed));
+      Assert.False(CadReplayGeometryRules.TryParseEdgeToken(null, out parsed));
+      Assert.Equal(string.Empty, CadReplayGeometryRules.FormatEdgeToken(new[] { 0d, 0d }));
+    }
+
+    [Fact]
+    public void FormatFacePlaneToken_TryParseFacePlaneToken_RoundTrip()
+    {
+      // Случай 150: плоскость-грань face:nx,ny,nz,px,py,pz (мм) — разбор и сборка
+      // обратимы; нормаль нормализуется; неполные/битые координаты отклоняются.
+      double[] normal = new[] { 0d, 0d, 2d };
+      double[] pointMm = new[] { 0d, 0d, 10d };
+      string token = CadReplayGeometryRules.FormatFacePlaneToken(normal, pointMm);
+      Assert.Equal("face:0,0,1,0,0,10", token);
+
+      double[] parsedNormal;
+      double[] parsedPoint;
+      Assert.True(CadReplayGeometryRules.TryParseFacePlaneToken(token, out parsedNormal, out parsedPoint));
+      Assert.Equal(new[] { 0d, 0d, 1d }, parsedNormal);
+      Assert.Equal(new[] { 0d, 0d, 10d }, parsedPoint);
+
+      Assert.False(CadReplayGeometryRules.TryParseFacePlaneToken("face:0,0,1,0,0", out parsedNormal, out parsedPoint));
+      Assert.False(CadReplayGeometryRules.TryParseFacePlaneToken("front", out parsedNormal, out parsedPoint));
+      Assert.False(CadReplayGeometryRules.TryParseFacePlaneToken(null, out parsedNormal, out parsedPoint));
+      Assert.Equal(string.Empty, CadReplayGeometryRules.FormatFacePlaneToken(new[] { 0d, 0d }, pointMm));
+    }
+
+    [Fact]
+    public void FacePlaneMatches_SamePlane_ReturnsTrue()
+    {
+      // Случай 150: грань пластины (нормаль +Z, z=10 мм) совпадает с записанной плоскостью.
+      double[] expectedNormal = new[] { 0d, 0d, 1d };
+      double[] expectedPoint = new[] { 0d, 0d, 10d };
+      double[] actualNormal = new[] { 0d, 0d, 1d };
+      double[] actualPoint = new[] { 10d, 20d, 10d };
+
+      Assert.True(CadReplayGeometryRules.FacePlaneMatches(
+          expectedNormal, expectedPoint, actualNormal, actualPoint));
+
+      // Нормаль в обратную сторону тоже совпадение (плоскость та же).
+      Assert.True(CadReplayGeometryRules.FacePlaneMatches(
+          expectedNormal, expectedPoint, new[] { 0d, 0d, -1d }, new[] { 0d, 0d, 10d }));
+    }
+
+    [Fact]
+    public void FacePlaneMatches_DifferentPlane_ReturnsFalse()
+    {
+      // Случай 150: передняя плоскость (z=0) не совпадает с верхней гранью (z=10).
+      double[] expectedNormal = new[] { 0d, 0d, 1d };
+      double[] expectedPoint = new[] { 0d, 0d, 10d };
+
+      Assert.False(CadReplayGeometryRules.FacePlaneMatches(
+          expectedNormal, expectedPoint, new[] { 0d, 0d, 1d }, new[] { 0d, 0d, 0d }));
+
+      // Перпендикулярная нормаль не совпадает.
+      Assert.False(CadReplayGeometryRules.FacePlaneMatches(
+          expectedNormal, expectedPoint, new[] { 0d, 1d, 0d }, new[] { 0d, 0d, 10d }));
+    }
+
+    [Theory]
+    [InlineData("through", true)]
+    [InlineData("THROUGH", true)]
+    [InlineData(" through ", true)]
+    [InlineData("120", false)]
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    public void IsThroughDepth_RecognizesToken(string expr, bool expected)
+    {
+      // Случай 152: depth.expr="through" — признак «Насквозь»; число — обычная глубина.
+      Assert.Equal(expected, CadReplayGeometryRules.IsThroughDepth(expr));
+    }
   }
 }
