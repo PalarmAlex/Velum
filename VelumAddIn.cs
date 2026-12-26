@@ -11,6 +11,7 @@ using SolidWorks.Interop.swconst;
 using Velum.Configuration;
 using Velum.Isida;
 using Velum.Properties;
+using Velum.ReactiveCore;
 using Velum.SolidHomeostasis;
 using Velum.UI;
 using Xarial.XCad;
@@ -273,9 +274,42 @@ namespace Velum
       }
 
       bool backward = newStage < current;
+
+      // Определяем, нужна ли очистка каталога CadSessions (переход на 0 или 1 сверху)
+      bool needsCadCleanup = backward && (newStage == 0 || newStage == 1);
+      int cadFileCount = 0;
+      string cadSessionsPath = string.Empty;
+
+      if (needsCadCleanup)
+      {
+        // CadSessions находится в BaseDataPath, а не в DataFolderPath (это каталог Velum, а не ISIDA)
+        cadSessionsPath = Path.Combine(
+            VelumAppConfig.BaseDataPath,
+            CadReplayResultsLog.FolderName);
+
+        if (!string.IsNullOrEmpty(cadSessionsPath) && Directory.Exists(cadSessionsPath))
+        {
+          try
+          {
+            cadFileCount = CountAllFiles(cadSessionsPath);
+          }
+          catch
+          {
+            cadFileCount = 0;
+          }
+        }
+      }
+
       string title = backward ? "ВНИМАНИЕ: Возврат на предыдущую стадию" : "Подтверждение перехода";
+      string cadCleanupNotice = string.Empty;
+
+      if (needsCadCleanup && cadFileCount > 0)
+      {
+        cadCleanupNotice = "\n\nБудет удалено " + cadFileCount + " файл(ов) каталога сессий CAD-канала.";
+      }
+
       string message = backward
-          ? "Возврат на стадию " + newStage + " очистит все данные последующих стадий. Продолжить?"
+          ? "Возврат на стадию " + newStage + " очистит все данные последующих стадий." + cadCleanupNotice + " Продолжить?"
           : "Перейти со стадии " + current + " на стадию " + newStage + "?";
 
       if (MessageBox.Show(
@@ -348,8 +382,72 @@ namespace Velum
             MessageBoxIcon.Information);
       }
 
+      // Асинхронная очистка каталога CadSessions — не блокирует UI, ошибки глотаются
+      if (needsCadCleanup && cadFileCount > 0)
+      {
+        System.Threading.Tasks.Task.Run(() => CleanupCadSessionsFolder(cadSessionsPath));
+      }
+
       RefreshOpenSettingsEvolutionUi();
       return true;
+    }
+
+    /// <summary>
+    /// Подсчитывает количество файлов в каталоге рекурсивно.
+    /// При ошибке доступа — возвращает 0 (безопасно для UI).
+    /// </summary>
+    private static int CountAllFiles(string path)
+    {
+      int count = 0;
+      foreach (string file in Directory.GetFiles(path))
+        count++;
+      foreach (string subDir in Directory.GetDirectories(path))
+        count += CountAllFiles(subDir);
+      return count;
+    }
+
+    /// <summary>
+    /// Асинхронная очистка каталога CadSessions (все файлы и вложенные подкаталоги).
+    /// Выполняется на фоновом потоке; ошибки глотаются — не должны мешать работе надстройки.
+    /// </summary>
+    private static void CleanupCadSessionsFolder(string path)
+    {
+      if (string.IsNullOrEmpty(path) || !Directory.Exists(path))
+        return;
+
+      try
+      {
+        // Удаляем все файлы рекурсивно
+        foreach (string file in Directory.GetFiles(path, "*", SearchOption.AllDirectories))
+        {
+          try
+          {
+            File.Delete(file);
+          }
+          catch
+          {
+            // Файл заблокирован — пропускаем
+          }
+        }
+
+        // Удаляем подкаталоги снизу вверх (сначала глубокие)
+        string[] subDirs = Directory.GetDirectories(path, "*", SearchOption.AllDirectories);
+        for (int i = subDirs.Length - 1; i >= 0; i--)
+        {
+          try
+          {
+            Directory.Delete(subDirs[i]);
+          }
+          catch
+          {
+            // Каталог заблокирован — пропускаем
+          }
+        }
+      }
+      catch
+      {
+        // Фатальная ошибка очистки — игнорируем, смена стадии уже успешна
+      }
     }
 
     private static string FormatExceptionForUi(Exception ex)
