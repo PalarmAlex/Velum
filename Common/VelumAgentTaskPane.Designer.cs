@@ -593,7 +593,7 @@ namespace Velum.UI
       this._chkVerbalAuthoritative.TabIndex = 1;
       this._chkVerbalAuthoritative.Text = "Авторитарная запись";
       this._chkVerbalAuthoritative.UseVisualStyleBackColor = true;
-      this._parameterToolTip.SetToolTip(this._chkVerbalAuthoritative, "Авторитарная запись: слова и фразы добавляются в каналы автоматически, минуя песочницу распознавания. Запись CAD-сессий (эскизы и операции детали) ведётся автоматически со стадии развития 2 и от этого флажка не зависит.");
+      this._parameterToolTip.SetToolTip(this._chkVerbalAuthoritative, "Авторитарная запись: слова и фразы добавляются в каналы автоматически, минуя песочницу распознавания.");
       // 
       // _chkCadTraining
       // 
@@ -606,7 +606,7 @@ namespace Velum.UI
       this._chkCadTraining.TabIndex = 1;
       this._chkCadTraining.Text = "Cad-обучение";
       this._chkCadTraining.UseVisualStyleBackColor = true;
-      this._parameterToolTip.SetToolTip(this._chkCadTraining, "Cad-обучение: включает запись обучения — CAD-сессия пишется в лог при стадии эволюции 2 и выше. Флажок нужен только для записи; при воспроизведении обученного CAD-автоматизма он не требуется: если в дереве построения нет свободного эскиза, агент создаёт эскиз сам, если есть — только достраивает шаг поверх него.");
+      this._parameterToolTip.SetToolTip(this._chkCadTraining, "Cad-обучение: включает запись обучения — CAD-сессия пишется в лог при стадии развития 2 и выше. Флажок нужен только для записи.");
       // 
       // _pnlSwBufferMiddleSpacer
       // 
