@@ -351,7 +351,7 @@ namespace Velum.ReactiveCore
       double massErr;
       double volumeErr;
       double bboxErr;
-      return CadFingerprintRules.Matches(
+      bool matches = CadFingerprintRules.Matches(
           expected,
           actual,
           CadFingerprintRules.DefaultRelTolerance,
@@ -359,6 +359,23 @@ namespace Velum.ReactiveCore
           out massErr,
           out volumeErr,
           out bboxErr);
+
+      // Диагностика (случай 153): отпечаток эталона берётся с последней операции слайса.
+      // Если в логе нет операций скругления/фаски, отпечаток соответствует телу БЕЗ них —
+      // и реплей честно считает образ «уже построенным».
+      var ci = System.Globalization.CultureInfo.InvariantCulture;
+      Logger.Info(
+          "CadReplay: сверка с деревом — эталон mass=" + expected.Mass.ToString("0.######", ci)
+          + " vol=" + expected.Volume.ToString("0.###E+0", ci)
+          + " bbox=" + expected.BboxX.ToString("0.###", ci) + "/" + expected.BboxY.ToString("0.###", ci)
+          + "/" + expected.BboxZ.ToString("0.###", ci)
+          + " | факт mass=" + actual.Mass.ToString("0.######", ci)
+          + " vol=" + actual.Volume.ToString("0.###E+0", ci)
+          + " bbox=" + actual.BboxX.ToString("0.###", ci) + "/" + actual.BboxY.ToString("0.###", ci)
+          + "/" + actual.BboxZ.ToString("0.###", ci)
+          + " | совпало=" + matches);
+
+      return matches;
     }
 
     /// <summary>
@@ -601,6 +618,29 @@ namespace Velum.ReactiveCore
           }
 
           dofOk = dofOk && fullyConstrained;
+          continue;
+        }
+
+        // Скругление и фаска строятся по рёбрам готового тела и глубины не имеют
+        // (случай 153): разбираются до разбора depth.expr.
+        if (step.Kind == CadReplayStepKind.Fillet || step.Kind == CadReplayStepKind.Chamfer)
+        {
+          Logger.Info(
+              "CadReplay: шаг " + step.Seq.ToString() + " — " + step.Record.Op
+              + ", кромок в записи " + step.Record.EdgeTokens.Count.ToString());
+
+          Feature solidFeature = step.Kind == CadReplayStepKind.Fillet
+              ? TryFillet(doc, step.Record, out error)
+              : TryChamfer(doc, step.Record, out error);
+
+          if (solidFeature == null)
+          {
+            AddStepErrors(outcome, step.Seq, new[] { error });
+            verdict = CadReplayVerdict.SwError;
+            seqFailed = step.Seq;
+            return;
+          }
+
           continue;
         }
 
@@ -2286,6 +2326,9 @@ namespace Velum.ReactiveCore
       var projected = new List<KeyValuePair<Edge, double>>();
       double tolerance = CadReplayGeometryRules.ModelEdgeMatchToleranceMm;
 
+      // Диагностика (случай 153): сколько рёбер просмотрено и какие координаты ищутся.
+      int scannedEdges = 0;
+
       foreach (object bodyObj in bodies)
       {
         var body = bodyObj as Body2;
@@ -2315,6 +2358,8 @@ namespace Velum.ReactiveCore
           if (!CadSolidEdgeReader.TryGetEdgeEndsMm(edge, out coords))
             continue;
 
+          scannedEdges++;
+
           if (EdgeEndsMatch(edgeCoordsMm, coords))
           {
             exact.Add(edge);
@@ -2340,7 +2385,35 @@ namespace Velum.ReactiveCore
       foreach (KeyValuePair<Edge, double> candidate in projected)
         result.Add(candidate.Key);
 
+      // Диагностика (случай 153): найдено ли совпадение и с чем сравнивали.
+      Logger.Info(
+          "CadReplay: поиск кромки — ищем [" + FormatMm(edgeCoordsMm) + "], рёбер просмотрено "
+          + scannedEdges.ToString() + ", точных=" + exact.Count.ToString()
+          + ", по проекции=" + projected.Count.ToString() + ", всего=" + result.Count.ToString());
+
       return result;
+    }
+
+    /// <summary>
+    /// Формирует координаты концов кромки для лога (мм).
+    /// </summary>
+    /// <param name="coordsMm">Координаты <c>[x1, y1, z1, x2, y2, z2]</c>.</param>
+    /// <returns>Строка для лога.</returns>
+    private static string FormatMm(double[] coordsMm)
+    {
+      if (coordsMm == null || coordsMm.Length < CadReplayGeometryRules.EdgeTokenCoordCount)
+        return string.Empty;
+
+      var ci = System.Globalization.CultureInfo.InvariantCulture;
+      return string.Join(",", new List<string>
+      {
+        coordsMm[0].ToString("0.###", ci),
+        coordsMm[1].ToString("0.###", ci),
+        coordsMm[2].ToString("0.###", ci),
+        coordsMm[3].ToString("0.###", ci),
+        coordsMm[4].ToString("0.###", ci),
+        coordsMm[5].ToString("0.###", ci)
+      }.ToArray());
     }
 
     /// <summary>
@@ -2986,6 +3059,218 @@ namespace Velum.ReactiveCore
       {
         Logger.Warning("CadReplay: FullyDefineSketch не выполнен — " + ex.Message);
       }
+    }
+
+    /// <summary>
+    /// Строит скругление рёбер готового тела (<c>feature.fillet</c>, случай 153):
+    /// выделяются кромки по токенам <c>edges</c> и вызывается <c>FeatureFillet3</c>
+    /// (14 параметров) с параметрами макроса-эталона (<c>Options=195</c>).
+    /// </summary>
+    /// <param name="doc">Документ детали.</param>
+    /// <param name="record">Запись операции с радиусом и токенами кромок.</param>
+    /// <param name="error">Текст ошибки при неудаче.</param>
+    /// <returns>Признак скругления либо <c>null</c>.</returns>
+    private static Feature TryFillet(ModelDoc2 doc, CadLogRecord record, out string error)
+    {
+      error = null;
+
+      List<Edge> edges;
+      if (!TrySelectModelEdges(doc, record, out edges, out error))
+        return null;
+
+      double radiusMeters = CadReplayGeometryRules.ToMeters(record.RadiusMm);
+      Logger.Info(
+          "CadReplay: скругление — radius=" + record.RadiusMm.ToString(System.Globalization.CultureInfo.InvariantCulture)
+          + " мм (" + radiusMeters.ToString(System.Globalization.CultureInfo.InvariantCulture) + " м)"
+          + ", кромок=" + edges.Count.ToString());
+
+      // Options=195 = Propagate(1) + UniformRadius(2) + AttachEdges(64) + KeepFeatures(128)
+      // — тот же набор, что записал макрос-эталон.
+      Feature feature = InvokeFillet3(doc, radiusMeters, true) as Feature;
+      if (feature != null)
+      {
+        Logger.Info(
+            "CadReplay: скругление построено — " + DescribeFeatureName(feature)
+            + ", кромок=" + edges.Count.ToString());
+        return feature;
+      }
+
+      Logger.Warning(
+          "CadReplay: FeatureFillet3 вернул null (radius="
+          + record.RadiusMm.ToString(System.Globalization.CultureInfo.InvariantCulture)
+          + ", кромок: " + edges.Count.ToString()
+          + ") — повтор без массива радиусов");
+
+      feature = InvokeFillet3(doc, radiusMeters, false) as Feature;
+      if (feature == null)
+        error = "SolidWorks не построил скругление по " + edges.Count.ToString() + " кром(кам)";
+      else
+        Logger.Info(
+            "CadReplay: скругление построено повтором (без массива радиусов) — "
+            + DescribeFeatureName(feature));
+
+      return feature;
+    }
+
+    /// <summary>Имя фичи для лога (<c>Name2</c>) — диагностика (случай 153).</summary>
+    /// <param name="feature">Построенная фича.</param>
+    /// <returns>Имя либо <c>string.Empty</c>.</returns>
+    private static string DescribeFeatureName(Feature feature)
+    {
+      if (feature == null)
+        return string.Empty;
+
+      try
+      {
+        return feature.Name ?? string.Empty;
+      }
+      catch
+      {
+        return string.Empty;
+      }
+    }
+
+    /// <summary>
+    /// Вызывает <c>FeatureFillet3</c> с выделенными кромками.
+    /// </summary>
+    /// <param name="doc">Документ детали.</param>
+    /// <param name="radiusMeters">Радиус в метрах.</param>
+    /// <param name="withRadiiArray">
+    /// Передавать ли массив радиусов (<c>true</c>) или полагаться на <c>R1</c>/<c>R2</c>.
+    /// </param>
+    /// <returns>Признак либо <c>null</c>.</returns>
+    private static object InvokeFillet3(ModelDoc2 doc, double radiusMeters, bool withRadiiArray)
+    {
+      object radii = withRadiiArray
+          ? new double[] { radiusMeters }
+          : null;
+
+      return doc.FeatureManager.FeatureFillet3(
+          195,                        // Options — как в макросе-эталоне
+          radiusMeters,               // R1
+          radiusMeters,               // R2
+          0d,                         // Rho
+          0,                          // Ftyp — Simple
+          0,                          // OverflowType — Default
+          0,                          // ConicRhoType — Circular
+          radii,                      // Radii
+          null,                       // Dist2Arr
+          null,                       // RhoArr
+          null,                       // SetBackDistances
+          null,                       // PointRadiusArray
+          null,                       // PointDist2Array
+          null);                      // PointRhoArray
+    }
+
+    /// <summary>
+    /// Строит фаску рёбер готового тела (<c>feature.chamfer</c>, случай 153): кромки
+    /// выделяются по токенам <c>edges</c>, затем <c>InsertFeatureChamfer</c>
+    /// (8 параметров) с параметрами макроса-эталона (<c>Options=6</c>, тип 1 — угол-расстояние).
+    /// </summary>
+    /// <param name="doc">Документ детали.</param>
+    /// <param name="record">Запись операции с шириной, углом и токенами кромок.</param>
+    /// <param name="error">Текст ошибки при неудаче.</param>
+    /// <returns>Признак фаски либо <c>null</c>.</returns>
+    private static Feature TryChamfer(ModelDoc2 doc, CadLogRecord record, out string error)
+    {
+      error = null;
+
+      List<Edge> edges;
+      if (!TrySelectModelEdges(doc, record, out edges, out error))
+        return null;
+
+      double widthMeters = CadReplayGeometryRules.ToMeters(record.WidthMm);
+      Logger.Info(
+          "CadReplay: фаска — width=" + record.WidthMm.ToString(System.Globalization.CultureInfo.InvariantCulture)
+          + " мм, angle=" + record.AngleRad.ToString(System.Globalization.CultureInfo.InvariantCulture)
+          + " рад, кромок=" + edges.Count.ToString());
+
+      // Options=6 = KeepFeature(2) + TangentPropagation(4); ChamferType=1 —
+      // «угол-расстояние» (swChamferAngleDistance), как в макросе-эталоне.
+      Feature feature = doc.FeatureManager.InsertFeatureChamfer(
+          6,                          // Options
+          1,                          // ChamferType — угол-расстояние
+          widthMeters,                // Width
+          record.AngleRad,            // Angle — радианы
+          0d,                         // OtherDist
+          0d,                         // VertexChamDist1
+          0d,                         // VertexChamDist2
+          0d) as Feature;             // VertexChamDist3
+
+      if (feature == null)
+      {
+        error = "SolidWorks не построил фаску по " + edges.Count.ToString() + " кром(кам)";
+        Logger.Warning("CadReplay: InsertFeatureChamfer вернул null (" + error + ")");
+      }
+      else
+      {
+        Logger.Info(
+            "CadReplay: фаска построена — " + DescribeFeatureName(feature)
+            + ", кромок=" + edges.Count.ToString());
+      }
+
+      return feature;
+    }
+
+    /// <summary>
+    /// Выделяет кромки тела по токенам <c>edges</c> записи операции (случай 153):
+    /// каждая кромка ищется перебором рёбер тел (<see cref="FindModelEdgeCandidates"/>)
+    /// и добавляется к выделению (<c>Entity.Select4</c> с накоплением).
+    /// </summary>
+    /// <param name="doc">Документ детали.</param>
+    /// <param name="record">Запись операции со списком токенов кромок.</param>
+    /// <param name="edges">Сюда добавляются найденные кромки.</param>
+    /// <param name="error">Текст ошибки при неудаче.</param>
+    /// <returns><c>true</c>, если все кромки найдены и выделены.</returns>
+    private static bool TrySelectModelEdges(
+        ModelDoc2 doc,
+        CadLogRecord record,
+        out List<Edge> edges,
+        out string error)
+    {
+      error = null;
+      edges = new List<Edge>();
+      if (record.EdgeTokens.Count == 0)
+      {
+        error = "операция '" + record.Op + "': в логе нет кромок";
+        return false;
+      }
+
+      doc.ClearSelection2(true);
+      Logger.Info(
+          "CadReplay: выделение кромок '" + record.Op + "' — токенов "
+          + record.EdgeTokens.Count.ToString() + ": " + string.Join(" | ", record.EdgeTokens.ToArray()));
+
+      foreach (string token in record.EdgeTokens)
+      {
+        double[] coords;
+        if (!CadReplayGeometryRules.TryParseEdgeToken(token, out coords))
+        {
+          error = "операция '" + record.Op + "': некорректный токен кромки '" + token + "'";
+          return false;
+        }
+
+        // Скругление/фаска не привязаны к эскизу, поэтому Z плоскости эскиза не
+        // известно: точные совпадения находятся независимо от него, проекционные
+        // сортируются по близости к нулевой плоскости (см. FindModelEdgeCandidates).
+        List<Edge> candidates = FindModelEdgeCandidates(doc, coords, 0d);
+        if (candidates.Count == 0)
+        {
+          error = "операция '" + record.Op + "': кромка '" + token + "' не найдена в теле модели";
+          return false;
+        }
+
+        var entity = candidates[0] as Entity;
+        if (entity == null || !entity.Select4(true, null))
+        {
+          error = "операция '" + record.Op + "': кромку '" + token + "' не удалось выделить";
+          return false;
+        }
+
+        edges.Add(candidates[0]);
+      }
+
+      return true;
     }
 
     /// <summary>

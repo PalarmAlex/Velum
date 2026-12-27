@@ -271,6 +271,21 @@ namespace Velum.ReactiveCore
     /// <summary>Глубина (<c>expr</c>) — у выдавливания/выреза.</summary>
     public string DepthExpr { get; set; }
 
+    /// <summary>Радиус скругления, мм — у <c>feature.fillet</c>.</summary>
+    public double RadiusMm { get; set; }
+
+    /// <summary>Ширина фаски, мм — у <c>feature.chamfer</c>.</summary>
+    public double WidthMm { get; set; }
+
+    /// <summary>Угол фаски, радианы — у <c>feature.chamfer</c> (тип «угол-расстояние»).</summary>
+    public double AngleRad { get; set; }
+
+    /// <summary>
+    /// Токены кромок тела (<c>edge:x1,y1,z1;x2,y2,z2</c>, мм) — у <c>feature.fillet</c>
+    /// и <c>feature.chamfer</c>: эти фичи строятся по рёбрам готового тела, а не по эскизу.
+    /// </summary>
+    public List<string> EdgeTokens { get; } = new List<string>();
+
     /// <summary>Источник операции: <c>agent</c> или <c>human</c>.</summary>
     public string Source { get; set; }
 

@@ -421,6 +421,8 @@ namespace Velum.ReactiveCore.Tests
         "cad.sketch.create",
         "cad.feature.extrude",
         "cad.feature.cut",
+        "cad.feature.fillet",
+        "cad.feature.chamfer",
         "cad.plane.front",
         "cad.plane.top",
         "cad.plane.right",

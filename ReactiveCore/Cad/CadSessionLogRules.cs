@@ -68,7 +68,9 @@ namespace Velum.ReactiveCore
         return "sk_";
 
       if (string.Equals(op, "feature.extrude", StringComparison.Ordinal)
-          || string.Equals(op, "feature.cut", StringComparison.Ordinal))
+          || string.Equals(op, "feature.cut", StringComparison.Ordinal)
+          || string.Equals(op, "feature.fillet", StringComparison.Ordinal)
+          || string.Equals(op, "feature.chamfer", StringComparison.Ordinal))
         return "ft_";
 
       return string.Empty;
@@ -161,6 +163,19 @@ namespace Velum.ReactiveCore
 
       if (!string.IsNullOrEmpty(record.DepthExpr))
         payload["depth"] = new Dictionary<string, object> { { "expr", record.DepthExpr } };
+
+      // Скругление и фаска на уровне модели (случай 153): размеры пишутся только у своей
+      // операции — старые записи лога не меняются.
+      if (string.Equals(record.Op, "feature.fillet", StringComparison.Ordinal))
+        payload["radius"] = record.RadiusMm;
+      else if (string.Equals(record.Op, "feature.chamfer", StringComparison.Ordinal))
+      {
+        payload["width"] = record.WidthMm;
+        payload["angle"] = record.AngleRad;
+      }
+
+      if (record.EdgeTokens.Count > 0)
+        payload["edges"] = record.EdgeTokens.ToArray();
 
       payload["fingerprint_after"] = record.FingerprintAfter == null || record.FingerprintAfter.IsEmpty
           ? string.Empty

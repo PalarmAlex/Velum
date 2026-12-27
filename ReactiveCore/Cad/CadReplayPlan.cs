@@ -13,7 +13,13 @@ namespace Velum.ReactiveCore
     Extrude = 1,
 
     /// <summary>Вырез эскизом.</summary>
-    Cut = 2
+    Cut = 2,
+
+    /// <summary>Скругление рёбер готового тела (<c>feature.fillet</c>, случай 153).</summary>
+    Fillet = 3,
+
+    /// <summary>Фаска рёбер готового тела (<c>feature.chamfer</c>, случай 153).</summary>
+    Chamfer = 4
   }
 
   /// <summary>
@@ -126,10 +132,29 @@ namespace Velum.ReactiveCore
           kind = CadReplayStepKind.Extrude;
         else if (string.Equals(record.Op, "feature.cut", StringComparison.Ordinal))
           kind = CadReplayStepKind.Cut;
+        else if (string.Equals(record.Op, "feature.fillet", StringComparison.Ordinal))
+          kind = CadReplayStepKind.Fillet;
+        else if (string.Equals(record.Op, "feature.chamfer", StringComparison.Ordinal))
+          kind = CadReplayStepKind.Chamfer;
         else
         {
           plan.Errors.Add("операция '" + record.Op + "' не поддерживается реплеем");
           return plan;
+        }
+
+        // Скругление и фаска строятся по рёбрам уже построенного тела и к эскизу не
+        // привязаны (случай 153): проверка ссылки 'from' к ним не применяется.
+        if (kind == CadReplayStepKind.Fillet || kind == CadReplayStepKind.Chamfer)
+        {
+          plan.Steps.Add(new CadReplayStep
+          {
+            Seq = record.Seq,
+            Id = record.Id,
+            Kind = kind,
+            Record = record
+          });
+
+          continue;
         }
 
         if (kind != CadReplayStepKind.CreateSketch)

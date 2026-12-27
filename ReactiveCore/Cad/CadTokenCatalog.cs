@@ -26,6 +26,12 @@ namespace Velum.ReactiveCore
     /// <summary>Токен выреза.</summary>
     internal const string FeatureCut = "cad.feature.cut";
 
+    /// <summary>Токен скругления рёбер тела (случай 153).</summary>
+    internal const string FeatureFillet = "cad.feature.fillet";
+
+    /// <summary>Токен фаски рёбер тела (случай 153).</summary>
+    internal const string FeatureChamfer = "cad.feature.chamfer";
+
     /// <summary>Токен опорной плоскости «Спереди».</summary>
     internal const string PlaneFront = "cad.plane.front";
 
@@ -47,6 +53,8 @@ namespace Velum.ReactiveCore
       SketchCreate,
       FeatureExtrude,
       FeatureCut,
+      FeatureFillet,
+      FeatureChamfer,
       PlaneFront,
       PlaneTop,
       PlaneRight,
@@ -133,6 +141,20 @@ namespace Velum.ReactiveCore
       {
         tokens.Add(CadTokenCatalog.FeatureCut);
         AddDirection(tokens, record.Dir);
+        return tokens;
+      }
+
+      // Скругление и фаска на уровне модели (случай 153): строятся по рёбрам готового
+      // тела, направления и плоскости у них нет — в токены входит только имя операции.
+      if (string.Equals(record.Op, "feature.fillet", StringComparison.Ordinal))
+      {
+        tokens.Add(CadTokenCatalog.FeatureFillet);
+        return tokens;
+      }
+
+      if (string.Equals(record.Op, "feature.chamfer", StringComparison.Ordinal))
+      {
+        tokens.Add(CadTokenCatalog.FeatureChamfer);
         return tokens;
       }
 

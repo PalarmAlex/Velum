@@ -103,7 +103,14 @@ namespace Velum.ReactiveCore
     internal const string TypeManualPatch = "manual_patch";
 
     /// <summary>Имена операций MVP-рамки (§1).</summary>
-    internal static readonly string[] KnownOps = { "sketch.create", "feature.extrude", "feature.cut" };
+    internal static readonly string[] KnownOps =
+    {
+      "sketch.create",
+      "feature.extrude",
+      "feature.cut",
+      "feature.fillet",
+      "feature.chamfer"
+    };
 
     /// <summary>Допустимые опорные плоскости DSL (§3.3).</summary>
     internal static readonly string[] KnownPlanes = { "front", "top", "right" };
@@ -268,6 +275,17 @@ namespace Velum.ReactiveCore
       if (depth != null)
         record.DepthExpr = ReadString(depth, "expr");
 
+      record.RadiusMm = ReadDouble(json["radius"]);
+      record.WidthMm = ReadDouble(json["width"]);
+      record.AngleRad = ReadDouble(json["angle"]);
+
+      JArray edges = json["edges"] as JArray;
+      if (edges != null)
+      {
+        foreach (JToken edge in edges)
+          record.EdgeTokens.Add(edge == null || edge.Type == JTokenType.Null ? string.Empty : edge.ToString());
+      }
+
       record.FingerprintAfter = ParseFingerprint(ReadString(json, "fingerprint_after"));
 
       JObject sketchJson = json["sketch"] as JObject;
@@ -292,6 +310,45 @@ namespace Velum.ReactiveCore
 
       if (!string.IsNullOrEmpty(record.Dir) && Array.IndexOf(KnownDirs, record.Dir) < 0)
         record.Errors.Add("неизвестное направление '" + record.Dir + "' (допустимо: " + string.Join(", ", KnownDirs) + ")");
+
+      if (string.Equals(record.Op, "feature.fillet", StringComparison.Ordinal))
+      {
+        if (record.RadiusMm <= 0d || double.IsNaN(record.RadiusMm) || double.IsInfinity(record.RadiusMm))
+          record.Errors.Add("у скругления 'radius' должен быть больше нуля");
+
+        ValidateEdgeTokens(record);
+      }
+      else if (string.Equals(record.Op, "feature.chamfer", StringComparison.Ordinal))
+      {
+        if (record.WidthMm <= 0d || double.IsNaN(record.WidthMm) || double.IsInfinity(record.WidthMm))
+          record.Errors.Add("у фаски 'width' должна быть больше нуля");
+
+        if (record.AngleRad <= 0d || double.IsNaN(record.AngleRad) || double.IsInfinity(record.AngleRad))
+          record.Errors.Add("у фаски 'angle' должен быть больше нуля");
+
+        ValidateEdgeTokens(record);
+      }
+    }
+
+    /// <summary>
+    /// Проверяет список токенов кромок фичи скругления/фаски: список не пуст, каждый
+    /// элемент — корректный токен <c>edge:x1,y1,z1;x2,y2,z2</c> (случай 153).
+    /// </summary>
+    /// <param name="record">Запись операции с полем <c>edges</c>.</param>
+    private static void ValidateEdgeTokens(CadLogRecord record)
+    {
+      if (record.EdgeTokens.Count == 0)
+      {
+        record.Errors.Add("у операции '" + record.Op + "' нет кромок ('edges')");
+        return;
+      }
+
+      foreach (string token in record.EdgeTokens)
+      {
+        double[] coords;
+        if (!CadReplayGeometryRules.TryParseEdgeToken(token, out coords))
+          record.Errors.Add("некорректный токен кромки '" + token + "' (ожидается edge:x1,y1,z1;x2,y2,z2)");
+      }
     }
 
     /// <summary>Разбирает заголовок сессии (включая дописанный при завершении <c>imageId</c>).</summary>

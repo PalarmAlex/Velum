@@ -1847,4 +1847,44 @@ JSONL. В `CaptureTree` (финальный полный обход) поряд�
 
 **Спорные:** новых записей в раздел 4 нет. Открывается живая проверка оператором: **деталь переобучить** (сессия `s_20261226_1450` содержит `depth="120"` → вырез останется «Направленной глубиной»), затем «Отправить» → вырез «Насквозь» с тем же объёмом.
 
+### Ревизия 2026-12-26 (случай 153, эвристика E216 — фичи по рёбрам тела: скругление и фаска; файл первичников дописывается)
+
+**Контекст.** Заведён случай 153: скругление (`FeatureFillet3`) и фаска (`InsertFeatureChamfer`) на уровне твёрдой модели не снимались и не реплеились (контракт знал только `sketch.create`/`feature.extrude`/`feature.cut`). Добавлены ops `feature.fillet`/`feature.chamfer` с полями `radius`/`width`/`angle` и списком токенов кромок `edges` (только `[a-z.]`-токены операции в словаре — `cad.feature.fillet`/`cad.feature.chamfer`); съём по `GetDefinition()` → `ISimpleFilletFeatureData2`/`IChamferFeatureData2`, реплей — `FeatureFillet3(195, …)`/`InsertFeatureChamfer(6, 1, …)` с выделением кромок по токенам. Второй корень: `SensorySystem.EnsureCadPrimariesFile` создавал `DefaultCadPrimaries.tmp` только при отсутствии, поэтому на живых машинах новые токены молча терялись бы в `ResolvePrimaryIds` — исправлено дописыванием отсутствующих токенов с продолжением нумерации ID.
+
+**Чек-лист (раздел 3):**
+1. **Номера:** `Случай 153` уникален во всех частях `DEBUG_CASEBOOK_*.md`; `E216` уникален (последняя занятая до этого — E215). Коллизий нет.
+2. **Новая эвристика не противоречит старым:** E216 **дополняет E215/E214** (токен условия окончания — часть рецепта; повтор при `null`) и **опирается на E211** (кромка вне эскиза — токен `edge:…`), **подтверждает E175/случай 114** (тип фичи — по определению, не по имени). Противоречий нет.
+3. **Дублирование симптома:** нет. «Радиус/фаска в эскизе» (случаи 137/148/149 — DSL) и «фича по рёбрам тела» (153) — разные уровни модели.
+4. **Якоря кода живы:** `CadLogModels.CadLogRecord.RadiusMm/WidthMm/AngleRad/EdgeTokens`, `CadLogParser.KnownOps`/`ValidateEdgeTokens`, `CadSessionLogRules.SerializeOperation`/`OperationIdPrefix`, `CadTokenCatalog.FeatureFillet`/`FeatureChamfer`, `CadReplayPlan.CadReplayStepKind.Fillet/Chamfer`, `CadSessionCapture.TryCaptureFilletFeature`/`TryCaptureChamferFeature`, `CadReplayEngine.TryFillet`/`TryChamfer`/`TrySelectModelEdges`, `SensorySystem.EnsureCadPrimariesFile`. Сборка без CS1591/CS1574 (isida и velum).
+5. **Статус в указателе:** строка 153 — «исправлено (isida EXIT=0, velum EXIT=0, 1105/1105; живая проверка не проводилась)» — соответствует фактическому исходу.
+6. **Счётчики тестов:** `1105/1105` (было 1094, +10 `CadSolidFeatureOpsTests`, +1 `Tokenize_FilletAndChamfer…`).
+7. **«Три заплаты на одну дыру»:** нет — один корень (нет ops для фич по рёбрам), исправление в контракте + словарь токенов, формат лога расширен полями (старые записи читаются как раньше).
+
+**Сборка/тесты:** isida `dotnet build isida.csproj -c Debug` → 0 ошибок; MSBuild (VS 18 Community) `velum.csproj -t:Build -p:Configuration=Debug` → EXIT=0; `dotnet test "tests/Velum.ReactiveCore.Tests.csproj"` → **1105/1105**.
+
+**Справка:** поведение для пользователя расширяется (скругления и фаски попадают в рецепт) — правка справки не потребовалась: форма CadOps-панели не менялась, операций в UI не добавлялось.
+
+**Спорные:** новых записей в раздел 4 нет. Открывается живая проверка оператором: **деталь переобучить** (пластина 10×50×100 + скругление + фаска → «Отправить»): (а) в логе появляются `feature.fillet`/`feature.chamfer` с `edges`; (б) `C:\ProgramData\VELUM\Data\Sensors\DefaultCadPrimaries.tmp` после старта движка содержит 10 токенов (дописаны два новых); (в) реплей строет обе фичи. Если `FeatureFillet3` вернёт `null` и после повтора — фиксировать в этом же разделе с параметрами вызова (options/массив радиусов).
+
+### Ревизия 2026-12-27 (случай 154, эвристика E217 — кромки фичи по рёбрам: `AccessSelections` + кэш)
+
+**Контекст.** Живая проверка случая 153 показала: съём видит фичи `Fillet`/`Chamfer` и их размеры, но `кромок=0` — в лог не попадали ни `feature.fillet`, ни `feature.chamfer`, реплей рисовал только пластину (`вердикт=already_built`, отпечаток снимался с вытяжки). Диагностика (состав дерева фич, CLR-тип `GetDefinition`, счётчик кромок) показала: `GetEdgeCount()` = 1, а `IGetEdges(i)` = `null`; вызов через `InvokeMember` по `__ComObject` падал с `TargetInvocationException`. Корень — `IFeature.GetDefinition()` отдаёт кромки только при открытом выделении (`AccessSelections(topDoc, component)`), а старый `FilletItemsCount` у `…Data2` даёт −1. Вторая часть: съём вызывается многократно за сессию, и каждое `AccessSelections`/`ReleaseSelectionAccess` перестраивает модель — оператор видел «дерганье» (фаска/скругление исчезало и появлялось).
+
+**Исправление.** `ReadFeatureEdgeTokens` переведён на прямые вызовы через интерфейс с цепочкой стратегий: `GetEdgeCount`/`IGetEdges` → свойство `Edges` → `AccessSelections(doc, null)` + `IGetEdges` + `ReleaseSelectionAccess` в `finally` (`ReadFillet2EdgesWithSelection`/`ReadChamfer2EdgesWithSelection`); `ModelDoc2` протащен во все три места вызова. Добавлен кэш кромок и размеров по ключу `вид|имя фичи|тип фичи` (`_solidEdgeTokenCache`/`_solidFeatureSizes`, `ResolveFeatureCacheKey`/`TryGetCachedSolidEdges`/`CacheSolidEdges`/`ReadCachedSolidSize`), сброс — в `StartOnUiThread`. В реплей добавлена диагностика (сверка отпечатка, токены кромок, `поиск кромки`, параметры `FeatureFillet3`/`InsertFeatureChamfer`).
+
+**Чек-лист (раздел 3):**
+1. **Номера:** `Случай 154` уникален во всех частях `DEBUG_CASEBOOK_*.md`; `E217` уникален (последняя занятая до этого — E216). Коллизий нет.
+2. **Новая эвристика не противоречит старой:** E217 **уточняет E216** (в E216 пункт (б) о чтении `GetEdgeCount`/`IGetEdges` дополнен: только после `AccessSelections`, результат кэшируется) — в E216 добавлена пометка «⚠ УТОЧНЕНО случаем 154/E217». Опирается на E211 (токен `edge:…`). Противоречий нет.
+3. **Дублирование симптома:** нет. «Кромка вне эскиза» (148 — реплей ищет кромку в теле) и «кромка не читается из определения фичи» (154 — съём) — разные звенья цепочки.
+4. **Якоря кода живы:** `CadSessionCapture.ReadFeatureEdgeTokens`, `ReadFillet2EdgesWithSelection`, `ReadChamfer2EdgesWithSelection`, `ReadEdgeTokensByIndex`, `ReadEdgeTokensByArray`, `_solidEdgeTokenCache`, `_solidFeatureSizes`, `ResolveFeatureCacheKey`, `TryGetCachedSolidEdges`, `CacheSolidEdges`, `ReadCachedSolidSize`, `DescribeTreeFeatures`, `ResolveDefinitionTypeName`; `CadReplayEngine.TryFillet`/`TryChamfer`/`TrySelectModelEdges`/`IsImageAlreadyInTree`/`FindModelEdgeCandidates`. Сборка без CS1591/CS1574.
+5. **Статус в указателе:** строка 154 — «исправлено (velum EXIT=0, 1105/1105; живая проверка пройдена)»; строка 153 обновлена — «живая проверка пройдена 27.12.2026 — см. случай 154». Соответствует фактическому исходу.
+6. **Счётчики тестов:** `1105/1105` (без изменений — правка в COM-слое; чистая логика контракта закрыта `CadSolidFeatureOpsTests`, COM без SolidWorks не покрыть).
+7. **«Три заплаты на одну дыру»:** нет — один корень (закрытое выделение определения), исправление в одном месте + кэш как устранение побочных «дерганий».
+
+**Сборка/тесты:** MSBuild (VS 18 Community) `velum.csproj -t:Build -p:Configuration=Debug` → EXIT=0; `dotnet test "tests/Velum.ReactiveCore.Tests.csproj"` → **1105/1105**.
+
+**Справка:** в случае 154 меняется только способ чтения кромок и частота обращений к COM — формы и операции в UI не менялись; правка справки не требовалась.
+
+**Спорные:** живая проверка **пройдена** оператором 27.12.2026: `кромки (fillet:AccessSelections) — открытие выделения=True, GetEdgeCount=1` → `кромок=1` → `ops=sketch.create,feature.extrude,feature.fillet,feature.chamfer` → реплей `шаг 3 — feature.fillet … скругление построено — Скругление1`, `шаг 4 — feature.chamfer … фаска построена — Фаска1`, `вердикт=ok`. **Открытым остаётся:** подтверждение, что кэш кромок снял «дерганье» модели при записи (прогнать сценарий ещё раз); дописывание `DefaultCadPrimaries.tmp` (10 токенов) на живых машинах тоже не проверено.
+
 

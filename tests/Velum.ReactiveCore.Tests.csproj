@@ -192,6 +192,7 @@
     <Compile Include="CadTokenCatalogTests.cs" />
     <Compile Include="CadReplayOutcomeTests.cs" />
     <Compile Include="CadReplayPlanTests.cs" />
+    <Compile Include="CadSolidFeatureOpsTests.cs" />
     <Compile Include="CadReplayGeometryRulesTests.cs" />
     <Compile Include="CadSessionLogWriterTests.cs" />
     <Compile Include="CadSessionImageRulesTests.cs" />

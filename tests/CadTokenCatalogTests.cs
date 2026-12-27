@@ -34,7 +34,21 @@ namespace Velum.ReactiveCore.Tests
     public void AllTokens_AreValidByContract()
     {
       Assert.All(CadTokenCatalog.All, token => Assert.True(CadTokenCatalog.IsValidTokenFormat(token)));
-      Assert.Equal(8, CadTokenCatalog.All.Length);
+
+      // Случай 153: словарь вырос до 10 токенов — добавились скругление и фаска рёбер тела.
+      Assert.Equal(10, CadTokenCatalog.All.Length);
+    }
+
+    [Fact]
+    public void Tokenize_FilletAndChamfer_ProduceOperationTokenWithoutDirection()
+    {
+      // Скругление и фаска строятся по рёбрам готового тела: у них нет ни плоскости,
+      // ни направления, ни глубины — в токены входит только имя операции (случай 153).
+      var fillet = new CadLogRecord { Kind = CadLogRecordKind.Operation, Op = "feature.fillet", RadiusMm = 0.01 };
+      var chamfer = new CadLogRecord { Kind = CadLogRecordKind.Operation, Op = "feature.chamfer", WidthMm = 0.01, AngleRad = 0.785 };
+
+      Assert.Equal(new[] { "cad.feature.fillet" }, CadLogTokenizer.Tokenize(fillet));
+      Assert.Equal(new[] { "cad.feature.chamfer" }, CadLogTokenizer.Tokenize(chamfer));
     }
 
     [Fact]
