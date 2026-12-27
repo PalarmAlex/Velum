@@ -201,6 +201,7 @@
     <Compile Include="ReactiveCore\Cad\CadSessionLogWriter.cs" />
     <Compile Include="ReactiveCore\Cad\CadSolidEdgeReader.cs" />
     <Compile Include="ReactiveCore\Cad\CadIncrementalCaptureRules.cs" />
+    <Compile Include="ReactiveCore\Cad\CadFeatureEdgeGeometryRules.cs" />
     <Compile Include="ReactiveCore\Cad\CadSessionCapture.cs" />
     <Compile Include="ReactiveCore\Cad\CadProvenanceRegistry.cs" />
     <Compile Include="ReactiveCore\Cad\CadSessionImageService.cs" />

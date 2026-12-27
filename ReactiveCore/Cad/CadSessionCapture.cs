@@ -47,10 +47,9 @@ namespace Velum.ReactiveCore
     private string _lastSketchId = string.Empty;
 
     /// <summary>
-    /// Кэш токенов кромок скруглений/фасок по имени фичи (случай 153): чтение кромок
-    /// требует <c>AccessSelections</c>/<c>ReleaseSelectionAccess</c>, а это перестроение
-    /// модели — оператор видит «дерганье» на каждом проходе съёма (их в сессии несколько).
-    /// Кэш убирает повторные обращения к одной и той же фиче.
+    /// Кэш токенов кромок скруглений/фасок по имени фичи (случай 153): повторное чтение
+    /// кромок — это лишние COM-обращения к определению фичи. Кэш убирает повторные
+    /// обращения к одной и той же фиче (случай 157: откат модели из чтения кромок убран).
     /// </summary>
     private readonly Dictionary<string, List<string>> _solidEdgeTokenCache = new Dictionary<string, List<string>>();
 
@@ -63,7 +62,7 @@ namespace Velum.ReactiveCore
     /// <summary>
     /// Ключи фич, для которых кромки уже пробовали читать и не получились (случай 156):
     /// без этого кэша каждая следующая фича-кандидат на каждом проходе съёма повторяет
-    /// <c>AccessSelections</c> и перестраивает модель — «дерганье» в окне SolidWorks.
+    /// полный обход путей чтения кромок.
     /// </summary>
     private readonly HashSet<string> _solidEdgeMissCache = new HashSet<string>(StringComparer.Ordinal);
 
@@ -970,8 +969,14 @@ namespace Velum.ReactiveCore
     /// кромок. Признак фичи — определение (<c>ISimpleFilletFeatureData2</c> /
     /// <c>ISimpleFilletFeatureData</c>), а не имя типа: имена типов локализованы.
     /// </summary>
+    /// <remarks>
+    /// Случай 157: кромки читаются <b>без отката модели</b> (<c>AccessSelections</c> не
+    /// вызывается — он откатывает модель к состоянию «до фичи» и на SW 2019 валит процесс
+    /// кодом <c>0xC0000374</c>). Исходная кромка восстанавливается по геометрии фичи
+    /// (<see cref="CadFeatureEdgeGeometryRules"/>).
+    /// </remarks>
     /// <param name="feature">Фича дерева SolidWorks.</param>
-    /// <param name="doc">Документ детали — нужен для <c>AccessSelections</c> (случай 153).</param>
+    /// <param name="doc">Документ детали (для диагностики; COM-вызовов не делает).</param>
     /// <param name="radiusMm">Радиус скругления, мм.</param>
     /// <param name="edgeTokens">Токены кромок (<c>edge:x1,y1,z1;x2,y2,z2</c>, мм).</param>
     /// <returns><c>true</c>, если фича распознана как скругление.</returns>
@@ -989,8 +994,8 @@ namespace Velum.ReactiveCore
       string featureTypeName = ResolveFeatureTypeNameSafe(feature);
       string cacheKey = ResolveFeatureCacheKey(feature, featureTypeName, "fillet");
 
-      // Кэш (случай 153): повторный AccessSelections той же фичи — это лишнее перестроение
-      // модели («дерганье» в окне SolidWorks), поэтому кромки читаются один раз.
+      // Кэш (случай 153): повторное чтение кромок той же фичи — лишние COM-обращения,
+      // поэтому кромки читаются один раз.
       if (TryGetCachedSolidEdges(cacheKey, edgeTokens))
       {
         radiusMm = ReadCachedSolidSize(cacheKey, 0);
@@ -1014,9 +1019,9 @@ namespace Velum.ReactiveCore
       if (data2 != null)
       {
         radiusMm = ReadFilletRadiusSafe2(data2);
-        ReadFeatureEdgeTokens(data2, doc, edgeTokens);
+        ReadFeatureEdgeTokens(data2, feature, edgeTokens, ResolveFeatureNameSafe(feature));
         Logger.Info(
-            "CadSessionCapture: скругление (ISimpleFilletFeatureData2) — фича '" + featureTypeName
+            "CadSessionCapture: Скругление (ISimpleFilletFeatureData2) — фича '" + featureTypeName
             + "', radius=" + radiusMm.ToString("0.######", CultureInfo.InvariantCulture) + " мм"
             + ", кромок=" + edgeTokens.Count.ToString());
 
@@ -1057,6 +1062,24 @@ namespace Velum.ReactiveCore
     }
 
     /// <summary>
+    /// Имя фичи в дереве без исключений — для диагностики чтения кромок (случай 157):
+    /// по нему видно, на какой именно фиче SolidWorks завис/упал.
+    /// </summary>
+    /// <param name="feature">Фича дерева SolidWorks.</param>
+    /// <returns>Имя фичи либо <c>string.Empty</c>.</returns>
+    private static string ResolveFeatureNameSafe(Feature feature)
+    {
+      try
+      {
+        return feature == null ? string.Empty : feature.Name ?? string.Empty;
+      }
+      catch
+      {
+        return string.Empty;
+      }
+    }
+
+    /// <summary>
     /// Ключ кэша кромок фичи по рёбрам (случай 153): имя фичи в дереве + её тип.
     /// </summary>
     /// <param name="feature">Фича дерева SolidWorks.</param>
@@ -1080,19 +1103,19 @@ namespace Velum.ReactiveCore
 
     /// <summary>
     /// Забирает токены кромок из кэша (случай 153) — чтобы не повторять
-    /// <c>AccessSelections</c> и не перестраивать модель зря.
+    /// чтение кромок и не делать лишних COM-обращений.
     /// </summary>
     /// <param name="cacheKey">Ключ фичи.</param>
     /// <param name="edgeTokens">Сюда добавляются токены кромок.</param>
     /// <returns><c>true</c>, если в кэше есть готовые кромок.</returns>
     private bool TryGetCachedSolidEdges(string cacheKey, List<string> edgeTokens)
     {
-      // Случай 156: кромки уже пробовали читать и не получились — повторный AccessSelections
-      // только перестроил бы модель, поэтому фича пропускается без COM-чтения кромок.
+      // Случай 156: кромки уже пробовали читать и не получились — повторять обход путей
+      // чтения нет смысла, поэтому фича пропускается без COM-чтения кромок.
       if (_solidEdgeMissCache.Contains(cacheKey))
       {
         Logger.Info(
-            "CadSessionCapture: кромки фичи '" + cacheKey + "' уже не читались — проход пропущен, без AccessSelections");
+            "CadSessionCapture: кромки фичи '" + cacheKey + "' уже не читались — проход пропущен");
         return true;
       }
 
@@ -1103,7 +1126,7 @@ namespace Velum.ReactiveCore
       edgeTokens.AddRange(cached);
       Logger.Info(
           "CadSessionCapture: кромки взяты из кэша (" + cacheKey + ") — "
-          + cached.Count.ToString() + ", без AccessSelections");
+          + cached.Count.ToString() + ", без чтения из модели");
       return true;
     }
 
@@ -1119,7 +1142,7 @@ namespace Velum.ReactiveCore
         return;
 
       // Случай 156: пустой результат тоже фиксируем — иначе каждая следующая фича-кандидат
-      // повторяла бы AccessSelections на каждом проходе съёма («дерганье» модели).
+      // повторяла бы обход всех путей чтения кромок на каждом проходе съёма.
       if (edgeTokens == null || edgeTokens.Count == 0)
       {
         MarkSolidEdgesMiss(cacheKey);
@@ -1130,12 +1153,12 @@ namespace Velum.ReactiveCore
       _solidFeatureSizes[cacheKey] = sizes ?? new double[0];
       Logger.Info(
           "CadSessionCapture: кромки фичи '" + cacheKey + "' положены в кэш ("
-          + edgeTokens.Count.ToString() + ") — повторных AccessSelections не будет");
+          + edgeTokens.Count.ToString() + ") — повторного чтения кромок не будет");
     }
 
     /// <summary>
     /// Помечает фичу как «кромки не прочитаны» (случай 156): до конца сессии она
-    /// пропускается без <c>AccessSelections</c>, чтобы не перестраивать модель зря.
+    /// пропускается без чтения кромок, чтобы не повторять заведомо пустой обход.
     /// </summary>
     /// <param name="cacheKey">Ключ фичи.</param>
     private void MarkSolidEdgesMiss(string cacheKey)
@@ -1147,7 +1170,7 @@ namespace Velum.ReactiveCore
         return;
 
       Logger.Info(
-          "CadSessionCapture: кромки фичи '" + cacheKey + "' не получены — повторный AccessSelections пропущен");
+          "CadSessionCapture: кромки фичи '" + cacheKey + "' не получены — повторное чтение пропущено");
     }
 
     /// <summary>
@@ -1213,10 +1236,17 @@ namespace Velum.ReactiveCore
     }
 
     /// <summary>
-    /// Список типов фич дерева — для диагностики (случай 153): «ИмяФичи(ТипОпределения)».
+    /// Список фич дерева — для диагностики (случай 153): «ИмяФичи(ТипФичи)».
     /// </summary>
     /// <param name="features">Фичи дерева в порядке построения.</param>
     /// <returns>Строка для лога.</returns>
+    /// <remarks>
+    /// Случай 157: <c>GetDefinition()</c> здесь больше НЕ вызывается. Диагностика раньше
+    /// брала определение каждой фичи и не освобождала его — на дереве со скруглениями и
+    /// фасками одновременно висело N лишних определений, а съём затем открывал
+    /// <c>AccessSelections</c> на своих определениях тех же фич (SolidWorks падал).
+    /// Тип фичи (<c>GetTypeName</c>) для диагностики достаточно.
+    /// </remarks>
     private static string DescribeTreeFeatures(List<Feature> features)
     {
       if (features == null || features.Count == 0)
@@ -1224,20 +1254,7 @@ namespace Velum.ReactiveCore
 
       var parts = new List<string>();
       foreach (Feature feature in features)
-      {
-        string name = ResolveFeatureTypeNameSafe(feature);
-        string definitionType;
-        try
-        {
-          definitionType = ResolveDefinitionTypeName(feature.GetDefinition());
-        }
-        catch (Exception ex)
-        {
-          definitionType = "ошибка:" + ex.GetType().Name;
-        }
-
-        parts.Add(name + "(" + definitionType + ")");
-      }
+        parts.Add(ResolveFeatureNameSafe(feature) + "(" + ResolveFeatureTypeNameSafe(feature) + ")");
 
       return string.Join(" → ", parts.ToArray());
     }
@@ -1297,8 +1314,14 @@ namespace Velum.ReactiveCore
     /// кромок. Признак фичи — определение (<c>IChamferFeatureData2</c> /
     /// <c>IChamferFeatureData</c>).
     /// </summary>
+    /// <remarks>
+    /// Случай 157: кромки читаются <b>без отката модели</b> (<c>AccessSelections</c> не
+    /// вызывается — он откатывает модель к состоянию «до фичи» и на SW 2019 валит процесс
+    /// кодом <c>0xC0000374</c>). Исходная кромка восстанавливается по геометрии фичи
+    /// (<see cref="CadFeatureEdgeGeometryRules"/>).
+    /// </remarks>
     /// <param name="feature">Фича дерева SolidWorks.</param>
-    /// <param name="doc">Документ модели — нужен для <c>AccessSelections</c> при чтении кромок.</param>
+    /// <param name="doc">Документ детали (для диагностики; COM-вызовов не делает).</param>
     /// <param name="widthMm">Ширина фаски, мм.</param>
     /// <param name="angleRad">Угол фаски, радианы.</param>
     /// <param name="edgeTokens">Токены кромок (<c>edge:x1,y1,z1;x2,y2,z2</c>, мм).</param>
@@ -1345,9 +1368,9 @@ namespace Velum.ReactiveCore
       {
         widthMm = ReadChamferWidthSafe2(data2);
         angleRad = ReadChamferAngleSafe2(data2);
-        ReadFeatureEdgeTokens(data2, doc, edgeTokens);
+        ReadFeatureEdgeTokens(data2, feature, edgeTokens, ResolveFeatureNameSafe(feature));
         Logger.Info(
-            "CadSessionCapture: фаска (IChamferFeatureData2) — фича '" + featureTypeName
+            "CadSessionCapture: Фаска (IChamferFeatureData2) — фича '" + featureTypeName
             + "', width=" + widthMm.ToString("0.######", CultureInfo.InvariantCulture) + " мм"
             + ", angle=" + angleRad.ToString("0.######", CultureInfo.InvariantCulture) + " рад"
             + ", кромок=" + edgeTokens.Count.ToString());
@@ -1478,14 +1501,25 @@ namespace Velum.ReactiveCore
     /// в токены <c>edge:…</c> (мм).
     /// </summary>
     /// <param name="data">Данные фичи со списком кромок.</param>
-    /// <param name="doc">Документ детали — для <c>AccessSelections</c> (случай 153).</param>
+    /// <param name="feature">Фича дерева SolidWorks — для восстановления кромки по геометрии (случай 157).</param>
     /// <param name="edgeTokens">Сюда добавляются токены кромок.</param>
-    private static void ReadFeatureEdgeTokens(object data, ModelDoc2 doc, List<string> edgeTokens)
+    /// <param name="featureLabel">Имя фичи — для диагностики.</param>
+    /// <remarks>
+    /// Случай 157: откат модели (<c>AccessSelections</c>) из чтения кромок убран полностью —
+    /// на SW 2019 он валил процесс кодом <c>0xC0000374</c>. Без отката <c>IGetEdges(i)</c>
+    /// возвращает <c>null</c> (хотя <c>GetEdgeCount()</c> &gt; 0), поэтому добавлен
+    /// геометрический путь <see cref="ReadEdgeTokensByGeometry"/>.
+    /// </remarks>
+    private static void ReadFeatureEdgeTokens(
+        object data,
+        Feature feature,
+        List<string> edgeTokens,
+        string featureLabel)
     {
       // Случай 153: вызовы <c>GetEdgeCount</c>/<c>IGetEdges</c> через IDispatch
       // (<c>InvokeMember</c> по <c>__ComObject</c>) падают с <c>TargetInvocationException</c>,
-      // поэтому кромки читаются прямыми вызовами через интерфейс (vtable) и с двумя
-      // запасными путями: свойство <c>Edges</c> и <c>FilletItemsCount</c>/<c>GetFilletItemAtIndex</c>.
+      // поэтому кромки читаются прямыми вызовами через интерфейс (vtable) и с запасными
+      // путями: свойство <c>Edges</c>, геометрия фичи и <c>FilletItemsCount</c>/<c>GetFilletItemAtIndex</c>.
       var fillet2 = data as ISimpleFilletFeatureData2;
       if (fillet2 != null)
       {
@@ -1495,9 +1529,7 @@ namespace Velum.ReactiveCore
         if (ReadEdgeTokensByArray(fillet2.Edges, edgeTokens, "fillet:Edges"))
           return;
 
-        // Случай 153: GetEdgeCount отвечает, а IGetEdges(i) — null. Определение фичи
-        // отдаёт кромки только при открытии выделения (AccessSelections).
-        if (ReadFillet2EdgesWithSelection(fillet2, doc, edgeTokens))
+        if (ReadEdgeTokensByGeometry(feature, edgeTokens, featureLabel))
           return;
 
         ReadEdgeTokensByIndex(() => fillet2.FilletItemsCount, i => fillet2.GetFilletItemAtIndex(i), edgeTokens, "fillet:FilletItemsCount/GetFilletItemAtIndex");
@@ -1513,124 +1545,158 @@ namespace Velum.ReactiveCore
         if (ReadEdgeTokensByArray(chamfer2.Edges, edgeTokens, "chamfer:Edges"))
           return;
 
-        ReadChamfer2EdgesWithSelection(chamfer2, doc, edgeTokens);
+        ReadEdgeTokensByGeometry(feature, edgeTokens, featureLabel);
       }
     }
 
     /// <summary>
-    /// Читает кромки скругления после <c>AccessSelections</c> (случай 153): без открытого
-    /// выделения <c>IGetEdges(i)</c> возвращает <c>null</c>, хотя <c>GetEdgeCount()</c> &gt; 0.
+    /// Восстанавливает кромку скругления/фаски по геометрии фичи <b>без отката модели</b>
+    /// (случай 157): исходная кромка — линия пересечения двух плоских граней, затронутых
+    /// фичей (<c>IFeature.GetAffectedFaces</c> → <c>ISurface.PlaneParams</c>), а концы —
+    /// крайние проекции вершин рёбер граней самой фичи (<c>IFeature.GetFaces</c> →
+    /// <c>IFace2.GetEdges</c>) на эту линию (<see cref="CadFeatureEdgeGeometryRules"/>).
     /// </summary>
-    /// <param name="data">Данные скругления (<c>ISimpleFilletFeatureData2</c>).</param>
-    /// <param name="doc">Документ, к которому привязано определение.</param>
+    /// <param name="feature">Фича дерева SolidWorks.</param>
     /// <param name="edgeTokens">Сюда добавляются токены кромок.</param>
-    /// <returns><c>true</c>, если хотя бы одна кромка прочитана.</returns>
-    private static bool ReadFillet2EdgesWithSelection(
-        ISimpleFilletFeatureData2 data,
-        ModelDoc2 doc,
-        List<string> edgeTokens)
+    /// <param name="featureLabel">Имя фичи — для диагностики.</param>
+    /// <returns><c>true</c>, если кромка восстановлена.</returns>
+    private static bool ReadEdgeTokensByGeometry(
+        Feature feature,
+        List<string> edgeTokens,
+        string featureLabel)
     {
-      bool opened = false;
-      try
-      {
-        opened = data.AccessSelections(doc, null);
-        Logger.Info(
-            "CadSessionCapture: кромки (fillet:AccessSelections) — открытие выделения="
-            + opened + ", GetEdgeCount=" + SafeGetEdgeCount(() => data.GetEdgeCount()).ToString());
-
-        return ReadEdgeTokensByIndex(() => data.GetEdgeCount(), i => data.IGetEdges(i), edgeTokens, "fillet:AccessSelections/IGetEdges");
-      }
-      catch (Exception ex)
-      {
-        Logger.Warning(
-            "CadSessionCapture: кромки (fillet:AccessSelections) не прочитаны: "
-            + ex.Message + (ex.InnerException == null ? string.Empty : " → " + ex.InnerException.Message));
+      if (feature == null)
         return false;
-      }
-      finally
-      {
-        if (opened)
-          ReleaseSelectionSafe(data);
-      }
-    }
 
-    /// <summary>
-    /// Читает кромки фаски после <c>AccessSelections</c> (случай 153).
-    /// </summary>
-    /// <param name="data">Данные фаски (<c>IChamferFeatureData2</c>).</param>
-    /// <param name="doc">Документ, к которому привязано определение.</param>
-    /// <param name="edgeTokens">Сюда добавляются токены кромок.</param>
-    /// <returns><c>true</c>, если хотя бы одна кромка прочитана.</returns>
-    private static bool ReadChamfer2EdgesWithSelection(
-        IChamferFeatureData2 data,
-        ModelDoc2 doc,
-        List<string> edgeTokens)
-    {
-      bool opened = false;
       try
       {
-        opened = data.AccessSelections(doc, null);
-        Logger.Info(
-            "CadSessionCapture: кромки (chamfer:AccessSelections) — открытие выделения="
-            + opened + ", GetEdgeCount=" + SafeGetEdgeCount(() => data.GetEdgeCount()).ToString());
-
-        return ReadEdgeTokensByIndex(() => data.GetEdgeCount(), i => data.IGetEdges(i), edgeTokens, "chamfer:AccessSelections/IGetEdges");
-      }
-      catch (Exception ex)
-      {
-        Logger.Warning(
-            "CadSessionCapture: кромки (chamfer:AccessSelections) не прочитаны: "
-            + ex.Message + (ex.InnerException == null ? string.Empty : " → " + ex.InnerException.Message));
-        return false;
-      }
-      finally
-      {
-        if (opened)
-          ReleaseSelectionSafe(data);
-      }
-    }
-
-    /// <summary>
-    /// Счётчик кромок без исключений — для диагностики (случай 153).
-    /// </summary>
-    /// <param name="countGetter">Счётчик кромок.</param>
-    /// <returns>Счётчик либо −1.</returns>
-    private static int SafeGetEdgeCount(Func<int> countGetter)
-    {
-      try
-      {
-        return countGetter();
-      }
-      catch
-      {
-        return -1;
-      }
-    }
-
-    /// <summary>
-    /// Освобождает выделение определения фичи (<c>ReleaseSelectionAccess</c>) без исключений.
-    /// </summary>
-    /// <param name="data">Данные фичи.</param>
-    private static void ReleaseSelectionSafe(object data)
-    {
-      try
-      {
-        var fillet = data as ISimpleFilletFeatureData2;
-        if (fillet != null)
+        var planes = new List<double[]>();
+        object[] affectedFaces = null;
+        try
         {
-          fillet.ReleaseSelectionAccess();
-          return;
+          affectedFaces = feature.GetAffectedFaces() as object[];
+        }
+        catch (Exception ex)
+        {
+          Logger.Warning(
+              "CadSessionCapture: кромки (geometry) — GetAffectedFaces не прочитан (фича '"
+              + featureLabel + "'): " + ex.Message);
         }
 
-        var chamfer = data as IChamferFeatureData2;
-        if (chamfer != null)
-          chamfer.ReleaseSelectionAccess();
+        if (affectedFaces != null)
+        {
+          foreach (object faceObj in affectedFaces)
+          {
+            var face = faceObj as Face2;
+            if (face == null)
+              continue;
+
+            var surface = face.GetSurface() as Surface;
+            if (surface == null || !surface.IsPlane())
+              continue;
+
+            var raw = surface.PlaneParams as double[];
+            if (raw == null || raw.Length < 6)
+              continue;
+
+            // PlaneParams: нормаль + точка на плоскости в метрах → точка в мм.
+            planes.Add(new[]
+            {
+              raw[0], raw[1], raw[2],
+              raw[3] * 1000d, raw[4] * 1000d, raw[5] * 1000d
+            });
+          }
+        }
+
+        var vertices = new List<double[]>();
+        object[] featureFaces = null;
+        try
+        {
+          featureFaces = feature.GetFaces() as object[];
+        }
+        catch (Exception ex)
+        {
+          Logger.Warning(
+              "CadSessionCapture: кромки (geometry) — GetFaces не прочитан (фича '"
+              + featureLabel + "'): " + ex.Message);
+        }
+
+        if (featureFaces != null)
+        {
+          foreach (object faceObj in featureFaces)
+          {
+            var face = faceObj as Face2;
+            if (face == null)
+              continue;
+
+            object[] edges = null;
+            try
+            {
+              edges = face.GetEdges() as object[];
+            }
+            catch
+            {
+              continue;
+            }
+
+            if (edges == null)
+              continue;
+
+            foreach (object edgeObj in edges)
+            {
+              var edge = edgeObj as Edge;
+              if (edge == null)
+                continue;
+
+              AddVertexMm(vertices, edge.GetStartVertex() as Vertex);
+              AddVertexMm(vertices, edge.GetEndVertex() as Vertex);
+            }
+          }
+        }
+
+        double[] coords;
+        if (!CadFeatureEdgeGeometryRules.TryResolveEdgeEndsMm(planes, vertices, out coords))
+        {
+          Logger.Info(
+              "CadSessionCapture: кромки (geometry) — кромка не восстановлена, фича '"
+              + featureLabel + "': плоскостей=" + planes.Count.ToString()
+              + ", вершин=" + vertices.Count.ToString());
+          return false;
+        }
+
+        string token = CadReplayGeometryRules.FormatEdgeToken(coords);
+        if (string.IsNullOrEmpty(token))
+          return false;
+
+        edgeTokens.Add(token);
+        Logger.Info(
+            "CadSessionCapture: кромки (geometry) — кромка восстановлена, фича '"
+            + featureLabel + "': " + token);
+        return true;
       }
       catch (Exception ex)
       {
         Logger.Warning(
-            "CadSessionCapture: ReleaseSelectionAccess не выполнен: " + ex.Message);
+            "CadSessionCapture: кромки (geometry) не восстановлены (фича '" + featureLabel
+            + "'): " + ex.Message + (ex.InnerException == null ? string.Empty : " → " + ex.InnerException.Message));
+        return false;
       }
+    }
+
+    /// <summary>
+    /// Добавляет координаты вершины (мм) в список — для восстановления кромки по геометрии
+    /// (случай 157).
+    /// </summary>
+    /// <param name="vertices">Список координат вершин.</param>
+    /// <param name="vertex">Вершина SolidWorks.</param>
+    private static void AddVertexMm(List<double[]> vertices, Vertex vertex)
+    {
+      if (vertices == null || vertex == null)
+        return;
+
+      double[] coords;
+      if (CadSolidEdgeReader.TryGetVertexMm(vertex, out coords))
+        vertices.Add(coords);
     }
 
     /// <summary>

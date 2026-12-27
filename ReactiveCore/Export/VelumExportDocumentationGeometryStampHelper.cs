@@ -1676,6 +1676,9 @@ _trackedDrawingDocKey = null;
     /// </summary>
     private static bool ShouldWritePendingByGeometryFingerprint(ModelDoc2 modelDoc)
     {
+      // Случай 157: раньше здесь стоял гейт «окно отката модели» (CadOps-съём читал кромки
+      // через AccessSelections). Теперь съём кромки не откатывает модель, окно убрано —
+      // гейт не нужен.
       string key = TryGetDocumentKey(modelDoc);
       TryGetCurrentUpdateStamp(modelDoc, out int currentStamp);
 

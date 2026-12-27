@@ -97,6 +97,7 @@
     <Compile Include="..\ReactiveCore\Cad\CadTokenCatalog.cs" Link="src\CadTokenCatalog.cs" />
     <Compile Include="..\ReactiveCore\Cad\CadOpsPushGuard.cs" Link="src\CadOpsPushGuard.cs" />
     <Compile Include="..\ReactiveCore\Cad\CadIncrementalCaptureRules.cs" Link="src\CadIncrementalCaptureRules.cs" />
+    <Compile Include="..\ReactiveCore\Cad\CadFeatureEdgeGeometryRules.cs" Link="src\CadFeatureEdgeGeometryRules.cs" />
     <Compile Include="..\ReactiveCore\Cad\CadReplayOutcome.cs" Link="src\CadReplayOutcome.cs" />
     <Compile Include="..\ReactiveCore\Cad\CadReplayPlan.cs" Link="src\CadReplayPlan.cs" />
     <Compile Include="..\ReactiveCore\Cad\CadReplayResultsLog.cs" Link="src\CadReplayResultsLog.cs" />
@@ -202,6 +203,7 @@
     <Compile Include="CadActiveDocumentReplayRulesTests.cs" />
     <Compile Include="CadOpsPushGuardTests.cs" />
     <Compile Include="CadIncrementalCaptureRulesTests.cs" />
+    <Compile Include="CadFeatureEdgeGeometryRulesTests.cs" />
   </ItemGroup>
 
 </Project>
