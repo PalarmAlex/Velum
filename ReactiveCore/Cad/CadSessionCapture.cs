@@ -60,6 +60,13 @@ namespace Velum.ReactiveCore
     /// </summary>
     private readonly Dictionary<string, double[]> _solidFeatureSizes = new Dictionary<string, double[]>();
 
+    /// <summary>
+    /// Ключи фич, для которых кромки уже пробовали читать и не получились (случай 156):
+    /// без этого кэша каждая следующая фича-кандидат на каждом проходе съёма повторяет
+    /// <c>AccessSelections</c> и перестраивает модель — «дерганье» в окне SolidWorks.
+    /// </summary>
+    private readonly HashSet<string> _solidEdgeMissCache = new HashSet<string>(StringComparer.Ordinal);
+
     /// <summary>Документ, на который навешаны подписки.</summary>
     private PartDoc _part;
 
@@ -164,6 +171,7 @@ namespace Velum.ReactiveCore
       // Кэш кромок (случай 153) живёт ровно одну сессию: новый документ — новые фичи.
       _solidEdgeTokenCache.Clear();
       _solidFeatureSizes.Clear();
+      _solidEdgeMissCache.Clear();
 
       ModelDoc2 doc = TryGetActivePartDoc();
       if (doc == null)
@@ -382,6 +390,11 @@ namespace Velum.ReactiveCore
     /// </remarks>
     private int CaptureTreeIncrementalOnUiThread(ModelDoc2 doc)
     {
+      // Случай 156: пропущенные кромки («не прочитались») актуальны только до изменения модели —
+      // после него фича могла достроиться, поэтому miss-кэш сбрасывается.
+      if (Interlocked.Exchange(ref _capturePending, 0) != 0)
+        _solidEdgeMissCache.Clear();
+
       var features = new List<Feature>();
       try
       {
@@ -1009,6 +1022,8 @@ namespace Velum.ReactiveCore
 
         if (radiusMm > 0d && edgeTokens.Count > 0)
           CacheSolidEdges(cacheKey, new double[] { radiusMm }, edgeTokens);
+        else
+          MarkSolidEdgesMiss(cacheKey);
 
         return radiusMm > 0d && edgeTokens.Count > 0;
       }
@@ -1025,6 +1040,8 @@ namespace Velum.ReactiveCore
 
         if (radiusMm > 0d && edgeTokens.Count > 0)
           CacheSolidEdges(cacheKey, new double[] { radiusMm }, edgeTokens);
+        else
+          MarkSolidEdgesMiss(cacheKey);
 
         return radiusMm > 0d && edgeTokens.Count > 0;
       }
@@ -1070,6 +1087,15 @@ namespace Velum.ReactiveCore
     /// <returns><c>true</c>, если в кэше есть готовые кромок.</returns>
     private bool TryGetCachedSolidEdges(string cacheKey, List<string> edgeTokens)
     {
+      // Случай 156: кромки уже пробовали читать и не получились — повторный AccessSelections
+      // только перестроил бы модель, поэтому фича пропускается без COM-чтения кромок.
+      if (_solidEdgeMissCache.Contains(cacheKey))
+      {
+        Logger.Info(
+            "CadSessionCapture: кромки фичи '" + cacheKey + "' уже не читались — проход пропущен, без AccessSelections");
+        return true;
+      }
+
       List<string> cached;
       if (!_solidEdgeTokenCache.TryGetValue(cacheKey, out cached) || cached == null || cached.Count == 0)
         return false;
@@ -1089,14 +1115,39 @@ namespace Velum.ReactiveCore
     /// <param name="edgeTokens">Токены кромок.</param>
     private void CacheSolidEdges(string cacheKey, double[] sizes, List<string> edgeTokens)
     {
-      if (string.IsNullOrEmpty(cacheKey) || edgeTokens == null || edgeTokens.Count == 0)
+      if (string.IsNullOrEmpty(cacheKey))
         return;
+
+      // Случай 156: пустой результат тоже фиксируем — иначе каждая следующая фича-кандидат
+      // повторяла бы AccessSelections на каждом проходе съёма («дерганье» модели).
+      if (edgeTokens == null || edgeTokens.Count == 0)
+      {
+        MarkSolidEdgesMiss(cacheKey);
+        return;
+      }
 
       _solidEdgeTokenCache[cacheKey] = new List<string>(edgeTokens);
       _solidFeatureSizes[cacheKey] = sizes ?? new double[0];
       Logger.Info(
           "CadSessionCapture: кромки фичи '" + cacheKey + "' положены в кэш ("
           + edgeTokens.Count.ToString() + ") — повторных AccessSelections не будет");
+    }
+
+    /// <summary>
+    /// Помечает фичу как «кромки не прочитаны» (случай 156): до конца сессии она
+    /// пропускается без <c>AccessSelections</c>, чтобы не перестраивать модель зря.
+    /// </summary>
+    /// <param name="cacheKey">Ключ фичи.</param>
+    private void MarkSolidEdgesMiss(string cacheKey)
+    {
+      if (string.IsNullOrEmpty(cacheKey))
+        return;
+
+      if (!_solidEdgeMissCache.Add(cacheKey))
+        return;
+
+      Logger.Info(
+          "CadSessionCapture: кромки фичи '" + cacheKey + "' не получены — повторный AccessSelections пропущен");
     }
 
     /// <summary>
@@ -1303,6 +1354,8 @@ namespace Velum.ReactiveCore
 
         if (widthMm > 0d && edgeTokens.Count > 0)
           CacheSolidEdges(cacheKey, new double[] { widthMm, angleRad }, edgeTokens);
+        else
+          MarkSolidEdgesMiss(cacheKey);
 
         return widthMm > 0d && edgeTokens.Count > 0;
       }
