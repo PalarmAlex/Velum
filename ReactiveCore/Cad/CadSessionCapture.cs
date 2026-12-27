@@ -1247,6 +1247,7 @@ namespace Velum.ReactiveCore
     /// <c>IChamferFeatureData</c>).
     /// </summary>
     /// <param name="feature">Фича дерева SolidWorks.</param>
+    /// <param name="doc">Документ модели — нужен для <c>AccessSelections</c> при чтении кромок.</param>
     /// <param name="widthMm">Ширина фаски, мм.</param>
     /// <param name="angleRad">Угол фаски, радианы.</param>
     /// <param name="edgeTokens">Токены кромок (<c>edge:x1,y1,z1;x2,y2,z2</c>, мм).</param>
