@@ -13,7 +13,12 @@ namespace Velum.ReactiveCore
     /// <summary>Граф точек/сегментов не образует замкнутый контур (есть точки степени ≠ 2).</summary>
     internal const string NotClosed = "contour_not_closed";
 
-    /// <summary>Контуров несколько или есть ветвление — выдавливание/вырез невозможно.</summary>
+    /// <summary>
+    /// Контуров несколько или есть ветвление — выдавливание/вырез невозможно.
+    /// ⚠ Случай 155: код оставлен для совместимости старых отчётов <c>replay_results.jsonl</c>,
+    /// но проверкой контура больше не выдаётся — несколько замкнутых контуров (отверстие
+    /// внутри внешнего контура) валидны.
+    /// </summary>
     internal const string MultipleCycles = "contour_multiple_cycles";
 
     /// <summary>Сегмент ссылается на точку, которой нет в эскизе.</summary>
@@ -45,21 +50,30 @@ namespace Velum.ReactiveCore
   }
 
   /// <summary>
-  /// Чистая проверка контракта замкнутости эскиза (§3.3): граф точек и сегментов обязан
-  /// образовывать единственный связный цикл, в котором каждая точка имеет степень 2.
-  /// Без COM — линкуется в тестовый проект <c>tests\Velum.ReactiveCore.Tests.csproj</c>.
-  /// </summary>
-  /// <remarks>
-  /// Проверяется ДО выдавливания/выреза: разомкнутый контур — ошибка этапа с кодом,
-  /// а не молчаливый пропуск. Совпадения в MVP неявные (общие <c>ref</c> точек),
-  /// поэтому отдельный обход ограничений не нужен — достаточно графа сегментов.
-  /// <para>
-  /// Дуга участвует в графе как ребро (её концы — точки степени 2), а центр — служебная
-  /// точка и в степенном анализе не участвует. Окружность замкнута сама по себе и
-  /// рёбер не даёт: эскиз «только окружность» — валидный контур, а окружность вместе
-  /// с линейным контуром — несколько контуров (<see cref="CadContourErrorCodes.MultipleCycles"/>).
-  /// </para>
-  /// </remarks>
+    /// Чистая проверка контракта замкнутости эскиза (§3.3): каждый связный компонент
+    /// графа точек и сегментов обязан быть замкнутым циклом (все точки компоненты чётной
+    /// степени, обход рёбер возвращается в точку старта). Без COM — линкуется в тестовый
+    /// проект <c>tests\Velum.ReactiveCore.Tests.csproj</c>.
+    /// </summary>
+    /// <remarks>
+    /// Проверяется ДО выдавливания/выреза: разомкнутый контур — ошибка этапа с кодом,
+    /// а не молчаливый пропуск. Совпадения в MVP неявные (общие <c>ref</c> точек),
+    /// поэтому отдельный обход ограничений не нужен — достаточно графа сегментов.
+    /// <para>
+    /// Дуга участвует в графе как ребро (её концы — точки), а центр — служебная точка и
+    /// в графе не участвует. Окружность замкнута сама по себе и рёбер не даёт — считается
+    /// отдельным контуром.
+    /// </para>
+    /// <para>
+    /// ⚠ Случай 155: несколько контуров <b>не</b> ошибка. Эскиз выреза — это «внешний
+    /// контур + отверстия», и прежний контракт «единственный связный цикл» отвергал
+    /// любой эскиз с отверстием (<see cref="CadContourErrorCodes.MultipleCycles"/> →
+    /// реплей обрывался с <c>invalid_contour</c>, отверстия не строились). Проверка
+    /// ведётся по компонентам связности: ошибкой является разомкнутый компонент, а не
+    /// их количество. Вложенность (отверстие внутри контура против разнесённых тел)
+    /// по графу неразличима — её определяет решатель SolidWorks при выдавливании.
+    /// </para>
+    /// </remarks>
   internal static class CadSketchContourRules
   {
     /// <summary>
@@ -137,19 +151,68 @@ namespace Velum.ReactiveCore
         edgeCount++;
       }
 
-      foreach (string pointRef in points)
+      // Эскиз выреза (отверстие) состоит из ЗАМКНУТЫХ контуров: внешняя граница +
+      // одно или несколько отверстий. Поэтому несколько связных компонентов графа
+      // — норма, а не ошибка; ошибкой является разомкнутый (не замкнутый циклом)
+      // компонент. Разбор по компонентам связности заменяет прежний степенный анализ:
+      // «точка степени ≠ 2» в замкнутом компоненте невозможна.
+      if (edgeCount == 0 && circleCount == 0)
       {
-        if (centerPoints.Contains(pointRef))
+        result.Errors.Add(CadContourErrorCodes.NotClosed);
+        result.ClosedContourOk = false;
+        return result;
+      }
+
+      int lineCycles = 0;
+      var visited = new HashSet<string>(StringComparer.Ordinal);
+      var usedEdges = new HashSet<string>(StringComparer.Ordinal);
+
+      foreach (string seed in points)
+      {
+        if (centerPoints.Contains(seed) || visited.Contains(seed))
           continue;
 
-        int value;
-        degree.TryGetValue(pointRef, out value);
-        if (value != 2)
+        // Компонент связности: обход от точки; замкнутость — возврат в точку старта
+        // при исчерпании рёбер компонента.
+        var componentEdges = new HashSet<string>(StringComparer.Ordinal);
+        var pending = new List<string>();
+        pending.Add(seed);
+        visited.Add(seed);
+
+        while (pending.Count > 0)
         {
-          result.Errors.Add(CadContourErrorCodes.NotClosed);
-          break;
+          string node = pending[pending.Count - 1];
+          pending.RemoveAt(pending.Count - 1);
+
+          List<string> neighbours;
+          if (!adjacency.TryGetValue(node, out neighbours))
+            continue;
+
+          foreach (string neighbour in neighbours)
+          {
+            if (usedEdges.Contains(EdgeKey(node, neighbour)))
+              continue;
+
+            usedEdges.Add(EdgeKey(node, neighbour));
+            componentEdges.Add(EdgeKey(node, neighbour));
+
+            if (!visited.Contains(neighbour))
+            {
+              visited.Add(neighbour);
+              pending.Add(neighbour);
+            }
+          }
         }
+
+        bool closed = IsComponentClosed(adjacency, componentEdges, seed);
+        if (!closed)
+          result.Errors.Add(CadContourErrorCodes.NotClosed);
+        else
+          lineCycles++;
       }
+
+      // Окружности — самостоятельные замкнутые контуры (рёбер в графе не дают).
+      lineCycles += circleCount;
 
       if (result.Errors.Count > 0)
       {
@@ -157,38 +220,52 @@ namespace Velum.ReactiveCore
         return result;
       }
 
-      // Окружность — самостоятельный замкнутый контур. Смешение с рёберным контуром
-      // (например, пластина с отверстием) — это несколько контуров.
-      if (circleCount > 0)
-      {
-        if (circleCount == 1 && edgeCount == 0)
-        {
-          result.ClosedContourOk = true;
-          return result;
-        }
-
-        result.Errors.Add(CadContourErrorCodes.MultipleCycles);
-        result.ClosedContourOk = false;
-        return result;
-      }
-
-      // Единственный цикл: обход от произвольной точки обязан вернуться в неё и
-      // исчерпать все сегменты. Любое отклонение = ветвление или несколько контуров.
-      if (edgeCount == 0 || points.Count == 0)
+      if (lineCycles == 0)
       {
         result.Errors.Add(CadContourErrorCodes.NotClosed);
         result.ClosedContourOk = false;
         return result;
       }
 
-      string start = null;
-      foreach (CadSketchPoint point in sketch.Points)
+      // Внешний контур + отверстия (окружности и/или второй линейный контур внутри) —
+      // валидный эскиз выреза. При нескольких линейных контурах без окружностей
+      // различить «отверстие» и «две разнесённые детали» по графу невозможно —
+      // считаем допустимым (SolidWorks сам определит вложенность при выдавливании).
+      result.ClosedContourOk = true;
+      return result;
+    }
+
+    /// <summary>
+    /// Замкнут ли компонент связности: каждая точка компонента имеет чётную степень
+    /// и обход рёбер возвращается в точку старта, исчерпав все рёбра компонента.
+    /// </summary>
+    /// <param name="adjacency">Смежность графа всего эскиза.</param>
+    /// <param name="componentEdges">Рёбра компонента (ключи <see cref="EdgeKey"/>).</param>
+    /// <param name="start">Точка-начало обхода.</param>
+    /// <returns><c>true</c>, если компонент образует замкнутый цикл.</returns>
+    private static bool IsComponentClosed(
+        Dictionary<string, List<string>> adjacency,
+        HashSet<string> componentEdges,
+        string start)
+    {
+      if (componentEdges.Count == 0)
+        return false;
+
+      var degree = new Dictionary<string, int>(StringComparer.Ordinal);
+      foreach (string edge in componentEdges)
       {
-        if (!string.IsNullOrEmpty(point.Ref) && !centerPoints.Contains(point.Ref))
-        {
-          start = point.Ref;
-          break;
-        }
+        string[] parts = edge.Split('\u0001');
+        if (parts.Length != 2)
+          return false;
+
+        IncrementDegree(degree, parts[0]);
+        IncrementDegree(degree, parts[1]);
+      }
+
+      foreach (KeyValuePair<string, int> pair in degree)
+      {
+        if (pair.Value % 2 != 0)
+          return false;
       }
 
       var used = new HashSet<string>(StringComparer.Ordinal);
@@ -196,7 +273,7 @@ namespace Velum.ReactiveCore
       string previous = null;
       int guard = 0;
 
-      while (guard++ <= edgeCount + 1)
+      while (guard++ <= componentEdges.Count + 1)
       {
         List<string> neighbours;
         if (!adjacency.TryGetValue(current, out neighbours))
@@ -205,14 +282,15 @@ namespace Velum.ReactiveCore
         string next = null;
         foreach (string candidate in neighbours)
         {
-          if (string.Equals(candidate, previous, StringComparison.Ordinal) && used.Contains(EdgeKey(previous, current)))
+          if (!componentEdges.Contains(EdgeKey(current, candidate)))
             continue;
 
-          if (!used.Contains(EdgeKey(current, candidate)))
-          {
-            next = candidate;
-            break;
-          }
+          if (string.Equals(candidate, previous, StringComparison.Ordinal)
+              && used.Contains(EdgeKey(previous, current)))
+            continue;
+
+          next = candidate;
+          break;
         }
 
         if (next == null)
@@ -226,15 +304,8 @@ namespace Velum.ReactiveCore
           break;
       }
 
-      if (!string.Equals(current, start, StringComparison.Ordinal) || used.Count != edgeCount)
-      {
-        result.Errors.Add(CadContourErrorCodes.MultipleCycles);
-        result.ClosedContourOk = false;
-        return result;
-      }
-
-      result.ClosedContourOk = true;
-      return result;
+      return string.Equals(current, start, StringComparison.Ordinal)
+          && used.Count == componentEdges.Count;
     }
 
     /// <summary>Добавляет ребро графа (неориентированное) к списку смежных точек.</summary>

@@ -60,9 +60,10 @@ namespace Velum.ReactiveCore.Tests
     }
 
     [Fact]
-    public void CheckClosedContour_TwoDisjointRectangles_ReportsMultipleCycles()
+    public void CheckClosedContour_TwoClosedRectangles_BothCyclesAreValid()
     {
-      // Два независимых контура: каждый по себе замкнут, но это не единственный цикл.
+      // Случай 155: несколько ЗАМКНУТЫХ контуров — не ошибка. По графу неотличимо,
+      // «отверстие» это или две разнесённые детали; вложенность определит SolidWorks.
       CadSketchDsl sketch = Rectangle();
       sketch.Points.Add(Point("q1", 50, 0));
       sketch.Points.Add(Point("q2", 60, 0));
@@ -75,8 +76,26 @@ namespace Velum.ReactiveCore.Tests
 
       CadContourCheckResult result = CadSketchContourRules.CheckClosedContour(sketch);
 
+      Assert.True(result.ClosedContourOk);
+      Assert.True(result.IsValid);
+    }
+
+    [Fact]
+    public void CheckClosedContour_SecondOpenRectangle_ReportsNotClosed()
+    {
+      // Случай 155: второй линейный контур разомкнут — это именно разрыв геометрии,
+      // а не «несколько контуров».
+      CadSketchDsl sketch = Rectangle();
+      sketch.Points.Add(Point("q1", 50, 0));
+      sketch.Points.Add(Point("q2", 60, 0));
+      sketch.Points.Add(Point("q3", 60, 10));
+      sketch.Segments.Add(Line("l5", "q1", "q2"));
+      sketch.Segments.Add(Line("l6", "q2", "q3"));
+
+      CadContourCheckResult result = CadSketchContourRules.CheckClosedContour(sketch);
+
       Assert.False(result.ClosedContourOk);
-      Assert.Contains(result.Errors, error => error == CadContourErrorCodes.MultipleCycles);
+      Assert.Contains(result.Errors, error => error == CadContourErrorCodes.NotClosed);
     }
 
     [Fact]
@@ -191,9 +210,11 @@ namespace Velum.ReactiveCore.Tests
     }
 
     [Fact]
-    public void CheckClosedContour_CircleWithLines_ReportsMultipleCycles()
+    public void CheckClosedContour_CircleWithLines_IsClosed()
     {
-      // Пластина с отверстием — два контура; контракт реплея требует один замкнутый контур.
+      // Случай 155 (регресс): пластина с круглым отверстием — эскиз выреза
+      // «внешний контур + окружность». Раньше гейт выдавал contour_multiple_cycles
+      // и реплей обрывался с invalid_contour, не построив ни отверстия.
       CadSketchDsl sketch = Rectangle();
       sketch.Points.Add(Point("c1", 20, 12.5));
       sketch.Segments.Add(new CadSketchSegment
@@ -206,8 +227,65 @@ namespace Velum.ReactiveCore.Tests
 
       CadContourCheckResult result = CadSketchContourRules.CheckClosedContour(sketch);
 
-      Assert.False(result.ClosedContourOk);
-      Assert.Contains(result.Errors, error => error == CadContourErrorCodes.MultipleCycles);
+      Assert.True(result.ClosedContourOk);
+      Assert.True(result.IsValid);
+    }
+
+    [Fact]
+    public void CheckClosedContour_CircleAndSquare_IsClosed()
+    {
+      // Случай 155: два отверстия разной формы (окружность + квадрат) в пластине.
+      CadSketchDsl sketch = Rectangle();
+      sketch.Points.Add(Point("c1", 20, 12.5));
+      sketch.Segments.Add(new CadSketchSegment
+      {
+        Ref = "c1",
+        Kind = CadSegmentKind.Circle,
+        Center = "c1",
+        Radius = 5d
+      });
+      sketch.Points.Add(Point("q1", 60, 0));
+      sketch.Points.Add(Point("q2", 70, 0));
+      sketch.Points.Add(Point("q3", 70, 10));
+      sketch.Points.Add(Point("q4", 60, 10));
+      sketch.Segments.Add(Line("l5", "q1", "q2"));
+      sketch.Segments.Add(Line("l6", "q2", "q3"));
+      sketch.Segments.Add(Line("l7", "q3", "q4"));
+      sketch.Segments.Add(Line("l8", "q4", "q1"));
+
+      CadContourCheckResult result = CadSketchContourRules.CheckClosedContour(sketch);
+
+      Assert.True(result.ClosedContourOk);
+      Assert.True(result.IsValid);
+    }
+
+    [Fact]
+    public void CheckClosedContour_RealSessionHoleSketch_IsClosed()
+    {
+      // Случай 155: точная копия sk_002 из живого лога s_20261227_0602 —
+      // окружность Ø25 + квадрат 22×24 на грани пластины.
+      CadSketchDsl sketch = new CadSketchDsl { Id = "sk_002", Plane = "face:0,0,-1,0,0,5" };
+      sketch.Points.Add(Point("p1", 30.0, 25.0));
+      sketch.Points.Add(Point("p2", 60.5, 35.75));
+      sketch.Points.Add(Point("p3", 82.5, 35.75));
+      sketch.Points.Add(Point("p4", 60.5, 11.75));
+      sketch.Points.Add(Point("p5", 82.5, 11.75));
+      sketch.Segments.Add(new CadSketchSegment
+      {
+        Ref = "c1",
+        Kind = CadSegmentKind.Circle,
+        Center = "p1",
+        Radius = 12.5
+      });
+      sketch.Segments.Add(Line("l1", "p2", "p3"));
+      sketch.Segments.Add(Line("l2", "p2", "p4"));
+      sketch.Segments.Add(Line("l3", "p4", "p5"));
+      sketch.Segments.Add(Line("l4", "p3", "p5"));
+
+      CadContourCheckResult result = CadSketchContourRules.CheckClosedContour(sketch);
+
+      Assert.True(result.ClosedContourOk);
+      Assert.True(result.IsValid);
     }
 
     [Fact]
