@@ -21,6 +21,8 @@ namespace Velum.UI
     private ToolStripMenuItem _miMoveDown;
     private VelumListViewCellFilterMenu _listCellFilterMenu;
 
+    internal event EventHandler OnFiltersChanged;
+
     internal VelumTechRequirementsListHelper(
         ListView listView,
         TextBox groupFilterTextBox,
@@ -63,23 +65,16 @@ namespace Velum.UI
       _listView.Columns.Add("ID", 0);
       _listView.Columns.Add("Тех. требования", 450);
 
-      KeyEventHandler enterApply = (s, e) =>
-      {
-        if (e.KeyCode != Keys.Enter)
-          return;
-        ApplyFiltersFromUi();
-        e.Handled = true;
-        e.SuppressKeyPress = true;
-      };
-      _groupFilterTextBox.KeyDown += enterApply;
-      _itemFilterTextBox.KeyDown += enterApply;
-
       // Как в KmdEdit ListViewXmlHelper: Ctrl+↑/↓ через KeyDown;
       // PreviewKeyDown — чтобы стрелки и PgUp/PgDn доходили до KeyDown.
       _listView.PreviewKeyDown += OnListViewPreviewKeyDown;
       _listView.KeyDown += OnListViewKeyDown;
       _listView.DoubleClick += (s, e) => EditItem();
       _listView.SizeChanged += (s, e) => AdjustColumns();
+
+      // Живая фильтрация при вводе
+      _groupFilterTextBox.TextChanged += OnFilterTextChanged;
+      _itemFilterTextBox.TextChanged += OnFilterTextChanged;
 
       _store.Load();
       RefreshListView();
@@ -92,6 +87,13 @@ namespace Velum.UI
 
       _listView.Columns[0].Width = 0;
       _listView.Columns[1].Width = Math.Max(100, _listView.ClientSize.Width - 2);
+    }
+
+    private void OnFilterTextChanged(object sender, EventArgs e)
+    {
+      _activeGroupFilter = (_groupFilterTextBox.Text ?? string.Empty).Trim();
+      _activeItemFilter = (_itemFilterTextBox.Text ?? string.Empty).Trim();
+      OnFiltersChanged?.Invoke(this, EventArgs.Empty);
     }
 
     private static void OnListViewPreviewKeyDown(object sender, PreviewKeyDownEventArgs e)
@@ -305,7 +307,7 @@ namespace Velum.UI
       }
     }
 
-    private void RefreshListView()
+    internal void RefreshListView()
     {
       _listView.BeginUpdate();
       try

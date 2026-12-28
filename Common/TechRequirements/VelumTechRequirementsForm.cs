@@ -42,7 +42,7 @@ namespace Velum.UI
           _groupFilterBox,
           _itemFilterBox);
 
-      _btnFilterApply.Click += (s, e) => _listHelper.ApplyFiltersFromUi();
+      _listHelper.OnFiltersChanged += _listHelper_OnFiltersChanged;
       _btnFilterReset.Click += (s, e) => _listHelper.ResetFilters();
       _btnFilterHelp.Click += (s, e) => VelumListFilterHelper.ShowHelp(this);
 
@@ -54,7 +54,6 @@ namespace Velum.UI
       var tip = new ToolTip();
       tip.SetToolTip(_groupFilterBox, "Маска фильтра групп (см. «?»)");
       tip.SetToolTip(_itemFilterBox, "Маска фильтра строк (см. «?»)");
-      tip.SetToolTip(_btnFilterApply, "Применить фильтры");
       tip.SetToolTip(_btnFilterReset, "Очистить фильтры");
       tip.SetToolTip(_btnFilterHelp, "Справка по маскам фильтра");
       tip.SetToolTip(_btnImport, "Импортировать файл ТТ");
@@ -63,6 +62,19 @@ namespace Velum.UI
       tip.SetToolTip(_listView, "Ctrl+↑ / Ctrl+↓ или PgUp / PgDn — перемещение строки");
       tip.SetToolTip(_multiSelectCheck, "Режим мультивыбора");
       tip.SetToolTip(_fontDefaultCheck, "Использовать шрифт из настроек чертежа");
+    }
+
+    private void _listHelper_OnFiltersChanged(object sender, EventArgs e)
+    {
+      _listView.BeginUpdate();
+      try
+      {
+        _listHelper.RefreshListView();
+      }
+      finally
+      {
+        _listView.EndUpdate();
+      }
     }
 
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
