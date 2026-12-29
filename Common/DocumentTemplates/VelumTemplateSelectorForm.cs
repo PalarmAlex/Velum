@@ -1946,6 +1946,9 @@ namespace Velum.UI.DocumentTemplates
       List<VelumTemplateParameter> merged =
           MergeParametersWithFile(cardParams, fileParams, out removed, out added);
 
+      // Подставляем «Смысл» из справочника в описание параметров, чей префикс совпадает.
+      ApplyCodeMeaningToDescriptions(merged);
+
       // Показываем результат в таблице и сохраняем в каталог.
       PopulateGridMerged(merged);
 
@@ -2323,6 +2326,7 @@ namespace Velum.UI.DocumentTemplates
     {
       _btnOk.Click += OnOkClick;
       _btnCancel.Click += OnCancelClick;
+      _btnSettings.Click += OnSettingsClick;
       AcceptButton = _btnOk;
       CancelButton = _btnCancel;
 
@@ -2358,6 +2362,16 @@ namespace Velum.UI.DocumentTemplates
       tip.SetToolTip(_cardFileBox, "Путь к файлу шаблона относительно корня каталога");
       tip.SetToolTip(_cardFolderBox, "Каталог дерева шаблонов, к которому привязана запись");
       tip.SetToolTip(_cardImageBox, "Путь к файлу рисунка относительно корня каталога");
+
+      // Кнопка настроек — иконка settings.png
+      Image settingsIcon = TryLoadMenuBitmap("settings.png");
+      if (settingsIcon != null)
+      {
+        _btnSettings.Image = settingsIcon;
+        _btnSettings.ImageAlign = ContentAlignment.MiddleCenter;
+        _btnSettings.Text = string.Empty;
+      }
+      tip.SetToolTip(_btnSettings, "Настройки параметров шаблонов");
     }
 
     private void OnOkClick(object sender, EventArgs e)
@@ -2399,6 +2413,12 @@ namespace Velum.UI.DocumentTemplates
       Close();
     }
 
+    private void OnSettingsClick(object sender, EventArgs e)
+    {
+      using (var form = new VelumTemplateSettingsForm())
+        form.ShowDialog(this);
+    }
+
     // ── Вспомогательное ────────────────────────────────────────────────────
 
     private static Image TryLoadMenuBitmap(string fileName)
@@ -2420,9 +2440,169 @@ namespace Velum.UI.DocumentTemplates
       internal VelumDocumentTemplateEntry Entry { get; }
     }
 
-        private void _rootLayout_Paint(object sender, PaintEventArgs e)
-        {
+    private void _rootLayout_Paint(object sender, PaintEventArgs e)
+    {
 
-        }
     }
+
+    /// <summary>
+    /// Подставляет «Смысл» из справочника кодов параметров в поле Description
+    /// тех параметров, чьё имя (префикс до первого подчёркивания) совпадает с кодом.
+    /// </summary>
+    private static void ApplyCodeMeaningToDescriptions(List<VelumTemplateParameter> parameters)
+    {
+      if (parameters == null || parameters.Count == 0)
+        return;
+
+      var codes = LoadCodeMeanings();
+      if (codes == null || codes.Count == 0)
+        return;
+
+      foreach (VelumTemplateParameter p in parameters)
+      {
+        if (p == null || string.IsNullOrEmpty(p.NameTrimmed))
+          continue;
+
+        // 1) Отсекаем часть после @ (имя эскиза/листика).
+        string namePart = p.NameTrimmed.Split('@')[0];
+
+        // 2) Отсекаем часть после первого _ (индекс/суффикс).
+        int uIdx = namePart.IndexOf('_');
+        string code = uIdx > 0 ? namePart.Substring(0, uIdx) : namePart;
+
+        if (codes.TryGetValue(code.ToLowerInvariant(), out string meaning))
+        {
+          p.Description = meaning;
+        }
+      }
+    }
+
+    private static Dictionary<string, string> LoadCodeMeanings()
+    {
+      string templatesRoot = VelumAppConfig.TemplatesFolderPath;
+      if (string.IsNullOrEmpty(templatesRoot))
+      {
+        string programData = global::System.Environment.GetFolderPath(global::System.Environment.SpecialFolder.CommonApplicationData);
+        templatesRoot = global::System.IO.Path.Combine(programData, "VELUM", "Templates");
+      }
+
+      string jsonPath = Path.Combine(templatesRoot, "parameter-codes.json");
+      if (!File.Exists(jsonPath))
+        return null;
+
+      string json = File.ReadAllText(jsonPath);
+      return ParseCodeMeanings(json);
+    }
+
+    private static Dictionary<string, string> ParseCodeMeanings(string json)
+    {
+      var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+      json = json?.Trim();
+      if (string.IsNullOrEmpty(json))
+        return result;
+
+      int i = 0;
+      SkipWhitespace(json, ref i);
+      if (i >= json.Length || json[i] != '[')
+        return result;
+      i++;
+
+      while (i < json.Length)
+      {
+        SkipWhitespace(json, ref i);
+        if (i >= json.Length)
+          break;
+        if (json[i] == ']')
+          break;
+        if (json[i] == ',')
+        {
+          i++;
+          SkipWhitespace(json, ref i);
+        }
+
+        if (i >= json.Length || json[i] != '{')
+          break;
+        i++;
+
+        string code = null;
+        string meaning = null;
+
+        while (i < json.Length)
+        {
+          SkipWhitespace(json, ref i);
+          if (i >= json.Length || json[i] == '}')
+            break;
+          if (json[i] == ',')
+          {
+            i++;
+            SkipWhitespace(json, ref i);
+          }
+
+          string key = ReadString(json, ref i);
+          SkipWhitespace(json, ref i);
+          if (i < json.Length && json[i] == ':')
+            i++;
+          SkipWhitespace(json, ref i);
+          string value = ReadString(json, ref i);
+
+          if (string.Equals(key, "code", StringComparison.Ordinal))
+            code = value;
+          else if (string.Equals(key, "meaning", StringComparison.Ordinal))
+            meaning = value;
+        }
+
+        if (i < json.Length && json[i] == '}')
+          i++;
+
+        if (!string.IsNullOrEmpty(code) && !string.IsNullOrEmpty(meaning))
+          result[code.ToLowerInvariant()] = meaning;
+      }
+
+      return result;
+    }
+
+    private static void SkipWhitespace(string s, ref int i)
+    {
+      while (i < s.Length && char.IsWhiteSpace(s[i]))
+        i++;
+    }
+
+    private static string ReadString(string s, ref int i)
+    {
+      if (i >= s.Length || s[i] != '"')
+        return string.Empty;
+      i++;
+      var sb = new System.Text.StringBuilder();
+      while (i < s.Length)
+      {
+        char c = s[i];
+        if (c == '"')
+        {
+          i++;
+          return sb.ToString();
+        }
+        if (c == '\\' && i + 1 < s.Length)
+        {
+          i++;
+          c = s[i];
+          switch (c)
+          {
+            case '"': sb.Append('"'); break;
+            case '\\': sb.Append('\\'); break;
+            case '/': sb.Append('/'); break;
+            case 'n': sb.Append('\n'); break;
+            case 't': sb.Append('\t'); break;
+            case 'r': sb.Append('\r'); break;
+            default: sb.Append(c); break;
+          }
+        }
+        else
+        {
+          sb.Append(c);
+        }
+        i++;
+      }
+      return sb.ToString();
+    }
+  }
 }

@@ -81,6 +81,7 @@ namespace Velum.UI.DocumentTemplates
             this._actionButtonsPanel = new System.Windows.Forms.FlowLayoutPanel();
             this._btnOk = new System.Windows.Forms.Button();
             this._btnCancel = new System.Windows.Forms.Button();
+            this._btnSettings = new System.Windows.Forms.Button();
             this._rootLayout.SuspendLayout();
             ((System.ComponentModel.ISupportInitialize)(this._splitContainer)).BeginInit();
             this._splitContainer.Panel1.SuspendLayout();
@@ -841,6 +842,7 @@ namespace Velum.UI.DocumentTemplates
             // 
             this._actionButtonsPanel.Controls.Add(this._btnOk);
             this._actionButtonsPanel.Controls.Add(this._btnCancel);
+            this._actionButtonsPanel.Controls.Add(this._btnSettings);
             this._actionButtonsPanel.Dock = System.Windows.Forms.DockStyle.Fill;
             this._actionButtonsPanel.FlowDirection = System.Windows.Forms.FlowDirection.RightToLeft;
             this._actionButtonsPanel.Location = new System.Drawing.Point(570, 5);
@@ -870,7 +872,17 @@ namespace Velum.UI.DocumentTemplates
             this._btnCancel.TabIndex = 1;
             this._btnCancel.Text = "Отмена";
             this._btnCancel.UseVisualStyleBackColor = true;
-            // 
+            //
+            // _btnSettings
+            //
+            this._btnSettings.Location = new System.Drawing.Point(267, 0);
+            this._btnSettings.Margin = new System.Windows.Forms.Padding(4, 0, 4, 0);
+            this._btnSettings.Name = "_btnSettings";
+            this._btnSettings.Size = new System.Drawing.Size(90, 26);
+            this._btnSettings.TabIndex = 2;
+            this._btnSettings.Text = "Настройки";
+            this._btnSettings.UseVisualStyleBackColor = true;
+            //
             // VelumTemplateSelectorForm
             // 
             this.AutoScaleDimensions = new System.Drawing.SizeF(6F, 13F);
@@ -977,6 +989,7 @@ namespace Velum.UI.DocumentTemplates
     private System.Windows.Forms.Button _btnDelete;
     private System.Windows.Forms.FlowLayoutPanel _actionButtonsPanel;
     private System.Windows.Forms.Button _btnCancel;
+    private System.Windows.Forms.Button _btnSettings;
     private System.Windows.Forms.Button _btnOk;
     private System.Windows.Forms.DataGridViewTextBoxColumn colParamName;
     private System.Windows.Forms.DataGridViewTextBoxColumn colParamDescription;

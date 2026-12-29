@@ -43,6 +43,7 @@ namespace Velum.UI
     public const string OperatorInfluences = "operator-influences";
     public const string SensorBuffer = "sensor-buffer";
     public const string Templates = "templates";
+    public const string TemplateSettings = "template-settings";
 
     private static readonly Dictionary<string, string> RelativePaths =
         new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
@@ -77,6 +78,7 @@ namespace Velum.UI
           { OperatorInfluences, Path.Combine("forms", "operator-influences.html") },
           { SensorBuffer, Path.Combine("forms", "sensor-buffer.html") },
           { Templates, Path.Combine("forms", "copy-template.html") },
+          { TemplateSettings, Path.Combine("forms", "template-settings.html") },
         };
 
     internal static bool TryGetRelativePath(string topicId, out string relativePath)

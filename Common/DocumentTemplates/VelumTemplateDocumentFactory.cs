@@ -92,7 +92,7 @@ namespace Velum.UI.DocumentTemplates
 
       // Автоназначение имени КБ (шаг рецепта save_file_name) — сразу при создании
       // документа: иначе остаётся служебное имя шаблона («Деталь1»).
-      TryApplyAutoNameToNewDocument(newDoc, sw);
+      // TryApplyAutoNameToNewDocument(newDoc, sw);
 
       Logger.Info("Velum template: документ создан из шаблона " + entry?.TemplateIdTrimmed + " ("
           + docName + "), применено параметров: " + applied);
