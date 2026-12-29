@@ -64,7 +64,7 @@
         { t: "Тех. требования", h: "forms/tech-requirements.html" },
         { t: "Материалы пакет", h: "forms/material-batch.html" },
         { t: "Свойства пакет", h: "forms/document-properties.html" },
-        { t: "Шаблоны документов", h: "forms/copy-template.html" }
+        { t: "Шаблоны документов", h: "forms/template.html" }
       ]},
       { title: "Экспорт", items: [
         { t: "DXF пакет", h: "forms/dxf-batch.html" },

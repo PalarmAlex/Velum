@@ -2326,7 +2326,6 @@ namespace Velum.UI.DocumentTemplates
     {
       _btnOk.Click += OnOkClick;
       _btnCancel.Click += OnCancelClick;
-      _btnSettings.Click += OnSettingsClick;
       AcceptButton = _btnOk;
       CancelButton = _btnCancel;
 
@@ -2362,16 +2361,6 @@ namespace Velum.UI.DocumentTemplates
       tip.SetToolTip(_cardFileBox, "Путь к файлу шаблона относительно корня каталога");
       tip.SetToolTip(_cardFolderBox, "Каталог дерева шаблонов, к которому привязана запись");
       tip.SetToolTip(_cardImageBox, "Путь к файлу рисунка относительно корня каталога");
-
-      // Кнопка настроек — иконка settings.png
-      Image settingsIcon = TryLoadMenuBitmap("settings.png");
-      if (settingsIcon != null)
-      {
-        _btnSettings.Image = settingsIcon;
-        _btnSettings.ImageAlign = ContentAlignment.MiddleCenter;
-        _btnSettings.Text = string.Empty;
-      }
-      tip.SetToolTip(_btnSettings, "Настройки параметров шаблонов");
     }
 
     private void OnOkClick(object sender, EventArgs e)
@@ -2411,12 +2400,6 @@ namespace Velum.UI.DocumentTemplates
       ParameterValues.Clear();
       DialogResult = DialogResult.Cancel;
       Close();
-    }
-
-    private void OnSettingsClick(object sender, EventArgs e)
-    {
-      using (var form = new VelumTemplateSettingsForm())
-        form.ShowDialog(this);
     }
 
     // ── Вспомогательное ────────────────────────────────────────────────────

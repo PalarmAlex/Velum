@@ -204,6 +204,62 @@
         рецепт продолжается.
       </p>
 
+      <h2>Соглашение об именах параметров</h2>
+      <p>
+        Имена размеров в шаблонах SolidWorks задаются латиницей в нижнем регистре в формате
+        <code>код_сущность[[_сущность]_[a/b/…]]</code>, где код из трёх букв обозначает
+        физический тип величины (см. словарь ниже), а суффиксы через подчёркивание уточняют
+        роль или экземпляр (<code>dia_hole</code>, <code>thk_plate</code>, <code>dia_hole_m6</code>);
+        разделитель — только подчёркивание, парсинг ведётся по первому подчёркиванию, без разбора
+        по позиции символов; регистр различим (<code>T</code> ≠ <code>t</code>), однобуквенные
+        и двусмысленные имена запрещены; код закрепляется за физической величиной permanently
+        и не переиспользуется при переименованиях; один код = одна физическая величина — дубликаты
+        и «одинаковые» размеры связываются linked dimensions или уравнением и получают один код;
+        в таблицу параметров выносятся только независимые входы, производные величины (длина дуги,
+        площади, масса) живут в уравнениях и агенту как редактируемые не показываются; массив
+        однотипных элементов описывается параметрами <code>num</code> + <code>pit</code>/<code>ang</code>,
+        а не индексированными размерами; при отсутствии подходящего кода он не изобретается на месте —
+        пробел фиксируется, словарь пополняется осознанно.
+      </p>
+
+      <h2>Словарь кодов</h2>
+      <table>
+        <thead>
+          <tr><th>Код</th><th>Смысл</th><th>Примечание</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><code>thk</code></td><td>толщина</td><td>аналог ЕСКД <code>s</code></td></tr>
+          <tr><td><code>len</code></td><td>длина</td><td>не <code>l</code>, не <code>lng</code></td></tr>
+          <tr><td><code>wid</code></td><td>ширина</td><td>аналог ЕСКД <code>b</code></td></tr>
+          <tr><td><code>hgt</code></td><td>высота</td><td>не путать с <code>dep</code></td></tr>
+          <tr><td><code>dep</code></td><td>глубина</td><td>пазы, отверстия</td></tr>
+          <tr><td><code>dia</code></td><td>диаметр</td><td>сущность в суффиксе: <code>dia_hole</code></td></tr>
+          <tr><td><code>rad</code></td><td>радиус</td><td>аналог ЕСКД <code>R</code></td></tr>
+          <tr><td><code>chm</code></td><td>фаска, катет</td><td>угол — отдельно <code>ang</code>; 45° не подразумевать</td></tr>
+          <tr><td><code>ang</code></td><td>угол</td><td>градусы; для фасок обязателен</td></tr>
+          <tr><td><code>swe</code></td><td>угол дуги/сектора</td><td>пара к <code>arc</code>: <code>arc = rad × swe</code></td></tr>
+          <tr><td><code>arc</code></td><td>длина дуги</td><td>производная от <code>rad</code> и <code>swe</code> — через уравнение</td></tr>
+          <tr><td><code>dst</code></td><td>расстояние между элементами</td><td>межцентровое, от кромки до оси</td></tr>
+          <tr><td><code>pos</code></td><td>координата от базы</td><td><code>pos_x</code>, <code>pos_y</code></td></tr>
+          <tr><td><code>stp</code></td><td>шаг ступени</td><td>уступы, ступенчатые валы</td></tr>
+          <tr><td><code>pit</code></td><td>шаг повторяющихся элементов</td><td>массивы: <code>pit</code> + <code>num</code></td></tr>
+          <tr><td><code>num</code></td><td>количество</td><td><code>num_holes</code></td></tr>
+          <tr><td><code>off</code></td><td>смещение</td><td></td></tr>
+          <tr><td><code>mrg</code></td><td>отступ/маржа</td><td>поле до края</td></tr>
+          <tr><td><code>gap</code></td><td>зазор</td><td></td></tr>
+          <tr><td><code>dft</code></td><td>уклон</td><td>литейные/формующие</td></tr>
+          <tr><td><code>thr</code></td><td>резьба</td><td><code>thr_dia</code>, <code>thr_pit</code></td></tr>
+          <tr><td><code>cbo</code></td><td>зенковка/цековка</td><td>диаметр цековки</td></tr>
+        </tbody>
+      </table>
+      <p>
+        Порядок кодов в таблице — по группам: базовые геометрические (<code>thk</code>/<code>len</code>/<code>wid</code>/<code>hgt</code>/<code>dep</code>),
+        круглые (<code>dia</code>/<code>rad</code>), фаски и дуги (<code>chm</code>/<code>ang</code>/<code>arc</code>/<code>swe</code>),
+        позиционные и относительные (<code>pos</code>/<code>dst</code>/<code>stp</code>/<code>pit</code>/<code>num</code>/<code>off</code>/<code>mrg</code>/<code>gap</code>),
+        технологические (<code>dft</code>/<code>thr</code>/<code>cbo</code>). При обучении нового шаблона
+        таблица параметров сверяется с этим словарём — нового кода без записи в словарь не бывает.
+      </p>
+
       <h2>Порядок действий</h2>
       <ol>
         <li><strong>Проверка каталога:</strong> проверяются настройка «Каталог шаблонов», наличие каталога и файла реестра. При отказе выводится сообщение с причиной и ожидаемым путём.</li>
