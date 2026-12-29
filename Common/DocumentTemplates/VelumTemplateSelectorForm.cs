@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Drawing;
 using System.Globalization;
 using System.IO;
@@ -1703,11 +1704,107 @@ namespace Velum.UI.DocumentTemplates
     private void SetupEditor()
     {
       _paramsGrid.DataError += (s, e) => { e.ThrowException = false; };
+      SetupParamsGridMenu();
 
       // Кнопки редактора по умолчанию неактивны (нет выбранной карточки).
       _btnSave.Enabled = false;
       _btnDelete.Enabled = false;
       _btnRefresh.Enabled = false;
+    }
+
+    /// <summary>
+    /// Контекстное меню таблицы параметров: «Редактировать параметр» открывает
+    /// модальный сборщик имени по кодам справочника <c>parameter-codes.json</c>.
+    /// </summary>
+    private void SetupParamsGridMenu()
+    {
+      _paramsGrid.ContextMenuStrip = new ContextMenuStrip();
+      _paramsGrid.ContextMenuStrip.Items.Add(
+          new ToolStripMenuItem("Редактировать параметр",
+              TryLoadMenuBitmap("Modify.png"),
+              (s, e) => EditSelectedParameterName()));
+      _paramsGrid.ContextMenuStrip.Opening += OnParamsGridMenuOpening;
+    }
+
+    /// <summary>
+    /// Пункт «Редактировать параметр» доступен только администратору и только
+    /// при выбранной строке таблицы параметров.
+    /// </summary>
+    /// <param name="sender">Источник события.</param>
+    /// <param name="e">Аргументы события.</param>
+    private void OnParamsGridMenuOpening(object sender, CancelEventArgs e)
+    {
+      var menu = _paramsGrid.ContextMenuStrip;
+      if (menu == null || menu.Items.Count == 0)
+        return;
+
+      menu.Items[0].Enabled = _isAdmin && _paramsGrid.CurrentRow != null;
+    }
+
+    /// <summary>
+    /// Открывает модальный редактор имени выбранного параметра и подставляет собранное
+    /// имя и описание в таблицу параметров. Имя применяется к строке сразу; запись в
+    /// файл шаблона выполняется при нажатии «Сохранить» на форме шаблонов.
+    /// </summary>
+    private void EditSelectedParameterName()
+    {
+      if (!_isAdmin)
+        return;
+
+      _paramsGrid.EndEdit();
+      DataGridViewRow row = _paramsGrid.CurrentRow;
+      if (row == null || row.IsNewRow)
+      {
+        MessageBox.Show(this, "Выберите параметр в таблице.", "Параметры шаблона",
+            MessageBoxButtons.OK, MessageBoxIcon.Information);
+        return;
+      }
+
+      string currentName = Convert.ToString(row.Cells["colParamName"].Value ?? string.Empty).Trim();
+      if (currentName.Length == 0)
+      {
+        MessageBox.Show(this, "В выбранной строке не задано имя параметра.", "Параметры шаблона",
+            MessageBoxButtons.OK, MessageBoxIcon.Information);
+        return;
+      }
+
+      string currentDescription =
+          Convert.ToString(row.Cells["colParamDescription"].Value ?? string.Empty).Trim();
+
+      // Имена остальных параметров — для проверки уникальности полного имени.
+      var others = new List<string>();
+      foreach (DataGridViewRow other in _paramsGrid.Rows)
+      {
+        if (other == null || other.IsNewRow || other.Index == row.Index)
+          continue;
+        string name = Convert.ToString(other.Cells["colParamName"].Value ?? string.Empty).Trim();
+        if (name.Length > 0)
+          others.Add(name);
+      }
+
+      using (var form = new VelumTemplateParameterNameForm(
+          currentName, currentDescription, others))
+      {
+        if (form.ShowDialog(this) != DialogResult.OK)
+          return;
+
+        row.Cells["colParamName"].Value = form.ParameterName + NameSuffix(currentName);
+        row.Cells["colParamDescription"].Value = form.ParameterDescription;
+        _paramsGrid.CurrentCell = row.Cells["colParamName"];
+        _paramsGrid.Invalidate();
+      }
+    }
+
+    /// <summary>
+    /// Суффикс полного имени параметра после <c>@</c> (имя фичи, например <c>@Эскиз1</c>):
+    /// при переименовании по кодам он сохраняется, чтобы параметр остался привязан к своей фиче.
+    /// </summary>
+    /// <param name="fullName">Текущее полное имя параметра.</param>
+    private static string NameSuffix(string fullName)
+    {
+      string value = (fullName ?? string.Empty).Trim();
+      int at = value.IndexOf('@');
+      return at < 0 ? string.Empty : value.Substring(at);
     }
 
     /// <summary>Кнопка / контекстное меню «Добавить»: создаёт новую карточку в редакторе.</summary>
@@ -2437,8 +2534,8 @@ namespace Velum.UI.DocumentTemplates
       if (parameters == null || parameters.Count == 0)
         return;
 
-      var codes = LoadCodeMeanings();
-      if (codes == null || codes.Count == 0)
+      Dictionary<string, string> codes;
+      if (!VelumTemplateParameterCodes.TryLoad(out codes) || codes.Count == 0)
         return;
 
       foreach (VelumTemplateParameter p in parameters)
@@ -2455,137 +2552,11 @@ namespace Velum.UI.DocumentTemplates
 
         if (codes.TryGetValue(code.ToLowerInvariant(), out string meaning))
         {
-          p.Description = meaning;
+          // Буквенный код в описании («Ш: ширина») сохраняется — меняется только текст после «:».
+          p.Description = VelumTemplateCatalogRules.ApplyMeaningToDescription(p.Description, meaning);
         }
       }
     }
 
-    private static Dictionary<string, string> LoadCodeMeanings()
-    {
-      string templatesRoot = VelumAppConfig.TemplatesFolderPath;
-      if (string.IsNullOrEmpty(templatesRoot))
-      {
-        string programData = global::System.Environment.GetFolderPath(global::System.Environment.SpecialFolder.CommonApplicationData);
-        templatesRoot = global::System.IO.Path.Combine(programData, "VELUM", "Templates");
-      }
-
-      string jsonPath = Path.Combine(templatesRoot, "parameter-codes.json");
-      if (!File.Exists(jsonPath))
-        return null;
-
-      string json = File.ReadAllText(jsonPath);
-      return ParseCodeMeanings(json);
-    }
-
-    private static Dictionary<string, string> ParseCodeMeanings(string json)
-    {
-      var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-      json = json?.Trim();
-      if (string.IsNullOrEmpty(json))
-        return result;
-
-      int i = 0;
-      SkipWhitespace(json, ref i);
-      if (i >= json.Length || json[i] != '[')
-        return result;
-      i++;
-
-      while (i < json.Length)
-      {
-        SkipWhitespace(json, ref i);
-        if (i >= json.Length)
-          break;
-        if (json[i] == ']')
-          break;
-        if (json[i] == ',')
-        {
-          i++;
-          SkipWhitespace(json, ref i);
-        }
-
-        if (i >= json.Length || json[i] != '{')
-          break;
-        i++;
-
-        string code = null;
-        string meaning = null;
-
-        while (i < json.Length)
-        {
-          SkipWhitespace(json, ref i);
-          if (i >= json.Length || json[i] == '}')
-            break;
-          if (json[i] == ',')
-          {
-            i++;
-            SkipWhitespace(json, ref i);
-          }
-
-          string key = ReadString(json, ref i);
-          SkipWhitespace(json, ref i);
-          if (i < json.Length && json[i] == ':')
-            i++;
-          SkipWhitespace(json, ref i);
-          string value = ReadString(json, ref i);
-
-          if (string.Equals(key, "code", StringComparison.Ordinal))
-            code = value;
-          else if (string.Equals(key, "meaning", StringComparison.Ordinal))
-            meaning = value;
-        }
-
-        if (i < json.Length && json[i] == '}')
-          i++;
-
-        if (!string.IsNullOrEmpty(code) && !string.IsNullOrEmpty(meaning))
-          result[code.ToLowerInvariant()] = meaning;
-      }
-
-      return result;
-    }
-
-    private static void SkipWhitespace(string s, ref int i)
-    {
-      while (i < s.Length && char.IsWhiteSpace(s[i]))
-        i++;
-    }
-
-    private static string ReadString(string s, ref int i)
-    {
-      if (i >= s.Length || s[i] != '"')
-        return string.Empty;
-      i++;
-      var sb = new System.Text.StringBuilder();
-      while (i < s.Length)
-      {
-        char c = s[i];
-        if (c == '"')
-        {
-          i++;
-          return sb.ToString();
-        }
-        if (c == '\\' && i + 1 < s.Length)
-        {
-          i++;
-          c = s[i];
-          switch (c)
-          {
-            case '"': sb.Append('"'); break;
-            case '\\': sb.Append('\\'); break;
-            case '/': sb.Append('/'); break;
-            case 'n': sb.Append('\n'); break;
-            case 't': sb.Append('\t'); break;
-            case 'r': sb.Append('\r'); break;
-            default: sb.Append(c); break;
-          }
-        }
-        else
-        {
-          sb.Append(c);
-        }
-        i++;
-      }
-      return sb.ToString();
-    }
   }
 }

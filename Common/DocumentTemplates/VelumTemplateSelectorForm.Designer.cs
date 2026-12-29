@@ -334,7 +334,7 @@ namespace Velum.UI.DocumentTemplates
             this._filtersRow.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Percent, 55F));
             this._filtersRow.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Absolute, 32F));
             this._filtersRow.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Absolute, 32F));
-            this._filtersRow.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Absolute, 113F));
+            this._filtersRow.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Absolute, 114F));
             this._filtersRow.Controls.Add(this._lblFilterName, 0, 0);
             this._filtersRow.Controls.Add(this._filterNameBox, 1, 0);
             this._filtersRow.Controls.Add(this._lblFilterDescription, 2, 0);
@@ -384,13 +384,13 @@ namespace Velum.UI.DocumentTemplates
             this._filterDescriptionBox.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Left | System.Windows.Forms.AnchorStyles.Right)));
             this._filterDescriptionBox.Location = new System.Drawing.Point(348, 7);
             this._filterDescriptionBox.Name = "_filterDescriptionBox";
-            this._filterDescriptionBox.Size = new System.Drawing.Size(221, 20);
+            this._filterDescriptionBox.Size = new System.Drawing.Size(220, 20);
             this._filterDescriptionBox.TabIndex = 3;
             // 
             // _btnFilterReset
             // 
             this._btnFilterReset.Dock = System.Windows.Forms.DockStyle.Fill;
-            this._btnFilterReset.Location = new System.Drawing.Point(575, 3);
+            this._btnFilterReset.Location = new System.Drawing.Point(574, 3);
             this._btnFilterReset.Name = "_btnFilterReset";
             this._btnFilterReset.Size = new System.Drawing.Size(26, 28);
             this._btnFilterReset.TabIndex = 4;
@@ -399,7 +399,7 @@ namespace Velum.UI.DocumentTemplates
             // _btnFilterHelp
             // 
             this._btnFilterHelp.Dock = System.Windows.Forms.DockStyle.Fill;
-            this._btnFilterHelp.Location = new System.Drawing.Point(607, 3);
+            this._btnFilterHelp.Location = new System.Drawing.Point(606, 3);
             this._btnFilterHelp.Name = "_btnFilterHelp";
             this._btnFilterHelp.Size = new System.Drawing.Size(26, 28);
             this._btnFilterHelp.TabIndex = 5;
@@ -411,7 +411,7 @@ namespace Velum.UI.DocumentTemplates
             this._listStatusLabel.Anchor = System.Windows.Forms.AnchorStyles.Left;
             this._listStatusLabel.AutoSize = true;
             this._listStatusLabel.ForeColor = System.Drawing.SystemColors.GrayText;
-            this._listStatusLabel.Location = new System.Drawing.Point(639, 10);
+            this._listStatusLabel.Location = new System.Drawing.Point(638, 10);
             this._listStatusLabel.Name = "_listStatusLabel";
             this._listStatusLabel.Size = new System.Drawing.Size(62, 13);
             this._listStatusLabel.TabIndex = 6;
@@ -870,7 +870,7 @@ namespace Velum.UI.DocumentTemplates
             this._btnCancel.TabIndex = 1;
             this._btnCancel.Text = "Отмена";
             this._btnCancel.UseVisualStyleBackColor = true;
-            //
+            // 
             // VelumTemplateSelectorForm
             // 
             this.AutoScaleDimensions = new System.Drawing.SizeF(6F, 13F);

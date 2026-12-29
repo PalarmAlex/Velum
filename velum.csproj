@@ -613,6 +613,13 @@
     <Compile Include="Common\DocumentTemplates\VelumTemplateCatalogRules.cs" />
     <Compile Include="Common\DocumentTemplates\VelumTemplateUnitsRules.cs" />
     <Compile Include="Common\DocumentTemplates\VelumTemplateParameterSyncHelper.cs" />
+    <Compile Include="Common\DocumentTemplates\VelumTemplateParameterCodes.cs" />
+    <Compile Include="Common\DocumentTemplates\VelumTemplateParameterNameForm.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="Common\DocumentTemplates\VelumTemplateParameterNameForm.Designer.cs">
+      <DependentUpon>VelumTemplateParameterNameForm.cs</DependentUpon>
+    </Compile>
     <Compile Include="Common\DocumentTemplates\VelumDocumentTemplateStore.cs" />
     <Compile Include="Common\DocumentTemplates\VelumDocumentTemplateCatalogLoader.cs" />
     <Compile Include="Common\DocumentTemplates\VelumTemplateDocumentFactory.cs" />
@@ -662,6 +669,9 @@
     </EmbeddedResource>
     <EmbeddedResource Include="Common\DocumentTemplates\VelumTemplateSelectorForm.resx">
       <DependentUpon>VelumTemplateSelectorForm.cs</DependentUpon>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Common\DocumentTemplates\VelumTemplateParameterNameForm.resx">
+      <DependentUpon>VelumTemplateParameterNameForm.cs</DependentUpon>
     </EmbeddedResource>
     <EmbeddedResource Include="Common\TechRequirements\VelumTechRequirementsInputForm.resx">
       <DependentUpon>VelumTechRequirementsInputForm.cs</DependentUpon>

@@ -792,6 +792,163 @@ namespace Velum.UI.DocumentTemplates
     }
 
     /// <summary>
+    /// Отделяет буквенный код в начале описания параметра от текста:
+    /// <c>Ш: ширина</c> → код <c>Ш</c>, текст <c>ширина</c>.
+    /// Кодом считается последовательность из 1–6 букв (любого алфавита) перед двоеточием;
+    /// пробелы вокруг двоеточия в код не входят.
+    /// </summary>
+    /// <param name="description">Текущее описание параметра.</param>
+    /// <param name="code">Найденный код или пустая строка.</param>
+    /// <param name="text">Текст после двоеточия (или всё описание, если кода нет).</param>
+    /// <returns>true — описание начинается с кода перед <c>:</c>.</returns>
+    internal static bool TrySplitDescriptionCode(
+        string description, out string code, out string text)
+    {
+      code = string.Empty;
+      text = (description ?? string.Empty).Trim();
+
+      int colon = text.IndexOf(':');
+      if (colon <= 0)
+        return false;
+
+      string prefix = text.Substring(0, colon).Trim();
+      if (prefix.Length == 0 || prefix.Length > MaxDescriptionCodeLength)
+        return false;
+
+      foreach (char c in prefix)
+      {
+        if (!char.IsLetter(c))
+          return false;
+      }
+
+      code = prefix;
+      text = text.Substring(colon + 1).Trim();
+      return true;
+    }
+
+    /// <summary>Максимальная длина буквенного кода в описании параметра.</summary>
+    private const int MaxDescriptionCodeLength = 6;
+
+    /// <summary>
+    /// Обновляет текст описания параметра смыслом из справочника, сохраняя буквенный код:
+    /// <c>Ш: ширина</c> + смысл <c>длина</c> → <c>Ш: длина</c>. Если кода в описании нет,
+    /// описание заменяется смыслом целиком.
+    /// </summary>
+    /// <param name="description">Текущее описание параметра (может быть пустым).</param>
+    /// <param name="meaning">Новый смысл из справочника кодов.</param>
+    /// <returns>Описание с сохранённым кодом либо просто <paramref name="meaning"/>.</returns>
+    internal static string ApplyMeaningToDescription(string description, string meaning)
+    {
+      string value = (meaning ?? string.Empty).Trim();
+
+      string code;
+      string text;
+      if (TrySplitDescriptionCode(description, out code, out text))
+        return code + ": " + value;
+
+      return value;
+    }
+
+    /// <summary>
+    /// Собирает имя параметра из выбранных кодов: непустые коды склеиваются
+    /// через <c>_</c> в порядке следования (см. соглашение об именах параметров).
+    /// </summary>
+    /// <param name="codes">Коды из списков формы (пустые/пробельные элементы пропускаются).</param>
+    /// <returns>Имя вида <c>len</c>, <c>len_lnk</c> или <c>len_lnk_top</c> (пустая строка — кодов нет).</returns>
+    internal static string BuildParameterNameFromCodes(IEnumerable<string> codes)
+    {
+      var parts = new List<string>();
+      if (codes != null)
+      {
+        foreach (string code in codes)
+        {
+          string value = (code ?? string.Empty).Trim();
+          if (value.Length == 0)
+            continue;
+          parts.Add(value);
+        }
+      }
+
+      return string.Join("_", parts);
+    }
+
+    /// <summary>
+    /// Собирает описание параметра из смыслов, соответствующих выбранным кодам:
+    /// непустые смыслы склеиваются через пробел в том же порядке.
+    /// </summary>
+    /// <param name="codes">Выбранные коды (в том же порядке, что и при сборке имени).</param>
+    /// <param name="meaningsByCode">Справочник «код → смысл» (<see cref="VelumTemplateParameterCodes"/>).</param>
+    /// <returns>Описание вида <c>длина слева</c> (пустая строка — смыслов нет).</returns>
+    internal static string BuildParameterDescriptionFromCodes(
+        IEnumerable<string> codes, IDictionary<string, string> meaningsByCode)
+    {
+      var parts = new List<string>();
+      if (codes != null && meaningsByCode != null)
+      {
+        foreach (string code in codes)
+        {
+          string key = (code ?? string.Empty).Trim();
+          if (key.Length == 0)
+            continue;
+
+          string meaning;
+          if (!meaningsByCode.TryGetValue(key, out meaning))
+            continue;
+
+          string value = (meaning ?? string.Empty).Trim();
+          if (value.Length == 0)
+            continue;
+          parts.Add(value);
+        }
+      }
+
+      return string.Join(" ", parts);
+    }
+
+    /// <summary>
+    /// Проверяет уникальность нового полного имени параметра среди имён других параметров.
+    /// Сравнение — по нормализованному имени (<see cref="NormalizeDimensionName"/>)
+    /// без учёта регистра; пустое имя недопустимо.
+    /// </summary>
+    /// <param name="newName">Новое полное имя параметра (например <c>len_lnk@Эскиз1</c>).</param>
+    /// <param name="otherNames">Полные имена других параметров шаблона (редактируемый исключён).</param>
+    /// <param name="error">Сообщение о коллизии или <c>null</c>.</param>
+    /// <returns>true — имя свободно.</returns>
+    internal static bool TryValidateParameterNameUnique(
+        string newName, IEnumerable<string> otherNames, out string error)
+    {
+      error = null;
+
+      string value = (newName ?? string.Empty).Trim();
+      if (value.Length == 0)
+      {
+        error = "Имя параметра не может быть пустым.";
+        return false;
+      }
+
+      string key = NormalizeDimensionName(value);
+
+      if (otherNames != null)
+      {
+        foreach (string other in otherNames)
+        {
+          string candidate = (other ?? string.Empty).Trim();
+          if (candidate.Length == 0)
+            continue;
+
+          if (!string.Equals(NormalizeDimensionName(candidate), key, StringComparison.OrdinalIgnoreCase))
+            continue;
+
+          error = "Параметр с именем «" + candidate + "» уже есть в шаблоне. "
+              + "Полное имя параметра должно быть уникальным.";
+          return false;
+        }
+      }
+
+      return true;
+    }
+
+    /// <summary>
     /// Имя временного каталога, в который <c>VelumTemplateDocumentFactory</c> сохраняет
     /// деталь-шаблон перед вставкой в сборку как виртуальной.
     /// </summary>

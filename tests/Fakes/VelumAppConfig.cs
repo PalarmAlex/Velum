@@ -54,6 +54,17 @@ namespace Velum.Configuration
       get => GetIntSetting("BomDiffScanPeriodPulses", 3);
     }
 
+    /// <summary>Каталог шаблонов (%ProgramData%\VELUM\Templates по умолчанию в основном проекте).</summary>
+    internal static string TemplatesFolderPath =>
+        GetSetting("TemplatesFolderPath", string.Empty);
+
+    private static string GetSetting(string key, string defaultValue)
+    {
+      if (_settings.TryGetValue(key, out object val))
+        return Convert.ToString(val);
+      return defaultValue;
+    }
+
     internal static void SetSetting(string key, string value)
     {
       _settings[key] = value;

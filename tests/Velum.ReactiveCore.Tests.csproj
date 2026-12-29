@@ -7,6 +7,9 @@
     <RollForward>Major</RollForward>
     <LangVersion>latest</LangVersion>
     <Nullable>disable</Nullable>
+    <!-- Чистые классы, линкуемые из основного проекта, различают сборку в тестах
+        define-константой (см. VelumTemplateParameterCodes: без IO-проверок путей). -->
+    <DefineConstants>$(DefineConstants);VELUM_TESTS</DefineConstants>
     <ImplicitUsings>disable</ImplicitUsings>
     <IsPackable>false</IsPackable>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
@@ -74,6 +77,7 @@
     <Compile Include="..\Common\DocumentTemplates\VelumDocumentTemplateModels.cs" Link="src\VelumDocumentTemplateModels.cs" />
     <Compile Include="..\Common\DocumentTemplates\VelumTemplateCatalogModels.cs" Link="src\VelumTemplateCatalogModels.cs" />
     <Compile Include="..\Common\DocumentTemplates\VelumTemplateCatalogRules.cs" Link="src\VelumTemplateCatalogRules.cs" />
+    <Compile Include="..\Common\DocumentTemplates\VelumTemplateParameterCodes.cs" Link="src\VelumTemplateParameterCodes.cs" />
     <Compile Include="..\Common\DocumentTemplates\VelumTemplateUnitsRules.cs" Link="src\VelumTemplateUnitsRules.cs" />
   </ItemGroup>
 

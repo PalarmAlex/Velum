@@ -569,4 +569,147 @@ public sealed class VelumTemplateCatalogRulesTests
   {
     Assert.Equal(expected, VelumTemplateCatalogRules.IsTemporaryTemplatePartPath(path, tempRoot));
   }
+
+  // ── Имя параметра по кодам справочника (контекстное меню таблицы параметров) ──
+
+  /// <summary>
+  /// Имя параметра собирается из выбранных кодов через <c>_</c>: часть можно не выбирать
+  /// ни в одном из трёх списков, выбрать в одном, двух или трёх.
+  /// </summary>
+  [Theory]
+  [InlineData(new[] { "len", "", "" }, "len")]
+  [InlineData(new[] { "len", "lnk", "" }, "len_lnk")]
+  [InlineData(new[] { "len", "lnk", "top" }, "len_lnk_top")]
+  [InlineData(new[] { "", "lnk", "" }, "lnk")]
+  [InlineData(new[] { "", "", "" }, "")]
+  [InlineData(null, "")]
+  public void BuildParameterNameFromCodes_СклеиваетКодыЧерезПодчёркивание(
+      string[] codes, string expected)
+  {
+    Assert.Equal(expected, VelumTemplateCatalogRules.BuildParameterNameFromCodes(codes));
+  }
+
+  /// <summary>
+  /// Описание параметра — смыслы выбранных кодов через пробел; коды без записи
+  /// в справочнике и пустые части пропускаются.
+  /// </summary>
+  [Fact]
+  public void BuildParameterDescriptionFromCodes_СклеиваетСмыслыЧерезПробел()
+  {
+    var meanings = new Dictionary<string, string>(System.StringComparer.OrdinalIgnoreCase)
+    {
+      { "len", "длина" },
+      { "lnk", "слева" },
+      { "thk", "толщина" }
+    };
+
+    Assert.Equal("длина слева",
+        VelumTemplateCatalogRules.BuildParameterDescriptionFromCodes(
+            new[] { "len", "lnk", "" }, meanings));
+    Assert.Equal("толщина",
+        VelumTemplateCatalogRules.BuildParameterDescriptionFromCodes(
+            new[] { "thk", "", "" }, meanings));
+    Assert.Equal(string.Empty,
+        VelumTemplateCatalogRules.BuildParameterDescriptionFromCodes(
+            new[] { "???", "", "" }, meanings));
+    Assert.Equal(string.Empty,
+        VelumTemplateCatalogRules.BuildParameterDescriptionFromCodes(
+            new string[0], meanings));
+  }
+
+  /// <summary>
+  /// Полное имя параметра в шаблоне должно быть уникальным: коллизия (в том числе
+  /// без учёта регистра и при другом суффиксе фичи) блокирует применение имени.
+  /// Список <paramref name="others"/> — имена других параметров (редактируемое исключено).
+  /// </summary>
+  [Theory]
+  [InlineData("len_lnk@Эскиз1", new[] { "len_lnk@Эскиз1" }, false)]
+  [InlineData("LEN_LNK@Эскиз1", new[] { "len_lnk@Эскиз1" }, false)]
+  [InlineData("len_lnk@Эскиз2", new[] { "len_lnk@Эскиз1" }, true)]
+  [InlineData("wid@Эскиз1", new[] { "len_lnk@Эскиз1" }, true)]
+  [InlineData("len_lnk@Эскиз1", new string[0], true)]
+  [InlineData("", new[] { "len_lnk@Эскиз1" }, false)]
+  public void TryValidateParameterNameUnique_ПроверяетУникальностьПолногоИмени(
+      string newName, string[] others, bool expected)
+  {
+    string error;
+    bool ok = VelumTemplateCatalogRules.TryValidateParameterNameUnique(
+        newName, others, out error);
+
+    Assert.Equal(expected, ok);
+    if (!expected)
+      Assert.False(string.IsNullOrEmpty(error));
+  }
+
+  /// <summary>
+  /// Буквенный код в описании параметра («Ш: ширина») отделяется от текста;
+  /// кодом считается только последовательность букв перед двоеточием.
+  /// </summary>
+  [Theory]
+  [InlineData("Ш: ширина", "Ш", "ширина", true)]
+  [InlineData("Ш:ширина", "Ш", "ширина", true)]
+  [InlineData("Длина: длина кромки", "Длина", "длина кромки", true)]
+  [InlineData("ширина", "", "ширина", false)]
+  [InlineData("", "", "", false)]
+  [InlineData("D1: ширина", "", "D1: ширина", false)]
+  [InlineData("12: ширина", "", "12: ширина", false)]
+  [InlineData("Оченьдлинноеимя: ширина", "", "Оченьдлинноеимя: ширина", false)]
+  public void TrySplitDescriptionCode_ОтделяетБуквенныйКод(
+      string description, string expectedCode, string expectedText, bool expected)
+  {
+    string code;
+    string text;
+    bool ok = VelumTemplateCatalogRules.TrySplitDescriptionCode(description, out code, out text);
+
+    Assert.Equal(expected, ok);
+    Assert.Equal(expectedCode, code);
+    Assert.Equal(expectedText, text);
+  }
+
+  /// <summary>
+  /// Обновление описания по смыслу из справочника сохраняет буквенный код:
+  /// «Ш: ширина» + «длина» → «Ш: длина». Без кода описание заменяется смыслом.
+  /// </summary>
+  [Theory]
+  [InlineData("Ш: ширина", "длина", "Ш: длина")]
+  [InlineData("Ш:ширина", "длина", "Ш: длина")]
+  [InlineData("Ширина", "длина", "длина")]
+  [InlineData("", "длина", "длина")]
+  [InlineData(null, "длина", "длина")]
+  public void ApplyMeaningToDescription_СохраняетБуквенныйКод(
+      string description, string meaning, string expected)
+  {
+    Assert.Equal(expected, VelumTemplateCatalogRules.ApplyMeaningToDescription(description, meaning));
+  }
+
+  /// <summary>
+  /// Разбор JSON справочника кодов: берутся только поля <c>code</c> и <c>meaning</c>,
+  /// ключи — в нижнем регистре; битый или пустой текст не роняет разбор.
+  /// </summary>
+  [Fact]
+  public void ParseСправочникаКодов_БерётТолькоCodeИMeaning()
+  {
+    const string json = "[{ \"code\": \"THK\", \"meaning\": \"толщина\", \"note\": \"аналог s\" }," +
+                        " { \"code\": \"len\", \"meaning\": \"длина\" }]";
+    var codes = new Dictionary<string, string>(System.StringComparer.OrdinalIgnoreCase);
+
+    VelumTemplateParameterCodes.Parse(json, codes);
+
+    Assert.Equal(2, codes.Count);
+    Assert.Equal("толщина", codes["thk"]);
+    Assert.Equal("длина", codes["len"]);
+  }
+
+  /// <summary>Пустой и битый текст справочника дают пустой результат без исключения.</summary>
+  [Theory]
+  [InlineData("")]
+  [InlineData("   ")]
+  [InlineData("не json")]
+  [InlineData("[{ \"code\": \"len\" }]")]
+  public void ParseСправочникаКодов_ПустойИлиБитыйТекст(string json)
+  {
+    var codes = new Dictionary<string, string>(System.StringComparer.OrdinalIgnoreCase);
+    VelumTemplateParameterCodes.Parse(json, codes);
+    Assert.Empty(codes);
+  }
 }
