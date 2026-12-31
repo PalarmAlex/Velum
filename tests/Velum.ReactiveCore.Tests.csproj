@@ -78,6 +78,8 @@
     <Compile Include="..\Common\DocumentTemplates\VelumTemplateCatalogModels.cs" Link="src\VelumTemplateCatalogModels.cs" />
     <Compile Include="..\Common\DocumentTemplates\VelumTemplateCatalogRules.cs" Link="src\VelumTemplateCatalogRules.cs" />
     <Compile Include="..\Common\DocumentTemplates\VelumTemplateParameterCodes.cs" Link="src\VelumTemplateParameterCodes.cs" />
+    <Compile Include="..\Common\DocumentTemplates\VelumTemplateTokenRepository.cs" Link="src\VelumTemplateTokenRepository.cs" />
+    <Compile Include="..\Common\DocumentTemplates\VelumTemplateTokenCatalog.cs" Link="src\VelumTemplateTokenCatalog.cs" />
     <Compile Include="..\Common\DocumentTemplates\VelumTemplateUnitsRules.cs" Link="src\VelumTemplateUnitsRules.cs" />
   </ItemGroup>
 

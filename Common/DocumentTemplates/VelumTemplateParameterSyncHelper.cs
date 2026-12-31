@@ -259,6 +259,11 @@ namespace Velum.UI.DocumentTemplates
         // Единицы длины документа (для SetParameterValue).
         int lengthUnit = ReadLengthUnit(templateDoc);
 
+        // Переименования параметров карточки, чьих имён в файле шаблона нет:
+        // старые имена файлов «D1@Эскиз1» ищутся по значению параметра (баг 3).
+        var fileNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        CollectFileDimensionNames(templateDoc, fileNames);
+
         // Применяем параметры к документу.
         foreach (VelumTemplateParameter param in parameters)
         {
@@ -267,6 +272,16 @@ namespace Velum.UI.DocumentTemplates
           string name = param.NameTrimmed;
           if (name.Length == 0)
             continue;
+
+          // Имя параметра разобрано по справочнику токенов, но в файле шаблона такого
+          // размера нет — значит, это переименование прежнего «D1@…»: переименовываем
+          // размер в файле и записываем значение под новым именем.
+          if (!fileNames.Contains(VelumTemplateCatalogRules.NormalizeDimensionName(name))
+              && TryRenameParameterToTemplateFile(templateDoc, param, name, lengthUnit, out string renameError))
+          {
+            written++;
+            continue;
+          }
 
           string value = (param.DefaultValue ?? string.Empty).Trim();
           string type = VelumTemplateCatalogRules.NormalizeParameterType(param.Type);
@@ -1053,6 +1068,206 @@ namespace Velum.UI.DocumentTemplates
       {
         return null;
       }
+    }
+
+    /// <summary>
+    /// Собирает нормализованные полные имена всех размеров, доступных в документе
+    /// (размеры эскизов через <c>GetFirstDisplayDimension</c>/<c>GetNextDisplayDimension</c>
+    /// и D-размеры фич листового металла <c>D1..D40@&lt;фича&gt;</c> через <c>doc.Parameter</c>).
+    /// Нужен для отличия «имя уже есть в файле» от «имя переименовано в карточке» (баг 3).
+    /// </summary>
+    /// <param name="doc">Документ шаблона.</param>
+    /// <param name="names">Множество имён (регистронезависимое сравнение).</param>
+    [HandleProcessCorruptedStateExceptions]
+    [SecurityCritical]
+    private static void CollectFileDimensionNames(ModelDoc2 doc, HashSet<string> names)
+    {
+      if (doc == null || names == null)
+        return;
+
+      // Источник 1: размеры эскизов (DisplayDimension) — тот же обход, что и при чтении параметров.
+      try
+      {
+        Feature feature = doc.FirstFeature() as Feature;
+        while (feature != null)
+        {
+          try
+          {
+            DisplayDimension dispDim = feature.GetFirstDisplayDimension() as DisplayDimension;
+            while (dispDim != null)
+            {
+              try
+              {
+                Dimension dim = dispDim.GetDimension() as Dimension;
+                if (dim != null)
+                {
+                  string dimName = ReadDimensionFullName(dim);
+                  if (!string.IsNullOrEmpty(dimName))
+                    names.Add(dimName);
+                }
+              }
+              catch { /* размер может быть недоступен */ }
+
+              object current = dispDim;
+              dispDim = feature.GetNextDisplayDimension(current) as DisplayDimension;
+            }
+          }
+          catch { /* не все фичи поддерживают DisplayDimension */ }
+
+          try { feature = feature.GetNextFeature() as Feature; }
+          catch { break; }
+        }
+      }
+      catch (Exception ex)
+      {
+        Logger.Warning("Velum template parameter sync: ошибка перебора размеров для переименования — " + ex.Message);
+      }
+
+      // Источник 2: D-размеры фич листового металла (в графике не показываются).
+      try
+      {
+        Feature feature = doc.FirstFeature() as Feature;
+        while (feature != null)
+        {
+          try
+          {
+            if (IsSheetMetalFeatureType(ReadFeatureTypeName(feature)))
+            {
+              string featureName = ReadFeatureName(feature);
+              if (featureName.Length > 0)
+              {
+                for (int n = 1; n <= MaxProbedFeatureDimensions; n++)
+                {
+                  string candidate = "D" + n.ToString(CultureInfo.InvariantCulture) + "@" + featureName;
+                  if (TryReadParameterValueByName(doc, candidate, 0).HasValue)
+                    names.Add(candidate);
+                }
+              }
+            }
+          }
+          catch { /* пропускаем фичу */ }
+
+          try { feature = feature.GetNextFeature() as Feature; }
+          catch { break; }
+        }
+      }
+      catch (Exception ex)
+      {
+        Logger.Warning("Velum template parameter sync: ошибка перебора D-размеров листа для переименования — " + ex.Message);
+      }
+    }
+
+    /// <summary>
+    /// Переименовывает размер в файле шаблона под имя, заданное в карточке (баг 3):
+    /// имя параметра разобрано по грамматике справочника, но в файле такого размера нет —
+    /// значит, в карточке было переименование прежнего «D1@Эскиз1». Старый размер ищется
+    /// по суффиксу фичи и значению параметра (совпадение с точностью 1e-6), переименование
+    /// — через <c>Dimension.SetName</c> (член подтверждён в PIA), после чего значение
+    /// карточки записывается под новым именем.
+    /// </summary>
+    /// <param name="doc">Документ шаблона.</param>
+    /// <param name="param">Параметр карточки с новым именем.</param>
+    /// <param name="name">Новое нормализованное имя параметра.</param>
+    /// <param name="lengthUnit">Единица длины документа.</param>
+    /// <param name="error">Сообщение об ошибке или <c>null</c> при успехе.</param>
+    /// <returns>true — размер переименован и значение записано.</returns>
+    [HandleProcessCorruptedStateExceptions]
+    [SecurityCritical]
+    private static bool TryRenameParameterToTemplateFile(
+        ModelDoc2 doc, VelumTemplateParameter param, string name, int lengthUnit, out string error)
+    {
+      error = null;
+      if (doc == null || param == null)
+        return false;
+
+      // Имя должно разбираться по грамматике справочника — иначе это не переименование,
+      // а новое имя, которое в файле быть не обязано (легаси «D1@…» переименованию не подлежит).
+      List<string> codes;
+      VelumTemplateTokenRepository repository = VelumTemplateTokenCatalog.GetRepository();
+      if (!repository.IsLoaded
+          || !VelumTemplateCatalogRules.TryParseParameterName(name, repository, out codes)
+          || codes.Count == 0)
+        return false;
+
+      // Числовое значение параметра — для поиска старого размера по совпадению значения.
+      double numberValue;
+      if (!double.TryParse((param.DefaultValue ?? string.Empty).Trim(),
+              NumberStyles.Float, CultureInfo.InvariantCulture, out numberValue))
+        return false;
+
+      // Суффикс фичи «@Эскиз1» сохраняется: новое имя = новое код-имя + прежний суффикс.
+      string featureSuffix;
+      string oldNamePart;
+      VelumTemplateCatalogRules.TrySplitDimensionName(name, out oldNamePart, out featureSuffix);
+      if (featureSuffix.Length == 0)
+        return false;
+
+      Dimension dim = FindDimensionByValue(doc, featureSuffix, numberValue);
+      if (dim == null)
+        return false;
+
+      string oldName = ReadDimensionFullName(dim);
+      string newName = name;
+
+      // SetName нет в типизированном Dimension PIA (Xarial.XCad 0.8.1) — вызываем
+      // через InvokeMember (E121: dynamic/InvokeMember вместо типизированного члена).
+      object setNameRes;
+      if (!TryInvokeCom(dim, "SetName", new object[] { newName }, out setNameRes))
+      {
+        error = "Не удалось переименовать размер «" + oldName + "» в «" + newName
+            + "»: SetName не выполнен (см. журнал).";
+        return false;
+      }
+
+      Logger.Info("Velum template parameter sync: размер переименован «" + oldName
+          + "» → «" + newName + "»");
+
+      // Значение карточки записывается под новым именем (обычные пути записи).
+      string applyError;
+      if (!TryApplyParameterToDocument(doc, newName,
+              numberValue.ToString(CultureInfo.InvariantCulture), "number", lengthUnit, out applyError))
+      {
+        error = "Размер переименован в «" + newName + "», но значение не записано: " + applyError;
+        return false;
+      }
+
+      return true;
+    }
+
+    /// <summary>
+    /// Ищет в документе размер фичи <c>&lt;суффикс&gt;</c> (например <c>@Эскиз1</c>)
+    /// с заданным значением: перебирает D-номера <c>D1..D40</c> этого фичи, сравнивает
+    /// прочитанное значение с целевым (допуск 1e-6 — значения приходят из той же карточки).
+    /// </summary>
+    /// <param name="doc">Документ шаблона.</param>
+    /// <param name="featureSuffix">Суффикс имени после <c>@</c> вместе с <c>@</c>.</param>
+    /// <param name="targetValue">Целевое значение (единицы карточки).</param>
+    /// <returns>Найденный размер или <c>null</c>.</returns>
+    [HandleProcessCorruptedStateExceptions]
+    [SecurityCritical]
+    private static Dimension FindDimensionByValue(ModelDoc2 doc, string featureSuffix, double targetValue)
+    {
+      if (doc == null || string.IsNullOrEmpty(featureSuffix))
+        return null;
+
+      int lengthUnit = ReadLengthUnit(doc);
+      for (int n = 1; n <= MaxProbedFeatureDimensions; n++)
+      {
+        string candidate = "D" + n.ToString(CultureInfo.InvariantCulture) + featureSuffix;
+        try
+        {
+          Dimension dim = doc.Parameter(candidate) as Dimension;
+          if (dim == null)
+            continue;
+
+          double? value = TryReadDimensionValue(doc, dim, candidate, lengthUnit);
+          if (value.HasValue && Math.Abs(value.Value - targetValue) <= 1e-6)
+            return dim;
+        }
+        catch { /* размер с таким номером нет */ }
+      }
+
+      return null;
     }
 
     /// <summary>

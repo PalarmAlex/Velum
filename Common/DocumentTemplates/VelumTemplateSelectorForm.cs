@@ -54,6 +54,14 @@ namespace Velum.UI.DocumentTemplates
     /// <summary>Идентификатор каталога, выбранный в редакторе.</summary>
     private int _editorFolderId;
 
+    /// <summary>
+    /// Отклонённые оператором предложения миграции описаний: ключ — <c>templateId|имя|описание</c>.
+    /// Отказ («Нет») запоминается на время жизни формы, чтобы окно миграции не всплывало
+    /// при каждом повторном открытии той же карточки (баг 2).
+    /// </summary>
+    private readonly HashSet<string> _declinedDescriptionMigrations =
+        new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
     /// <summary>Выбранный шаблон (<c>null</c> при отмене).</summary>
     internal VelumDocumentTemplateEntry SelectedTemplate { get; private set; }
 
@@ -1102,8 +1110,10 @@ namespace Velum.UI.DocumentTemplates
         {
           if (param == null || param.NameTrimmed.Length == 0)
             continue;
-          copy.Parameters.Add(new VelumTemplateParameter(
-              param.NameTrimmed, param.DescriptionTrimmed, param.Type, param.DefaultValue ?? string.Empty));
+          var copied = new VelumTemplateParameter(
+              param.NameTrimmed, param.DescriptionTrimmed, param.Type, param.DefaultValue ?? string.Empty);
+          copied.NotParsed = param.NotParsed;
+          copy.Parameters.Add(copied);
         }
       }
 
@@ -1631,6 +1641,86 @@ namespace Velum.UI.DocumentTemplates
       _cardImageBox.Text = entry.ImageFile ?? string.Empty;
 
       PopulateGridFromEntry(entry);
+
+      // Миграция описаний по предложению: для параметров со смыслом из справочника
+      // описания вида «П1: полка 1» предлагается замена на «П1: смысл». Решение —
+      // за конструктором (batch-режим не делаем, одна попытка на открытие шаблона).
+      if (_isAdmin)
+        OfferDescriptionMigration(entry);
+    }
+
+    /// <summary>
+    /// Предлагает конструктору миграцию описаний параметров: для каждого параметра,
+    /// чьё имя разбирается по справочнику токенов и описание отличается от описания,
+    /// собранного из смыслов ВСЕХ токенов имени, показывается предложение замены.
+    /// Принятые описания применяются к таблице; в каталог запись выполняется при «Сохранить».
+    /// Отказ («Нет») запоминается в <see cref="_declinedDescriptionMigrations"/>: при
+    /// повторном открытии той же карточки с тем же набором параметров окно не всплывает.
+    /// </summary>
+    /// <param name="entry">Открываемая карточка шаблона.</param>
+    private void OfferDescriptionMigration(VelumDocumentTemplateEntry entry)
+    {
+      if (entry == null || entry.Parameters == null || entry.Parameters.Count == 0)
+        return;
+
+      var suggestions = BuildDescriptionMigrationSuggestions(entry);
+      if (suggestions.Count == 0)
+        return;
+
+      var lines = new List<string>();
+      foreach (KeyValuePair<VelumTemplateParameter, string> pair in suggestions)
+        lines.Add("«" + pair.Key.NameTrimmed + "»: «" + pair.Key.DescriptionTrimmed
+            + "» → «" + pair.Value + "»");
+
+      DialogResult choice = MessageBox.Show(this,
+          "Для параметров этого шаблона описания не соответствуют кодам справочника.\n\n"
+          + string.Join(System.Environment.NewLine, lines)
+          + System.Environment.NewLine + System.Environment.NewLine
+          + "Заменить описания на «код: смысл» из справочника?",
+          "Параметры шаблона", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+      if (choice != DialogResult.Yes)
+      {
+        // Отказ запоминается: ключ включает идентификатор шаблона, имя и текущее описание
+        // параметра — повторное открытие той же карточки окном больше не накрывается.
+        foreach (KeyValuePair<VelumTemplateParameter, string> pair in suggestions)
+          _declinedDescriptionMigrations.Add(DescriptionMigrationKey(entry, pair.Key));
+        return;
+      }
+
+      // Применяем принятые описания к строкам таблицы (в каталог — при «Сохранить»).
+      foreach (KeyValuePair<VelumTemplateParameter, string> pair in suggestions)
+      {
+        foreach (DataGridViewRow row in _paramsGrid.Rows)
+        {
+          if (row.IsNewRow)
+            continue;
+          string name = Convert.ToString(row.Cells["colParamName"].Value ?? string.Empty).Trim();
+          if (!string.Equals(name, pair.Key.NameTrimmed, StringComparison.OrdinalIgnoreCase))
+            continue;
+
+          row.Cells["colParamDescription"].Value = pair.Value;
+          break;
+        }
+      }
+
+      _paramsGrid.Invalidate();
+    }
+
+    /// <summary>
+    /// Ключ отклонённого предложения миграции: идентификатор шаблона + имя и описание параметра.
+    /// Описание в ключе нужно, чтобы после принятой миграции (описание изменилось) новое
+    /// предложение при следующем открытии всё же могло появиться.
+    /// </summary>
+    /// <param name="entry">Карточка шаблона.</param>
+    /// <param name="parameter">Параметр, чьё предложение отклонено.</param>
+    /// <returns>Ключ для <see cref="_declinedDescriptionMigrations"/>.</returns>
+    private static string DescriptionMigrationKey(
+        VelumDocumentTemplateEntry entry, VelumTemplateParameter parameter)
+    {
+      string id = entry != null ? entry.TemplateIdTrimmed : string.Empty;
+      string name = parameter != null ? parameter.NameTrimmed : string.Empty;
+      string description = parameter != null ? parameter.DescriptionTrimmed : string.Empty;
+      return id + "|" + name + "|" + description;
     }
 
     /// <summary>Очищает все поля редактора.</summary>
@@ -1650,6 +1740,8 @@ namespace Velum.UI.DocumentTemplates
     /// <remarks>
     /// Столбец «Тип» из таблицы убран: в шаблоне хранятся только геометрические параметры,
     /// а они всегда числовые, поэтому отдельная колонка для типа избыточна.
+    /// Имена, не разбираемые по справочнику токенов, помечаются статусом «не парсится»
+    /// (подсказка в ячейке имени) — это статус реестра, а не ошибка.
     /// </remarks>
     private void PopulateGridFromEntry(VelumDocumentTemplateEntry entry)
     {
@@ -1661,7 +1753,32 @@ namespace Velum.UI.DocumentTemplates
         if (param == null || param.NameTrimmed.Length == 0)
           continue;
         _paramsGrid.Rows.Add(param.NameTrimmed, param.DescriptionTrimmed, param.DefaultValue ?? string.Empty);
+        ApplyNotParsedStatus(_paramsGrid.Rows[_paramsGrid.Rows.Count - 1], param.NameTrimmed);
       }
+    }
+
+    /// <summary>Метка строки таблицы параметров со статусом «имя не парсится» (в <c>row.Tag</c>).</summary>
+    private const string NotParsedTag = "notParsed";
+
+    /// <summary>
+    /// Помечает строку таблицы статусом «имя не разбирается по справочнику токенов»:
+    /// подсказка в ячейке имени и метка в <c>row.Tag</c> (легаси-имя работает как есть,
+    /// нормализация — при перерегистрации через редактор имени).
+    /// </summary>
+    /// <param name="row">Строка таблицы параметров.</param>
+    /// <param name="name">Имя параметра (полное, с суффиксом <c>@фича</c>).</param>
+    private void ApplyNotParsedStatus(DataGridViewRow row, string name)
+    {
+      if (row == null)
+        return;
+
+      List<string> codes;
+      bool parsed = VelumTemplateCatalogRules.TryParseParameterName(
+          name, VelumTemplateTokenCatalog.GetRepository(), out codes);
+      row.Tag = parsed ? null : NotParsedTag;
+      row.Cells["colParamName"].ToolTipText = parsed
+          ? "Имя разбирается по справочнику токенов."
+          : "Имя не разбирается по справочнику токенов — перерегистрируйте через «Редактировать параметр».";
     }
 
     /// <summary>
@@ -1790,6 +1907,11 @@ namespace Velum.UI.DocumentTemplates
 
         row.Cells["colParamName"].Value = form.ParameterName + NameSuffix(currentName);
         row.Cells["colParamDescription"].Value = form.ParameterDescription;
+
+        // Перерегистрация имени: статус «не парсится» снимается (имя собрано из кодов
+        // справочника, значит разбирается по грамматике).
+        ApplyNotParsedStatus(row, form.ParameterName + NameSuffix(currentName));
+
         _paramsGrid.CurrentCell = row.Cells["colParamName"];
         _paramsGrid.Invalidate();
       }
@@ -2043,10 +2165,8 @@ namespace Velum.UI.DocumentTemplates
       List<VelumTemplateParameter> merged =
           MergeParametersWithFile(cardParams, fileParams, out removed, out added);
 
-      // Подставляем «Смысл» из справочника в описание параметров, чей префикс совпадает.
-      ApplyCodeMeaningToDescriptions(merged);
-
-      // Показываем результат в таблице и сохраняем в каталог.
+      // Показываем результат в таблице и сохраняем в каталог. Описания не перезаписываются
+      // автоматически: смысл из справочника — только отображение (миграция — по предложению).
       PopulateGridMerged(merged);
 
       VelumDocumentTemplateEntry updated = BuildEntryFromEditor();
@@ -2123,8 +2243,10 @@ namespace Velum.UI.DocumentTemplates
         string key = VelumTemplateCatalogRules.NormalizeDimensionName(fp.NameTrimmed);
         if (keptNames.Contains(key))
           continue;
-        merged.Add(new VelumTemplateParameter(
-            key, fp.DescriptionTrimmed, VelumTemplateCatalogRules.NumberType, fp.DefaultValue ?? string.Empty));
+        var addedParam = new VelumTemplateParameter(
+            key, fp.DescriptionTrimmed, VelumTemplateCatalogRules.NumberType, fp.DefaultValue ?? string.Empty);
+        addedParam.NotParsed = fp.NotParsed;
+        merged.Add(addedParam);
         keptNames.Add(key);
         added++;
       }
@@ -2143,6 +2265,7 @@ namespace Velum.UI.DocumentTemplates
         if (param == null || param.NameTrimmed.Length == 0)
           continue;
         _paramsGrid.Rows.Add(param.NameTrimmed, param.DescriptionTrimmed, param.DefaultValue ?? string.Empty);
+        ApplyNotParsedStatus(_paramsGrid.Rows[_paramsGrid.Rows.Count - 1], param.NameTrimmed);
       }
     }
 
@@ -2240,7 +2363,9 @@ namespace Velum.UI.DocumentTemplates
         // Тип всегда числовой (геометрические параметры); столбец «Тип» из таблицы убран.
         string ptype = VelumTemplateCatalogRules.NumberType;
         string pval = Convert.ToString(row.Cells["colParamValue"].Value ?? string.Empty);
-        list.Add(new VelumTemplateParameter(pname, pdesc, ptype, pval));
+        var parameter = new VelumTemplateParameter(pname, pdesc, ptype, pval);
+        parameter.NotParsed = row.Tag is string && (string)row.Tag == NotParsedTag;
+        list.Add(parameter);
       }
       return list;
     }
@@ -2385,7 +2510,9 @@ namespace Velum.UI.DocumentTemplates
         // Тип всегда числовой (геометрические параметры); столбец «Тип» из таблицы убран.
         string ptype = VelumTemplateCatalogRules.NumberType;
         string pval = Convert.ToString(row.Cells["colParamValue"].Value ?? string.Empty);
-        entry.Parameters.Add(new VelumTemplateParameter(pname, pdesc, ptype, pval));
+        var parameter = new VelumTemplateParameter(pname, pdesc, ptype, pval);
+        parameter.NotParsed = row.Tag is string && (string)row.Tag == NotParsedTag;
+        entry.Parameters.Add(parameter);
       }
 
       return entry;
@@ -2526,36 +2653,42 @@ namespace Velum.UI.DocumentTemplates
     }
 
     /// <summary>
-    /// Подставляет «Смысл» из справочника кодов параметров в поле Description
-    /// тех параметров, чьё имя (префикс до первого подчёркивания) совпадает с кодом.
+    /// Формирует предложения миграции описаний: для каждого параметра, чьё имя разбирается
+    /// по справочнику токенов и описание отличается от описания, собранного из смыслов ВСЕХ
+    /// токенов имени (для <c>dia_in</c> — «диаметр внутренний», а не «диаметр» по одному коду).
+    /// Отклонённые оператором предложения (<see cref="_declinedDescriptionMigrations"/>)
+    /// пропускаются. Решение принимает конструктор.
     /// </summary>
-    private static void ApplyCodeMeaningToDescriptions(List<VelumTemplateParameter> parameters)
+    /// <param name="entry">Карточка шаблона (источник — таблица параметров).</param>
+    /// <returns>Список пар «параметр → предлагаемое описание» (пусто — миграция не нужна).</returns>
+    private List<KeyValuePair<VelumTemplateParameter, string>> BuildDescriptionMigrationSuggestions(
+        VelumDocumentTemplateEntry entry)
     {
-      if (parameters == null || parameters.Count == 0)
-        return;
+      var suggestions = new List<KeyValuePair<VelumTemplateParameter, string>>();
+      if (entry == null || entry.Parameters == null || entry.Parameters.Count == 0)
+        return suggestions;
 
-      Dictionary<string, string> codes;
-      if (!VelumTemplateParameterCodes.TryLoad(out codes) || codes.Count == 0)
-        return;
+      VelumTemplateTokenRepository repository = VelumTemplateTokenCatalog.GetRepository();
+      if (!repository.IsLoaded)
+        return suggestions;
 
-      foreach (VelumTemplateParameter p in parameters)
+      foreach (VelumTemplateParameter p in entry.Parameters)
       {
         if (p == null || string.IsNullOrEmpty(p.NameTrimmed))
           continue;
 
-        // 1) Отсекаем часть после @ (имя эскиза/листика).
-        string namePart = p.NameTrimmed.Split('@')[0];
+        if (_declinedDescriptionMigrations.Contains(DescriptionMigrationKey(entry, p)))
+          continue;
 
-        // 2) Отсекаем часть после первого _ (индекс/суффикс).
-        int uIdx = namePart.IndexOf('_');
-        string code = uIdx > 0 ? namePart.Substring(0, uIdx) : namePart;
+        string proposed;
+        if (!VelumTemplateCatalogRules.TryBuildDescriptionMigrationSuggestion(
+                p.NameTrimmed, p.DescriptionTrimmed, repository, out proposed))
+          continue;
 
-        if (codes.TryGetValue(code.ToLowerInvariant(), out string meaning))
-        {
-          // Буквенный код в описании («Ш: ширина») сохраняется — меняется только текст после «:».
-          p.Description = VelumTemplateCatalogRules.ApplyMeaningToDescription(p.Description, meaning);
-        }
+        suggestions.Add(new KeyValuePair<VelumTemplateParameter, string>(p, proposed));
       }
+
+      return suggestions;
     }
 
   }

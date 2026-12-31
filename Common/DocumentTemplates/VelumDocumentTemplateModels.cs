@@ -67,6 +67,13 @@ namespace Velum.UI.DocumentTemplates
     /// <summary>Значение по умолчанию.</summary>
     public string DefaultValue { get; set; }
 
+    /// <summary>
+    /// Имя параметра не разбирается по справочнику токенов (легаси-имя: не укладывается
+    /// в грамматику <c>type → entity → qualifier</c>). Статус, а не ошибка: параметр
+    /// работает как есть; нормализация — при перерегистрации через редактор имени.
+    /// </summary>
+    public bool NotParsed { get; set; }
+
     /// <summary>Имя без обрамлящих пробелов.</summary>
     public string NameTrimmed => (Name ?? string.Empty).Trim();
 

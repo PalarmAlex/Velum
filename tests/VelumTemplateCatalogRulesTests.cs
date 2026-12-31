@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using Velum.UI.DocumentTemplates;
 using Xunit;
 
@@ -683,21 +684,33 @@ public sealed class VelumTemplateCatalogRulesTests
   }
 
   /// <summary>
-  /// Разбор JSON справочника кодов: берутся только поля <c>code</c> и <c>meaning</c>,
-  /// ключи — в нижнем регистре; битый или пустой текст не роняет разбор.
+  /// Разбор JSON-объекта справочника кодов: берутся записи массива <c>tokens</c> с валидным
+  /// <c>code</c>/<c>meaning</c>/<c>kind</c>; битый или пустой текст не роняет разбор
+  /// (возвращается false и ошибка в проблемах загрузки).
   /// </summary>
   [Fact]
-  public void ParseСправочникаКодов_БерётТолькоCodeИMeaning()
+  public void ParseСправочникаКодов_БерётТокеныСKind()
   {
-    const string json = "[{ \"code\": \"THK\", \"meaning\": \"толщина\", \"note\": \"аналог s\" }," +
-                        " { \"code\": \"len\", \"meaning\": \"длина\" }]";
+    const string json = @"{
+      ""version"": ""2026-12-31"",
+      ""conventions"": { ""delimiter"": ""_"" },
+      ""tokens"": [
+        { ""code"": ""thk"", ""meaning"": ""толщина"", ""kind"": ""type"", ""valueType"": ""dimension"", ""note"": ""аналог s"" },
+        { ""code"": ""len"", ""meaning"": ""длина"", ""kind"": ""type"", ""valueType"": ""dimension"" },
+        { ""code"": ""lnk"", ""meaning"": ""слева"", ""kind"": ""qualifier"", ""valueType"": null }
+      ]
+    }";
     var codes = new Dictionary<string, string>(System.StringComparer.OrdinalIgnoreCase);
+    var issues = new List<VelumTemplateCodesIssue>();
 
-    VelumTemplateParameterCodes.Parse(json, codes);
+    bool ok = VelumTemplateParameterCodes.Parse(json, codes, issues);
 
-    Assert.Equal(2, codes.Count);
+    Assert.True(ok);
+    Assert.Equal(3, codes.Count);
     Assert.Equal("толщина", codes["thk"]);
     Assert.Equal("длина", codes["len"]);
+    Assert.Equal("слева", codes["lnk"]);
+    Assert.Empty(issues);
   }
 
   /// <summary>Пустой и битый текст справочника дают пустой результат без исключения.</summary>
@@ -705,11 +718,253 @@ public sealed class VelumTemplateCatalogRulesTests
   [InlineData("")]
   [InlineData("   ")]
   [InlineData("не json")]
-  [InlineData("[{ \"code\": \"len\" }]")]
+  [InlineData(@"{ ""version"": ""1"" }")]
+  [InlineData(@"{ ""version"": ""1"", ""tokens"": [] }")]
   public void ParseСправочникаКодов_ПустойИлиБитыйТекст(string json)
   {
     var codes = new Dictionary<string, string>(System.StringComparer.OrdinalIgnoreCase);
-    VelumTemplateParameterCodes.Parse(json, codes);
+    var issues = new List<VelumTemplateCodesIssue>();
+    VelumTemplateParameterCodes.Parse(json, codes, issues);
     Assert.Empty(codes);
+  }
+
+  /// <summary>
+  /// Старый формат (массив токенов без <c>kind</c>) не поддерживается: разбор возвращает
+  /// false и добавляет ошибку в проблемы загрузки.
+  /// </summary>
+  [Fact]
+  public void ParseСправочникаКодов_СтарыйМассивОтклоняется()
+  {
+    const string json = @"[{ ""code"": ""len"", ""meaning"": ""длина"" }]";
+    var codes = new Dictionary<string, string>(System.StringComparer.OrdinalIgnoreCase);
+    var issues = new List<VelumTemplateCodesIssue>();
+
+    bool ok = VelumTemplateParameterCodes.Parse(json, codes, issues);
+
+    Assert.False(ok);
+    Assert.Empty(codes);
+    Assert.Contains(issues, i => i.Severity == VelumTemplateCodesIssueSeverity.Error);
+  }
+
+  /// <summary>
+  /// Инварианты записи: битые записи отклоняются с предупреждением, остальные работают
+  /// (запись K-фактора со старым kind-дефектом не роняет справочник).
+  /// </summary>
+  [Fact]
+  public void ParseСправочникаКодов_БитыеЗаписиОтклоняютсяСWarning()
+  {
+    const string json = @"{
+      ""tokens"": [
+        { ""code"": ""len"", ""meaning"": ""длина"", ""kind"": ""type"", ""valueType"": ""dimension"" },
+        { ""code"": ""kfa"", ""meaning"": ""K-фактор"", ""kind"": ""type"", ""valueType"": null },
+        { ""code"": ""ang"", ""meaning"": ""угол"", ""kind"": ""qualifier"", ""valueType"": ""dimension"" },
+        { ""code"": ""LEN"", ""meaning"": ""дубликат"", ""kind"": ""type"", ""valueType"": ""dimension"" },
+        { ""code"": ""too_long"", ""meaning"": ""маска"", ""kind"": ""type"", ""valueType"": ""dimension"" },
+        { ""code"": ""num"", ""meaning"": ""количество"", ""kind"": ""unknown_kind"", ""valueType"": ""dimension"" },
+        { ""code"": ""dst"", ""meaning"": ""расстояние"", ""kind"": ""type"" },
+        { ""code"": ""gap"", ""meaning"": ""зазор"", ""kind"": ""type"", ""valueType"": ""mystery"" }
+      ]
+    }";
+    var codes = new Dictionary<string, string>(System.StringComparer.OrdinalIgnoreCase);
+    var issues = new List<VelumTemplateCodesIssue>();
+
+    bool ok = VelumTemplateParameterCodes.Parse(json, codes, issues);
+
+    Assert.True(ok);
+    Assert.Single(codes);
+    Assert.Equal("длина", codes["len"]);
+    int warnings = issues.Where(i => i.Severity == VelumTemplateCodesIssueSeverity.Warning).Count();
+    Assert.Equal(7, warnings);
+  }
+
+  /// <summary>
+  /// Дубликат кода — ошибка загрузки: в справочнике остаётся первая запись,
+  /// вторая отклоняется с указанием обоих смыслов.
+  /// </summary>
+  [Fact]
+  public void ParseСправочникаКодов_ДубликатКодаЕстьОшибка()
+  {
+    const string json = @"{
+      ""tokens"": [
+        { ""code"": ""len"", ""meaning"": ""длина"", ""kind"": ""type"", ""valueType"": ""dimension"" },
+        { ""code"": ""len"", ""meaning"": ""длина окружности"", ""kind"": ""type"", ""valueType"": ""dimension"" }
+      ]
+    }";
+    var codes = new Dictionary<string, string>(System.StringComparer.OrdinalIgnoreCase);
+    var issues = new List<VelumTemplateCodesIssue>();
+
+    bool ok = VelumTemplateParameterCodes.Parse(json, codes, issues);
+
+    Assert.True(ok);
+    Assert.Single(codes);
+    Assert.Equal("длина", codes["len"]);
+    var error = Assert.Single(issues, i => i.Severity == VelumTemplateCodesIssueSeverity.Error);
+    Assert.Contains("длина", error.Message);
+    Assert.Contains("длина окружности", error.Message);
+  }
+
+  /// <summary>
+  /// Дубликат смысла — предупреждение: оба кода в справочнике, но второй недостижим
+  /// из поиска по смыслу.
+  /// </summary>
+  [Fact]
+  public void ParseСправочникаКодов_ДубликатСмыслаЕстьWarning()
+  {
+    const string json = @"{
+      ""tokens"": [
+        { ""code"": ""len"", ""meaning"": ""длина"", ""kind"": ""type"", ""valueType"": ""dimension"" },
+        { ""code"": ""lng"", ""meaning"": ""длина"", ""kind"": ""type"", ""valueType"": ""dimension"" }
+      ]
+    }";
+    var codes = new Dictionary<string, string>(System.StringComparer.OrdinalIgnoreCase);
+    var issues = new List<VelumTemplateCodesIssue>();
+
+    bool ok = VelumTemplateParameterCodes.Parse(json, codes, issues);
+
+    Assert.True(ok);
+    Assert.Equal(2, codes.Count);
+    var warning = Assert.Single(issues, i => i.Severity == VelumTemplateCodesIssueSeverity.Warning);
+    Assert.Contains("lng", warning.Message);
+    Assert.Contains("len", warning.Message);
+  }
+
+  /// <summary>
+  /// Разбор имени параметра по грамматике справочника: <c>type → entity → qualifier</c>.
+  /// Кейсы приёмки ТЗ: <c>dia_thr</c>, <c>num_hol</c>, <c>pos_x</c> (индексный суффикс —
+  /// не токен, имя «не парсится»), имя с qualifier первым токеном — «не парсится».
+  /// </summary>
+  [Theory]
+  [InlineData("dia_thr@Эскиз1", new[] { "dia", "thr" }, true)]
+  [InlineData("num_hol", new[] { "num", "hol" }, true)]
+  [InlineData("thr_dia", null, false)]
+  [InlineData("thr_len", null, false)]
+  [InlineData("pos_x", null, false)]
+  [InlineData("D1@Эскиз1", null, false)]
+  [InlineData("Толщина@Листовой металл1", null, false)]
+  [InlineData("", null, false)]
+  public void TryParseParameterName_РазбираетПоГрамматике(string fullName, string[] expected, bool expectedParsed)
+  {
+    var repository = new VelumTemplateTokenRepository();
+    // Тестовый проект линкует чистый разбор: репозиторий загружается из fixture-каталога,
+    // поэтому проверяем поведение на пустом (не загруженном) репозитории и на разобранном вручную.
+    Assert.False(VelumTemplateCatalogRules.TryParseParameterName(fullName, repository, out _));
+
+    var tokens = new List<VelumTemplateToken>
+    {
+      new VelumTemplateToken { Code = "dia", Meaning = "диаметр", Kind = VelumTemplateTokenKind.Type, ValueType = VelumTemplateTokenValueType.Dimension },
+      new VelumTemplateToken { Code = "num", Meaning = "количество", Kind = VelumTemplateTokenKind.Type, ValueType = VelumTemplateTokenValueType.Dimension },
+      new VelumTemplateToken { Code = "len", Meaning = "длина", Kind = VelumTemplateTokenKind.Type, ValueType = VelumTemplateTokenValueType.Dimension },
+      new VelumTemplateToken { Code = "thr", Meaning = "резьба", Kind = VelumTemplateTokenKind.Entity },
+      new VelumTemplateToken { Code = "hol", Meaning = "отверстие", Kind = VelumTemplateTokenKind.Entity },
+      new VelumTemplateToken { Code = "lnk", Meaning = "слева", Kind = VelumTemplateTokenKind.Qualifier },
+      new VelumTemplateToken { Code = "out", Meaning = "наружный", Kind = VelumTemplateTokenKind.Qualifier }
+    };
+
+    // Репозиторий без загрузки не парсит; GrammarRepository — тестовая обёртка с теми же индексами.
+    var grammar = new GrammarRepository(tokens);
+    grammar.Repository.SetConventionsForTests(Newtonsoft.Json.Linq.JObject.Parse(
+        @"{ ""delimiter"": ""_"" }"));
+    List<string> codes;
+    bool parsed = VelumTemplateCatalogRules.TryParseParameterName(fullName, grammar.Repository, out codes);
+
+    Assert.Equal(expectedParsed, parsed);
+    if (expectedParsed)
+      Assert.Equal(expected, codes);
+  }
+
+  /// <summary>
+  /// Миграция описаний проверяется по ВСЕМ токенам имени (баг 1): для составного
+  /// <c>dia_in</c> ожидаемое описание — «диаметр внутренний» (смыслы dia + in),
+  /// а не «диаметр» по одному первому коду. Составное описание, соответствующее всем
+  /// токенам, не даёт предложения; расхождение — даёт, с сохранением буквенного кода.
+  /// </summary>
+  [Fact]
+  public void TryBuildDescriptionMigrationSuggestion_СоставноеИмяСравнениеПоВсемТокенам()
+  {
+    var grammar = new GrammarRepository(new List<VelumTemplateToken>
+    {
+      new VelumTemplateToken { Code = "dia", Meaning = "диаметр", Kind = VelumTemplateTokenKind.Type, ValueType = VelumTemplateTokenValueType.Dimension },
+      new VelumTemplateToken { Code = "thr", Meaning = "резьба", Kind = VelumTemplateTokenKind.Entity },
+      new VelumTemplateToken { Code = "in", Meaning = "внутренний", Kind = VelumTemplateTokenKind.Type, ValueType = VelumTemplateTokenValueType.Dimension },
+      new VelumTemplateToken { Code = "out", Meaning = "наружный", Kind = VelumTemplateTokenKind.Type, ValueType = VelumTemplateTokenValueType.Dimension },
+      new VelumTemplateToken { Code = "len", Meaning = "длина", Kind = VelumTemplateTokenKind.Type, ValueType = VelumTemplateTokenValueType.Dimension },
+      new VelumTemplateToken { Code = "lnk", Meaning = "слева", Kind = VelumTemplateTokenKind.Qualifier },
+      new VelumTemplateToken { Code = "d", Meaning = "диаметр", Kind = VelumTemplateTokenKind.Type, ValueType = VelumTemplateTokenValueType.Dimension }
+    });
+    grammar.Repository.SetConventionsForTests(Newtonsoft.Json.Linq.JObject.Parse(
+        @"{ ""delimiter"": ""_"" }"));
+    VelumTemplateTokenRepository repository = grammar.Repository;
+
+    // Составное описание соответствует всем токенам — миграция не нужна.
+    string proposed;
+    Assert.False(VelumTemplateCatalogRules.TryBuildDescriptionMigrationSuggestion(
+        "dia_in@Эскиз1", "диаметр внутренний", repository, out proposed));
+    Assert.Equal(string.Empty, proposed);
+
+    // Регистр и кратность пробелов не учитываются.
+    Assert.False(VelumTemplateCatalogRules.TryBuildDescriptionMigrationSuggestion(
+        "dia_in@Эскиз1", "Диаметр  внутренний", repository, out proposed));
+
+    // Описание по одному первому коду («диаметр») — НЕ миграция: составное описание
+    // корректно, старый код сравнивал его со смыслом «dia» и ложно предлагал замену.
+    Assert.False(VelumTemplateCatalogRules.TryBuildDescriptionMigrationSuggestion(
+        "dia_in@Эскиз1", "диаметр", repository, out proposed));
+
+    // Расхождение — миграция предлагается, текст после «:» заменяется смыслом всех токенов.
+    Assert.True(VelumTemplateCatalogRules.TryBuildDescriptionMigrationSuggestion(
+        "dia_in@Эскиз1", "П1: диаметр наружный", repository, out proposed),
+        "ожидалась миграция: описание «П1: диаметр наружный» не равно «диаметр внутренний»");
+    Assert.Equal("П1: диаметр внутренний", proposed);
+
+    // Буквенный код не мешает сравнению: «П1: диаметр внутренний» эквивалентен ожидаемому.
+    Assert.False(VelumTemplateCatalogRules.TryBuildDescriptionMigrationSuggestion(
+        "dia_in@Эскиз1", "П1: диаметр внутренний", repository, out proposed));
+
+    // Неразбираемое имя (легаси D1@…) — предложения нет (E224).
+    Assert.False(VelumTemplateCatalogRules.TryBuildDescriptionMigrationSuggestion(
+        "D1@Эскиз1", "какой-то текст", repository, out proposed));
+
+    // Пустое описание — миграция не нужна.
+    Assert.False(VelumTemplateCatalogRules.TryBuildDescriptionMigrationSuggestion(
+        "dia_in@Эскиз1", "", repository, out proposed));
+  }
+
+  /// <summary>
+  /// Деление полного имени на код-часть и суффикс фичи (баг 3): новое имя = новое
+  /// код-имя + прежний суффикс <c>@фича</c>.
+  /// </summary>
+  [Theory]
+  [InlineData("dia_in@Эскиз1", "dia_in", "@Эскиз1")]
+  [InlineData("D1@Эскиз1", "D1", "@Эскиз1")]
+  [InlineData("dia_in", "dia_in", "")]
+  [InlineData("@Эскиз1", "", "@Эскиз1")]
+  [InlineData("", "", "")]
+  public void TrySplitDimensionName_ДелитИмяНаЧастьИСуффикс(
+      string fullName, string expectedNamePart, string expectedSuffix)
+  {
+    string namePart;
+    string featureSuffix;
+    VelumTemplateCatalogRules.TrySplitDimensionName(fullName, out namePart, out featureSuffix);
+
+    Assert.Equal(expectedNamePart, namePart);
+    Assert.Equal(expectedSuffix, featureSuffix);
+  }
+
+  /// <summary>
+  /// Тестовая обёртка: наполняет репозиторий токенами без чтения файла
+  /// (<see cref="VelumTemplateTokenRepository.SeedForTests"/>).
+  /// </summary>
+  private sealed class GrammarRepository
+  {
+    /// <summary>Создаёт обёртку и наполняет репозиторий токенами.</summary>
+    /// <param name="tokens">Токены справочника.</param>
+    internal GrammarRepository(List<VelumTemplateToken> tokens)
+    {
+      Repository = new VelumTemplateTokenRepository();
+      Repository.SeedForTests(tokens);
+    }
+
+    /// <summary>Реозиторий с наполненными индексами.</summary>
+    internal VelumTemplateTokenRepository Repository { get; }
   }
 }

@@ -592,11 +592,13 @@ namespace Velum.UI.DocumentTemplates
           // Ранние версии сервиса сохраняли имя размера с хвостом тела/документа
           // («D1@Эскиз1@Деталь1.Part»); при загрузке нормализуем, чтобы карточка
           // показывала «D1@Эскиз1» (см. случай 68). Имена без «@» не меняются.
-          entry.Parameters.Add(new VelumTemplateParameter(
+          var parameter = new VelumTemplateParameter(
               VelumTemplateCatalogRules.NormalizeDimensionName(p.name.Trim()),
               (p.description ?? string.Empty).Trim(),
               VelumTemplateCatalogRules.NormalizeParameterType(p.type),
-              p.defaultValue ?? string.Empty));
+              p.defaultValue ?? string.Empty);
+          parameter.NotParsed = p.notParsed;
+          entry.Parameters.Add(parameter);
         }
       }
 
@@ -621,7 +623,8 @@ namespace Velum.UI.DocumentTemplates
               name = p.NameTrimmed,
               description = p.DescriptionTrimmed,
               type = VelumTemplateCatalogRules.NormalizeParameterType(p.Type),
-              defaultValue = p.DefaultValue ?? string.Empty
+              defaultValue = p.DefaultValue ?? string.Empty,
+              notParsed = p.NotParsed
             })
             .ToList()
       };
@@ -752,6 +755,10 @@ namespace Velum.UI.DocumentTemplates
 
       [JsonProperty("defaultValue")]
       public string defaultValue = string.Empty;
+
+      /// <summary>Имя не разбирается по справочнику токенов (легаси-имя; статус, не ошибка).</summary>
+      [JsonProperty("notParsed")]
+      public bool notParsed;
     }
   }
 }

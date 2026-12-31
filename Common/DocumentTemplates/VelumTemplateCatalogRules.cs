@@ -850,13 +850,132 @@ namespace Velum.UI.DocumentTemplates
     }
 
     /// <summary>
+    /// Формирует предложение миграции описания параметра по ВСЕМ токенам его имени:
+    /// имя разбирается по грамматике справочника (<see cref="TryParseParameterName"/>),
+    /// ожидаемое описание собирается из смыслов всех разобранных кодов
+    /// (<see cref="BuildParameterDescriptionFromCodes"/>) и сравнивается с текущим.
+    /// Для составного имени <c>dia_in</c> ожидаемое описание — «диаметр внутренний»
+    /// (смыслы <c>dia</c> + <c>in</c> через пробел), а не «диаметр» по одному первому коду.
+    /// </summary>
+    /// <param name="fullName">Полное имя параметра (например <c>dia_in@Эскиз1</c>).</param>
+    /// <param name="currentDescription">Текущее описание параметра.</param>
+    /// <param name="repository">Репозиторий справочника токенов.</param>
+    /// <param name="proposed">Предлагаемое описание (смыслы всех токенов; буквенный код сохраняется).</param>
+    /// <returns>true — имя разбирается, описание непустое и отличается от ожидаемого.</returns>
+    /// <remarks>
+    /// Сравнение регистронезависимое и с нормализацией пробелов: «Диаметр внутренний»
+    /// и «диаметр  внутренний» ожидаемому описанию соответствуют — миграция не нужна.
+    /// Имена, не разбираемые по грамматике (легаси <c>D1@Эскиз1</c>), предложения не дают:
+    /// статус «не парсится» — не ошибка (E224).
+    /// </remarks>
+    internal static bool TryBuildDescriptionMigrationSuggestion(
+        string fullName,
+        string currentDescription,
+        VelumTemplateTokenRepository repository,
+        out string proposed)
+    {
+      proposed = string.Empty;
+
+      string current = (currentDescription ?? string.Empty).Trim();
+      if (current.Length == 0)
+        return false;
+
+      List<string> codes;
+      if (!TryParseParameterName(fullName, repository, out codes) || codes.Count == 0)
+        return false;
+
+      var meanings = new Dictionary<string, string>(System.StringComparer.OrdinalIgnoreCase);
+      foreach (string code in codes)
+      {
+        VelumTemplateToken token = repository.GetByCode(code);
+        if (token == null)
+          continue;
+
+        string meaning = (token.Meaning ?? string.Empty).Trim();
+        if (meaning.Length == 0)
+          continue;
+
+        meanings[token.Code] = meaning;
+      }
+
+      string expected = BuildParameterDescriptionFromCodes(codes, meanings);
+      if (expected.Length == 0)
+        return false;
+
+      // Буквенный код в описании («П1: полка 1») сохраняется — меняется только текст после «:».
+      string suggestion = ApplyMeaningToDescription(current, expected);
+
+      if (DescriptionsEquivalent(current, expected))
+        return false;
+
+      proposed = suggestion;
+      return true;
+    }
+
+    /// <summary>
+    /// Сравнивает описание с ожидаемым смыслом без учёта регистра и кратности пробелов:
+    /// буквенный код («П1: …») не учитывается — сравнивается только текстовая часть.
+    /// </summary>
+    /// <param name="current">Текущее описание параметра.</param>
+    /// <param name="expected">Ожидаемое описание (смыслы всех токенов имени).</param>
+    /// <returns>true — описания эквивалентны, миграция не требуется.</returns>
+    private static bool DescriptionsEquivalent(string current, string expected)
+    {
+      string curText;
+      string curCode;
+      TrySplitDescriptionCode(current, out curCode, out curText);
+
+      string expText;
+      string expCode;
+      TrySplitDescriptionCode(expected, out expCode, out expText);
+
+      return string.Equals(
+          NormalizeSpacing(curText),
+          NormalizeSpacing(expText),
+          System.StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Нормализует пробелы в тексте описания: сжимает повторы в один, обрезает края.</summary>
+    /// <param name="value">Исходный текст.</param>
+    /// <returns>Текст с одинарными пробелами.</returns>
+    private static string NormalizeSpacing(string value)
+    {
+      string text = (value ?? string.Empty).Trim();
+      if (text.Length == 0)
+        return string.Empty;
+
+      var sb = new StringBuilder(text.Length);
+      bool pendingSpace = false;
+      foreach (char c in text)
+      {
+        if (char.IsWhiteSpace(c))
+        {
+          pendingSpace = sb.Length > 0;
+          continue;
+        }
+
+        if (pendingSpace)
+          sb.Append(' ');
+        pendingSpace = false;
+        sb.Append(c);
+      }
+
+      return sb.ToString();
+    }
+
+    /// <summary>
     /// Собирает имя параметра из выбранных кодов: непустые коды склеиваются
-    /// через <c>_</c> в порядке следования (см. соглашение об именах параметров).
+    /// через разделитель из конвенций (<c>conventions.delimiter</c>) в порядке следования
+    /// (см. соглашение об именах параметров).
     /// </summary>
     /// <param name="codes">Коды из списков формы (пустые/пробельные элементы пропускаются).</param>
+    /// <param name="delimiter">Разделитель частей имени (пустая строка → <c>_</c>).</param>
     /// <returns>Имя вида <c>len</c>, <c>len_lnk</c> или <c>len_lnk_top</c> (пустая строка — кодов нет).</returns>
-    internal static string BuildParameterNameFromCodes(IEnumerable<string> codes)
+    internal static string BuildParameterNameFromCodes(
+        IEnumerable<string> codes,
+        string delimiter = "_")
     {
+      string sep = string.IsNullOrEmpty(delimiter) ? "_" : delimiter;
       var parts = new List<string>();
       if (codes != null)
       {
@@ -869,7 +988,7 @@ namespace Velum.UI.DocumentTemplates
         }
       }
 
-      return string.Join("_", parts);
+      return string.Join(sep, parts);
     }
 
     /// <summary>
@@ -903,6 +1022,93 @@ namespace Velum.UI.DocumentTemplates
       }
 
       return string.Join(" ", parts);
+    }
+
+    /// <summary>
+    /// Разбирает имя параметра по грамматике справочника токенов: <c>type → entity → qualifier</c>
+    /// (разделитель из конвенций; индексные суффиксы <c>conventions.indexSuffixes</c> — резерв,
+    /// в разборе не участвуют). Имя парсится, если первый сегмент — токен <c>kind=type</c>,
+    /// остальные сегменты — токены <c>kind=entity</c>/<c>qualifier</c> без повторов,
+    /// в фиксированном порядке ролей. Имена вне словаря (легаси) — «не парсятся».
+    /// </summary>
+    /// <param name="fullName">Полное имя параметра (например <c>dia_thr@Эскиз1</c>).</param>
+    /// <param name="repository">Репозиторий справочника токенов.</param>
+    /// <param name="codes">Разобранные коды в порядке тип → сущность → уточнитель (пусто — имя не парсится).</param>
+    /// <returns>true — имя разбирается по справочнику.</returns>
+    internal static bool TryParseParameterName(
+        string fullName,
+        VelumTemplateTokenRepository repository,
+        out List<string> codes)
+    {
+      codes = new List<string>();
+      if (repository == null || !repository.IsLoaded)
+        return false;
+
+      string namePart = (fullName ?? string.Empty).Trim();
+      int at = namePart.IndexOf('@');
+      if (at >= 0)
+        namePart = namePart.Substring(0, at);
+      if (namePart.Length == 0)
+        return false;
+
+      string delimiter = repository.GetDelimiter();
+      string[] parts = namePart.Split(new[] { delimiter }, StringSplitOptions.None);
+
+      // Роли в фиксированном порядке: type → entity → qualifier; повтор роли недопустим.
+      var expectedKinds = new[]
+      {
+        VelumTemplateTokenKind.Type,
+        VelumTemplateTokenKind.Entity,
+        VelumTemplateTokenKind.Qualifier
+      };
+
+      var usedCodes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+      int roleIndex = 0;
+      foreach (string part in parts)
+      {
+        string code = (part ?? string.Empty).Trim();
+        if (code.Length == 0)
+          return false;
+
+        if (roleIndex >= expectedKinds.Length)
+          return false;
+
+        VelumTemplateToken token = repository.GetByCode(code);
+        if (token == null || token.Kind != expectedKinds[roleIndex])
+          return false;
+
+        if (!usedCodes.Add(token.Code))
+          return false;
+
+        codes.Add(token.Code);
+        roleIndex++;
+      }
+
+      // Первый сегмент обязан быть типом: имя не может начинаться с сущности/уточнителя.
+      return codes.Count > 0 && codes[0] != null;
+    }
+
+    /// <summary>
+    /// Делит полное имя параметра на часть до <c>@</c> (код имени, например <c>dia_in</c>)
+    /// и суффикс после <c>@</c> (имя фичи, например <c>@Эскиз1</c>). Суффикс нужен для
+    /// переименования размера в файле шаблона: новое имя = новое код-имя + прежний суффикс.
+    /// </summary>
+    /// <param name="fullName">Полное имя параметра (например <c>D1@Эскиз1</c>).</param>
+    /// <param name="namePart">Часть до <c>@</c> (пустая строка, если <c>@</c> нет и имя пустое).</param>
+    /// <param name="featureSuffix">Суффикс после <c>@</c> вместе с <c>@</c> (пустая строка, если <c>@</c> нет).</param>
+    internal static void TrySplitDimensionName(string fullName, out string namePart, out string featureSuffix)
+    {
+      string value = (fullName ?? string.Empty).Trim();
+      int at = value.IndexOf('@');
+      if (at < 0)
+      {
+        namePart = value;
+        featureSuffix = string.Empty;
+        return;
+      }
+
+      namePart = value.Substring(0, at).Trim();
+      featureSuffix = value.Substring(at);
     }
 
     /// <summary>

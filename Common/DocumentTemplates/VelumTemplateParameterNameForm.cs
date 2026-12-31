@@ -1,29 +1,48 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Text;
 using System.Windows.Forms;
 
 namespace Velum.UI.DocumentTemplates
 {
   /// <summary>
   /// Модальный редактор имени параметра шаблона: имя собирается из кодов справочника
-  /// <c>parameter-codes.json</c> (три списка-части имени), описание — из соответствующих смыслов.
+  /// <c>parameter-codes.json</c> по фиксированной грамматике <c>type → entity → qualifier</c>
+  /// (разделитель — из <c>conventions.delimiter</c>), описание — из соответствующих смыслов.
   /// </summary>
   /// <remarks>
   /// <para>
-  /// Списки показывают пары «код — смысл» (<c>thk  толщина</c>, <c>len  длина</c>).
-  /// Значение можно не выбирать ни в одном списке, выбрать в одном, двух или трёх:
-  /// имя склеивается через <c>_</c>, описание — через пробел.
+  /// Слот 1 — только токены <c>kind=type</c> (тип обязателен); слот 2 — <c>kind=entity</c>
+  /// (опционально); слот 3 — <c>kind=qualifier</c> (опционально). Списки показывают
+  /// «код — смысл» (<c>thk  толщина</c>), имя склеивается через разделитель из конвенций,
+  /// описание — через пробел.
   /// </para>
   /// <para>
   /// Поля имени и описания — только чтение: они формируются выбором кодов, ручная правка
-  /// не предусмотрена (имя параметра задаётся соглашением об именах).
+  /// не предусмотрена (имя параметра задаётся соглашением об именах). При пустом списке
+  /// выводится причина (справочник не загружен / нет токенов нужного kind с разбивкой по kind),
+  /// а не молчание.
   /// </para>
   /// </remarks>
   internal sealed partial class VelumTemplateParameterNameForm : Form
   {
     /// <summary>Число списков-частей имени (максимум три сегмента по соглашению об именах).</summary>
     private const int CodeSlotCount = 3;
+
+    /// <summary>Роли слотов в фиксированном порядке грамматики: type → entity → qualifier.</summary>
+    private static readonly VelumTemplateTokenKind[] SlotKinds =
+    {
+      VelumTemplateTokenKind.Type,
+      VelumTemplateTokenKind.Entity,
+      VelumTemplateTokenKind.Qualifier
+    };
+
+    /// <summary>
+    /// Репозиторий справочника токенов (сессонный кэш <see cref="VelumTemplateTokenCatalog"/>);
+    /// пуст, если файл недоступен.
+    /// </summary>
+    private readonly VelumTemplateTokenRepository _repository;
 
     /// <summary>
     /// Справочник «код → смысл» (<see cref="VelumTemplateParameterCodes"/>); пуст, если файл недоступен.
@@ -43,6 +62,8 @@ namespace Velum.UI.DocumentTemplates
       _codeBoxes.Add(_cmbCode1);
       _codeBoxes.Add(_cmbCode2);
       _codeBoxes.Add(_cmbCode3);
+
+      _repository = VelumTemplateTokenCatalog.GetRepository();
 
       PopulateCodeBoxes();
       WireEvents();
@@ -97,44 +118,113 @@ namespace Velum.UI.DocumentTemplates
     /// <summary>Собранное описание параметра (смыслы кодов через пробел).</summary>
     internal string ParameterDescription { get; private set; }
 
-    /// <summary>Заполняет списки парами «код — смысл» и пустым значением по умолчанию.</summary>
+    /// <summary>
+    /// Заполняет списки по ролям слотов (<c>type</c>/<c>entity</c>/<c>qualifier</c>) из
+    /// репозитория токенов; при пустом списке выводит причину в подсказку формы.
+    /// </summary>
     private void PopulateCodeBoxes()
     {
-      Dictionary<string, string> loaded;
-      VelumTemplateParameterCodes.TryLoad(out loaded);
-      foreach (KeyValuePair<string, string> pair in loaded)
-        _meanings[pair.Key] = pair.Value;
-
-      // Списки показывают только смыслы (описания) — коды подставляются по выбранному смыслу.
-      var meanings = new List<string>(_meanings.Values);
-      meanings.Sort(StringComparer.OrdinalIgnoreCase);
-
-      // Обратный словарь «смысл → код»: при одинаковых смыслах остаётся первый код.
-      var codeByMeaning = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-      foreach (KeyValuePair<string, string> pair in _meanings)
-      {
-        string meaning = (pair.Value ?? string.Empty).Trim();
-        if (meaning.Length == 0 || codeByMeaning.ContainsKey(meaning))
-          continue;
-        codeByMeaning[meaning] = pair.Key;
-      }
-
-      // Первый элемент — пустой выбор: часть имени не обязательна.
+      // Первый элемент — пустой выбор: часть имени не обязательна (кроме слота типа).
       foreach (ComboBox box in _codeBoxes)
       {
         box.Items.Clear();
-        box.Items.Add(new CodeItem(string.Empty, string.Empty));
+        box.Items.Add(new CodeItem(string.Empty, string.Empty, string.Empty));
         box.DisplayMember = "Display";
       }
 
-      foreach (string meaning in meanings)
+      for (int i = 0; i < _codeBoxes.Count; i++)
       {
-        string code;
-        codeByMeaning.TryGetValue(meaning, out code);
+        ComboBox box = _codeBoxes[i];
+        List<VelumTemplateToken> tokens = _repository.GetByKind(SlotKinds[i]);
 
-        foreach (ComboBox box in _codeBoxes)
-          box.Items.Add(new CodeItem(code ?? string.Empty, meaning));
+        if (tokens.Count == 0)
+        {
+          AppendSlotDiagnostic(i);
+          continue;
+        }
+
+        foreach (VelumTemplateToken token in tokens)
+        {
+          string meaning = (token.Meaning ?? string.Empty).Trim();
+          _meanings[token.Code] = meaning;
+          box.Items.Add(new CodeItem(token.Code, meaning, token.Unit));
+        }
       }
+
+      UpdateHint();
+    }
+
+    /// <summary>
+    /// Добавляет в подсказку формы причину пустого списка слота: справочник не загружен
+    /// (путь и ошибки) либо токенов нужного <c>kind</c> нет (с разбивкой по kind).
+    /// </summary>
+    /// <param name="slotIndex">Индекс слота (0 — тип, 1 — сущность, 2 — уточнитель).</param>
+    private void AppendSlotDiagnostic(int slotIndex)
+    {
+      string slotName = SlotName(slotIndex);
+
+      if (!_repository.IsLoaded)
+      {
+        UpdateHint("Справочник кодов не загружен: " + VelumTemplateParameterCodes.GetFilePath()
+            + " — слот «" + slotName + "» пуст.");
+        return;
+      }
+
+      var parts = new StringBuilder();
+      foreach (KeyValuePair<VelumTemplateTokenKind, int> pair in _repository.GetKindBreakdown())
+      {
+        if (parts.Length > 0)
+          parts.Append(", ");
+        parts.Append(SlotKindName(pair.Key)).Append("=").Append(pair.Value);
+      }
+
+      UpdateHint("Справочник загружен, но нет токенов «" + slotName + "»: "
+          + "загружено " + _repository.GetAllTokens().Count + " токенов: " + parts + ".");
+    }
+
+    /// <summary>Человекочитаемое имя слота по индексу.</summary>
+    /// <param name="slotIndex">Индекс слота.</param>
+    /// <returns>«Тип», «Сущность» или «Уточнитель».</returns>
+    private static string SlotName(int slotIndex)
+    {
+      switch (slotIndex)
+      {
+        case 0: return "Тип";
+        case 1: return "Сущность";
+        default: return "Уточнитель";
+      }
+    }
+
+    /// <summary>Человекочитаемое имя <c>kind</c> для диагностики.</summary>
+    /// <param name="kind">Роль токена.</param>
+    /// <returns>Имя kind в нижнем регистре (type/entity/qualifier).</returns>
+    private static string SlotKindName(VelumTemplateTokenKind kind)
+    {
+      switch (kind)
+      {
+        case VelumTemplateTokenKind.Type: return "type";
+        case VelumTemplateTokenKind.Entity: return "entity";
+        case VelumTemplateTokenKind.Qualifier: return "qualifier";
+        default: return "unknown";
+      }
+    }
+
+    /// <summary>Устанавливает текст подсказки формы (заменяет предыдущий).</summary>
+    /// <param name="text">Текст подсказки.</param>
+    private void UpdateHint(string text)
+    {
+      _lblHint.Text = text ?? string.Empty;
+    }
+
+    /// <summary>Возвращает подсказку к состоянию слотов после заполнения.</summary>
+    private void UpdateHint()
+    {
+      bool emptyType = _codeBoxes[0].Items.Count <= 1;
+      if (emptyType)
+        return;
+
+      UpdateHint("Тип обязателен; сущность и уточнитель — опционально. "
+          + "Имя собирается в порядке: тип → сущность → уточнитель.");
     }
 
     /// <summary>Подписывает обработчики списков и кнопок.</summary>
@@ -169,17 +259,20 @@ namespace Velum.UI.DocumentTemplates
     /// <summary>Расставляет всплывающие подсказки.</summary>
     private void ApplyTooltips()
     {
+      string delimiter = _repository.GetDelimiter();
       var tip = new ToolTip();
       tip.SetToolTip(_codesRow,
-          "Части имени параметра: в списках — описания величин из справочника кодов. "
-          + "Можно выбрать значение в одном, двух или трёх списках.");
-      tip.SetToolTip(_cmbCode1, "Описание первой части имени (например «толщина» — код thk)");
-      tip.SetToolTip(_cmbCode2, "Описание второй части имени (например «слева» — код lnk)");
-      tip.SetToolTip(_cmbCode3, "Описание третьей части имени (например «верхний» — код top)");
+          "Части имени параметра по грамматике «тип → сущность → уточнитель»: "
+          + "в списках — коды и смыслы из справочника кодов. Тип обязателен, "
+          + "сущность и уточнитель — опционально.");
+      tip.SetToolTip(_cmbCode1, "Тип величины (kind=type), например «толщина» — код thk. Обязателен.");
+      tip.SetToolTip(_cmbCode2, "Сущность (kind=entity), например «резьба» — код thr. Опционально.");
+      tip.SetToolTip(_cmbCode3, "Уточнитель (kind=qualifier), например «слева» — код lnk. Опционально.");
       tip.SetToolTip(_txtName,
-          "Имя параметра собирается автоматически: коды выбранных описаний через подчёркивание. Только чтение.");
+          "Имя параметра собирается автоматически: коды выбранных частей через «"
+          + delimiter + "» в порядке тип → сущность → уточнитель. Только чтение.");
       tip.SetToolTip(_txtDescription,
-          "Описание собирается автоматически из выбранных описаний; буквенный код в начале "
+          "Описание собирается автоматически из выбранных смыслов; буквенный код в начале "
           + "(например «Ш:») сохраняется. Только чтение.");
       tip.SetToolTip(_btnApply, "Применить имя и описание параметра в таблице параметров");
       tip.SetToolTip(_btnCancel, "Закрыть без изменений");
@@ -187,9 +280,11 @@ namespace Velum.UI.DocumentTemplates
 
     /// <summary>
     /// Подбирает коды списков по текущему имени параметра: часть до <c>@</c> разбирается
-    /// по подчёркиваниям, каждая часть ищется в справочнике (без учёта регистра).
+    /// по разделителю из конвенций, каждый сегмент ищется в справочнике (без учёта регистра)
+    /// и расставляется по слоту его роли (<c>kind</c>). Сегменты, не найденные в справочнике,
+    /// игнорируются (имя «не парсится» — статус реестра, не ошибка формы).
     /// </summary>
-    /// <param name="fullName">Полное имя параметра (например <c>len_lnk@Эскиз1</c>).</param>
+    /// <param name="fullName">Полное имя параметра (например <c>dia_thr@Эскиз1</c>).</param>
     private void SelectCodesFromName(string fullName)
     {
       string namePart = (fullName ?? string.Empty).Trim();
@@ -197,11 +292,43 @@ namespace Velum.UI.DocumentTemplates
       if (at >= 0)
         namePart = namePart.Substring(0, at);
 
-      string[] parts = namePart.Split('_');
+      string delimiter = _repository.GetDelimiter();
+      string[] parts = string.IsNullOrEmpty(delimiter)
+          ? new[] { namePart }
+          : namePart.Split(new[] { delimiter }, StringSplitOptions.None);
+
       for (int i = 0; i < CodeSlotCount; i++)
+        _codeBoxes[i].SelectedIndex = 0;
+
+      foreach (string part in parts)
       {
-        string part = i < parts.Length ? parts[i].Trim() : string.Empty;
-        _codeBoxes[i].SelectedIndex = FindCodeIndex(_codeBoxes[i], part);
+        string code = (part ?? string.Empty).Trim();
+        if (code.Length == 0)
+          continue;
+
+        VelumTemplateToken token = _repository.GetByCode(code);
+        if (token == null)
+          continue;
+
+        int slot = SlotIndexForKind(token.Kind);
+        if (slot < 0)
+          continue;
+
+        _codeBoxes[slot].SelectedIndex = FindCodeIndex(_codeBoxes[slot], code);
+      }
+    }
+
+    /// <summary>Индекс слота для роли токена (type → 0, entity → 1, qualifier → 2).</summary>
+    /// <param name="kind">Роль токена.</param>
+    /// <returns>Индекс слота или -1 для неизвестной роли.</returns>
+    private static int SlotIndexForKind(VelumTemplateTokenKind kind)
+    {
+      switch (kind)
+      {
+        case VelumTemplateTokenKind.Type: return 0;
+        case VelumTemplateTokenKind.Entity: return 1;
+        case VelumTemplateTokenKind.Qualifier: return 2;
+        default: return -1;
       }
     }
 
@@ -236,7 +363,8 @@ namespace Velum.UI.DocumentTemplates
         codes.Add(item.Code);
       }
 
-      ParameterName = VelumTemplateCatalogRules.BuildParameterNameFromCodes(codes);
+      string delimiter = _repository.GetDelimiter();
+      ParameterName = VelumTemplateCatalogRules.BuildParameterNameFromCodes(codes, delimiter);
       string meaning = VelumTemplateCatalogRules.BuildParameterDescriptionFromCodes(
           codes, _meanings);
 
@@ -247,8 +375,8 @@ namespace Velum.UI.DocumentTemplates
       _txtName.Text = ParameterName;
       _txtDescription.Text = ParameterDescription;
 
-      // Кнопка «Применить» осмысленна только когда имя что-то содержит.
-      _btnApply.Enabled = ParameterName.Length > 0;
+      // Кнопка «Применить» осмысленна только когда имя содержит тип (первый сегмент обязателен).
+      _btnApply.Enabled = codes.Count > 0;
     }
 
     /// <summary>Кнопка «Применить»: проверка уникальности и закрытие с результатом.</summary>
@@ -262,7 +390,7 @@ namespace Velum.UI.DocumentTemplates
       if (newName.Length == 0)
       {
         MessageBox.Show(this,
-            "Выберите хотя бы один код — имя параметра собирается из них.",
+            "Выберите тип — имя параметра начинается с него.",
             "Имя параметра", MessageBoxButtons.OK, MessageBoxIcon.Information);
         return;
       }
@@ -284,8 +412,41 @@ namespace Velum.UI.DocumentTemplates
         return;
       }
 
+      // Предупреждение о производной величине: имя собирается, но агент не показывает
+      // derived-параметр как редактируемый вход (conventions.derivedPolicy).
+      string derivedWarning = BuildDerivedWarning(newName);
+      if (derivedWarning.Length > 0)
+      {
+        DialogResult choice = MessageBox.Show(this, derivedWarning, "Имя параметра",
+            MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+        if (choice != DialogResult.Yes)
+          return;
+      }
+
       DialogResult = DialogResult.OK;
       Close();
+    }
+
+    /// <summary>
+    /// Формирует предупреждение, если первый токен имени — производная величина
+    /// (<c>valueType=derived</c>); иначе пустая строка.
+    /// </summary>
+    /// <param name="name">Собранное имя параметра (часть до <c>@</c>).</param>
+    /// <returns>Текст предупреждения или пустая строка.</returns>
+    private string BuildDerivedWarning(string name)
+    {
+      string first = (name ?? string.Empty).Trim();
+      int delimiterIndex = first.IndexOf(_repository.GetDelimiter(), StringComparison.Ordinal);
+      if (delimiterIndex >= 0)
+        first = first.Substring(0, delimiterIndex);
+
+      VelumTemplateToken token = _repository.GetByCode(first);
+      if (token == null || token.ValueType != VelumTemplateTokenValueType.Derived)
+        return string.Empty;
+
+      return "Производная величина («" + token.Code + " — " + token.Meaning
+          + "»): параметр не должен быть редактируемым входом.\n\n"
+          + "Продолжить сохранение имени?";
     }
 
     /// <summary>
@@ -301,18 +462,20 @@ namespace Velum.UI.DocumentTemplates
     }
 
     /// <summary>
-    /// Элемент списка кодов: код параметра и его смысл. В списке показывается только
-    /// смысл (<see cref="Display"/>), код нужен для сборки имени параметра.
+    /// Элемент списка кодов: код параметра, его смысл и единица измерения. Подпись —
+    /// «код — смысл» (например <c>len — длина</c>), чтобы выбор был читаем без справки.
     /// </summary>
     private sealed class CodeItem
     {
       /// <summary>Создаёт элемент списка.</summary>
       /// <param name="code">Код параметра (пустая строка — пустой выбор).</param>
       /// <param name="meaning">Смысл кода из справочника.</param>
-      internal CodeItem(string code, string meaning)
+      /// <param name="unit">Единица измерения токена (пустая строка — единица по умолчанию).</param>
+      internal CodeItem(string code, string meaning, string unit)
       {
         Code = code ?? string.Empty;
         Meaning = meaning ?? string.Empty;
+        Unit = unit ?? string.Empty;
       }
 
       /// <summary>Код параметра.</summary>
@@ -321,8 +484,11 @@ namespace Velum.UI.DocumentTemplates
       /// <summary>Смысл кода.</summary>
       internal string Meaning { get; }
 
+      /// <summary>Единица измерения токена.</summary>
+      internal string Unit { get; }
+
       /// <summary>
-      /// Подпись в списке: только смысл; для пустого выбора — пояснение.
+      /// Подпись в списке: «код — смысл» (для пустого выбора — пояснение).
       /// </summary>
       internal string Display
       {
@@ -330,7 +496,9 @@ namespace Velum.UI.DocumentTemplates
         {
           if (Code.Length == 0)
             return "(не выбрано)";
-          return Meaning.Length == 0 ? Code : Meaning;
+          if (Meaning.Length == 0)
+            return Code;
+          return Code + " — " + Meaning;
         }
       }
 
