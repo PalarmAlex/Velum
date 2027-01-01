@@ -650,11 +650,11 @@ public sealed class VelumTemplateCatalogRulesTests
   [InlineData("Ш: ширина", "Ш", "ширина", true)]
   [InlineData("Ш:ширина", "Ш", "ширина", true)]
   [InlineData("Длина: длина кромки", "Длина", "длина кромки", true)]
-  [InlineData("ширина", "", "ширина", false)]
+  [InlineData("Ширина", "", "Ширина", false)]
   [InlineData("", "", "", false)]
-  [InlineData("D1: ширина", "", "D1: ширина", false)]
-  [InlineData("12: ширина", "", "12: ширина", false)]
-  [InlineData("Оченьдлинноеимя: ширина", "", "Оченьдлинноеимя: ширина", false)]
+  [InlineData("D1: Ширина", "D1", "Ширина", true)]
+  [InlineData("12: Ширина", "", "12: Ширина", false)]
+  [InlineData("Оченьдлинноеимя: Ширина", "", "Оченьдлинноеимя: Ширина", false)]
   public void TrySplitDescriptionCode_ОтделяетБуквенныйКод(
       string description, string expectedCode, string expectedText, bool expected)
   {
@@ -885,8 +885,8 @@ public sealed class VelumTemplateCatalogRulesTests
     {
       new VelumTemplateToken { Code = "dia", Meaning = "диаметр", Kind = VelumTemplateTokenKind.Type, ValueType = VelumTemplateTokenValueType.Dimension },
       new VelumTemplateToken { Code = "thr", Meaning = "резьба", Kind = VelumTemplateTokenKind.Entity },
-      new VelumTemplateToken { Code = "in", Meaning = "внутренний", Kind = VelumTemplateTokenKind.Type, ValueType = VelumTemplateTokenValueType.Dimension },
-      new VelumTemplateToken { Code = "out", Meaning = "наружный", Kind = VelumTemplateTokenKind.Type, ValueType = VelumTemplateTokenValueType.Dimension },
+      new VelumTemplateToken { Code = "in", Meaning = "внутренний", Kind = VelumTemplateTokenKind.Qualifier },
+      new VelumTemplateToken { Code = "out", Meaning = "наружный", Kind = VelumTemplateTokenKind.Qualifier },
       new VelumTemplateToken { Code = "len", Meaning = "длина", Kind = VelumTemplateTokenKind.Type, ValueType = VelumTemplateTokenValueType.Dimension },
       new VelumTemplateToken { Code = "lnk", Meaning = "слева", Kind = VelumTemplateTokenKind.Qualifier },
       new VelumTemplateToken { Code = "d", Meaning = "диаметр", Kind = VelumTemplateTokenKind.Type, ValueType = VelumTemplateTokenValueType.Dimension }
@@ -894,6 +894,15 @@ public sealed class VelumTemplateCatalogRulesTests
     grammar.Repository.SetConventionsForTests(Newtonsoft.Json.Linq.JObject.Parse(
         @"{ ""delimiter"": ""_"" }"));
     VelumTemplateTokenRepository repository = grammar.Repository;
+
+    // Прямая проверка разбора на том же репозитории: «dia_in» = Type+Qualifier — парсится
+    // (промежуточная роль entity опциональна: сегменты сопоставляются с ролями по порядку,
+    // пропуская роли, которых в имени нет).
+    List<string> parseCodes;
+    bool parsedOk = VelumTemplateCatalogRules.TryParseParameterName("dia_in@Эскиз1", repository, out parseCodes);
+    Assert.True(parsedOk, "ожидался разбор «dia_in» (dia=type, in=qualifier); codes="
+        + string.Join(",", parseCodes.ToArray()));
+    Assert.Equal(new[] { "dia", "in" }, parseCodes);
 
     // Составное описание соответствует всем токенам — миграция не нужна.
     string proposed;
@@ -905,10 +914,13 @@ public sealed class VelumTemplateCatalogRulesTests
     Assert.False(VelumTemplateCatalogRules.TryBuildDescriptionMigrationSuggestion(
         "dia_in@Эскиз1", "Диаметр  внутренний", repository, out proposed));
 
-    // Описание по одному первому коду («диаметр») — НЕ миграция: составное описание
-    // корректно, старый код сравнивал его со смыслом «dia» и ложно предлагал замену.
-    Assert.False(VelumTemplateCatalogRules.TryBuildDescriptionMigrationSuggestion(
-        "dia_in@Эскиз1", "диаметр", repository, out proposed));
+    // Описание по одному первому коду («диаметр») — расхождение с ожидаемым «диаметр
+    // внутренний»: миграция ПРЕДЛАГАЕТСЯ (старый код сравнивал описание только со смыслом
+    // «dia» и ложно считал его корректным — баг 1).
+    Assert.True(VelumTemplateCatalogRules.TryBuildDescriptionMigrationSuggestion(
+        "dia_in@Эскиз1", "диаметр", repository, out proposed),
+        "ожидалась миграция: «диаметр» не равно «диаметр внутренний»");
+    Assert.Equal("диаметр внутренний", proposed);
 
     // Расхождение — миграция предлагается, текст после «:» заменяется смыслом всех токенов.
     Assert.True(VelumTemplateCatalogRules.TryBuildDescriptionMigrationSuggestion(

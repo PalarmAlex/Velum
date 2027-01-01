@@ -815,11 +815,18 @@ namespace Velum.UI.DocumentTemplates
       if (prefix.Length == 0 || prefix.Length > MaxDescriptionCodeLength)
         return false;
 
+      // Код = буквы, цифры и дефис («П1», «Д-12»); чистые цифры («12») кодом не считаются.
+      bool hasLetter = false;
       foreach (char c in prefix)
       {
-        if (!char.IsLetter(c))
+        if (char.IsLetter(c))
+          hasLetter = true;
+        else if (!char.IsDigit(c) && c != '-')
           return false;
       }
+
+      if (!hasLetter)
+        return false;
 
       code = prefix;
       text = text.Substring(colon + 1).Trim();
@@ -1054,8 +1061,10 @@ namespace Velum.UI.DocumentTemplates
       string delimiter = repository.GetDelimiter();
       string[] parts = namePart.Split(new[] { delimiter }, StringSplitOptions.None);
 
-      // Роли в фиксированном порядке: type → entity → qualifier; повтор роли недопустим.
-      var expectedKinds = new[]
+      // Роли в фиксированном порядке: type → entity → qualifier. Промежуточная роль
+      // опциональна: сегменты сопоставляются с ролями по порядку, пропуская роли, которых
+      // в имени нет («dia_in» = type + qualifier без entity); повтор роли недопустим.
+      var roleOrder = new[]
       {
         VelumTemplateTokenKind.Type,
         VelumTemplateTokenKind.Entity,
@@ -1070,18 +1079,27 @@ namespace Velum.UI.DocumentTemplates
         if (code.Length == 0)
           return false;
 
-        if (roleIndex >= expectedKinds.Length)
+        // Подбор ближайшей подходящей роли для сегмента (роли не повторяются).
+        int matchedRole = -1;
+        for (int r = roleIndex; r < roleOrder.Length; r++)
+        {
+          VelumTemplateToken candidate = repository.GetByCode(code);
+          if (candidate != null && candidate.Kind == roleOrder[r])
+          {
+            matchedRole = r;
+            break;
+          }
+        }
+
+        if (matchedRole < 0)
           return false;
 
         VelumTemplateToken token = repository.GetByCode(code);
-        if (token == null || token.Kind != expectedKinds[roleIndex])
-          return false;
-
         if (!usedCodes.Add(token.Code))
           return false;
 
         codes.Add(token.Code);
-        roleIndex++;
+        roleIndex = matchedRole + 1;
       }
 
       // Первый сегмент обязан быть типом: имя не может начинаться с сущности/уточнителя.

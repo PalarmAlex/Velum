@@ -1162,7 +1162,10 @@ namespace Velum.UI.DocumentTemplates
     /// имя параметра разобрано по грамматике справочника, но в файле такого размера нет —
     /// значит, в карточке было переименование прежнего «D1@Эскиз1». Старый размер ищется
     /// по суффиксу фичи и значению параметра (совпадение с точностью 1e-6), переименование
-    /// — через <c>Dimension.SetName</c> (член подтверждён в PIA), после чего значение
+    /// — через свойство <c>Dimension.Name</c> (set-аксессор <c>set_Name</c> подтверждён
+    /// рефлексией в обеих PIA: Xarial.XCad.SolidWorks 0.8.1 и системная
+    /// SolidWorks.Interop.sldworks; метода <c>SetName</c> у размера НЕТ — InvokeMember
+    /// «SetName» даёт DISP_E_UNKNOWNNAME 0x80020006, случай 159), после чего значение
     /// карточки записывается под новым именем.
     /// </summary>
     /// <param name="doc">Документ шаблона.</param>
@@ -1209,13 +1212,13 @@ namespace Velum.UI.DocumentTemplates
       string oldName = ReadDimensionFullName(dim);
       string newName = name;
 
-      // SetName нет в типизированном Dimension PIA (Xarial.XCad 0.8.1) — вызываем
-      // через InvokeMember (E121: dynamic/InvokeMember вместо типизированного члена).
-      object setNameRes;
-      if (!TryInvokeCom(dim, "SetName", new object[] { newName }, out setNameRes))
+      // Имя размера задаётся через свойство Dimension.Name (set-аксессор set_Name есть
+      // в обеих PIA). Метода SetName у размера НЕТ: InvokeMember «SetName» даёт
+      // DISP_E_UNKNOWNNAME 0x80020006 (случай 159).
+      if (!TrySetComProperty(dim, "Name", newName))
       {
         error = "Не удалось переименовать размер «" + oldName + "» в «" + newName
-            + "»: SetName не выполнен (см. журнал).";
+            + "»: свойство Name не задано (см. журнал).";
         return false;
       }
 
