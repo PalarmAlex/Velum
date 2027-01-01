@@ -41,6 +41,9 @@ namespace Velum.UI.DocumentTemplates
             this._codeColumn3 = new System.Windows.Forms.TableLayoutPanel();
             this._lblCode3 = new System.Windows.Forms.Label();
             this._cmbCode3 = new System.Windows.Forms.ComboBox();
+            this._codeColumn4 = new System.Windows.Forms.TableLayoutPanel();
+            this._lblCode4 = new System.Windows.Forms.Label();
+            this._cmbIndex = new System.Windows.Forms.ComboBox();
             this._resultRow = new System.Windows.Forms.TableLayoutPanel();
             this._lblName = new System.Windows.Forms.Label();
             this._txtName = new System.Windows.Forms.TextBox();
@@ -55,6 +58,7 @@ namespace Velum.UI.DocumentTemplates
             this._codeColumn1.SuspendLayout();
             this._codeColumn2.SuspendLayout();
             this._codeColumn3.SuspendLayout();
+            this._codeColumn4.SuspendLayout();
             this._resultRow.SuspendLayout();
             this._buttonsRow.SuspendLayout();
             this.SuspendLayout();
@@ -94,13 +98,15 @@ namespace Velum.UI.DocumentTemplates
             // 
             // _codesRow
             // 
-            this._codesRow.ColumnCount = 3;
-            this._codesRow.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Percent, 33.33333F));
-            this._codesRow.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Percent, 33.33334F));
-            this._codesRow.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Percent, 33.33334F));
+            this._codesRow.ColumnCount = 4;
+            this._codesRow.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Percent, 25F));
+            this._codesRow.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Percent, 25F));
+            this._codesRow.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Percent, 25F));
+            this._codesRow.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Percent, 25F));
             this._codesRow.Controls.Add(this._codeColumn1, 0, 0);
             this._codesRow.Controls.Add(this._codeColumn2, 1, 0);
             this._codesRow.Controls.Add(this._codeColumn3, 2, 0);
+            this._codesRow.Controls.Add(this._codeColumn4, 3, 0);
             this._codesRow.Dock = System.Windows.Forms.DockStyle.Fill;
             this._codesRow.Location = new System.Drawing.Point(15, 31);
             this._codesRow.Margin = new System.Windows.Forms.Padding(3, 0, 3, 8);
@@ -220,6 +226,44 @@ namespace Velum.UI.DocumentTemplates
             this._cmbCode3.Name = "_cmbCode3";
             this._cmbCode3.Size = new System.Drawing.Size(164, 21);
             this._cmbCode3.TabIndex = 1;
+            // 
+            // _codeColumn4
+            // 
+            this._codeColumn4.ColumnCount = 1;
+            this._codeColumn4.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Percent, 100F));
+            this._codeColumn4.Controls.Add(this._lblCode4, 0, 0);
+            this._codeColumn4.Controls.Add(this._cmbIndex, 0, 1);
+            this._codeColumn4.Dock = System.Windows.Forms.DockStyle.Fill;
+            this._codeColumn4.Location = new System.Drawing.Point(378, 0);
+            this._codeColumn4.Margin = new System.Windows.Forms.Padding(0);
+            this._codeColumn4.Name = "_codeColumn4";
+            this._codeColumn4.RowCount = 2;
+            this._codeColumn4.RowStyles.Add(new System.Windows.Forms.RowStyle());
+            this._codeColumn4.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Percent, 100F));
+            this._codeColumn4.Size = new System.Drawing.Size(128, 52);
+            this._codeColumn4.TabIndex = 3;
+            // 
+            // _lblCode4
+            // 
+            this._lblCode4.AutoSize = true;
+            this._lblCode4.Dock = System.Windows.Forms.DockStyle.Fill;
+            this._lblCode4.Location = new System.Drawing.Point(3, 0);
+            this._lblCode4.Margin = new System.Windows.Forms.Padding(3, 0, 3, 3);
+            this._lblCode4.Name = "_lblCode4";
+            this._lblCode4.Size = new System.Drawing.Size(122, 13);
+            this._lblCode4.TabIndex = 0;
+            this._lblCode4.Text = "Индекс";
+            // 
+            // _cmbIndex
+            // 
+            this._cmbIndex.Dock = System.Windows.Forms.DockStyle.Fill;
+            this._cmbIndex.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
+            this._cmbIndex.Enabled = false;
+            this._cmbIndex.FormattingEnabled = true;
+            this._cmbIndex.Location = new System.Drawing.Point(3, 19);
+            this._cmbIndex.Name = "_cmbIndex";
+            this._cmbIndex.Size = new System.Drawing.Size(122, 21);
+            this._cmbIndex.TabIndex = 1;
             // 
             // _resultRow
             // 
@@ -352,6 +396,8 @@ namespace Velum.UI.DocumentTemplates
             this._codeColumn2.PerformLayout();
             this._codeColumn3.ResumeLayout(false);
             this._codeColumn3.PerformLayout();
+            this._codeColumn4.ResumeLayout(false);
+            this._codeColumn4.PerformLayout();
             this._resultRow.ResumeLayout(false);
             this._resultRow.PerformLayout();
             this._buttonsRow.ResumeLayout(false);
@@ -373,6 +419,9 @@ namespace Velum.UI.DocumentTemplates
     private System.Windows.Forms.TableLayoutPanel _codeColumn3;
     private System.Windows.Forms.Label _lblCode3;
     private System.Windows.Forms.ComboBox _cmbCode3;
+    private System.Windows.Forms.TableLayoutPanel _codeColumn4;
+    private System.Windows.Forms.Label _lblCode4;
+    private System.Windows.Forms.ComboBox _cmbIndex;
     private System.Windows.Forms.TableLayoutPanel _resultRow;
     private System.Windows.Forms.Label _lblName;
     private System.Windows.Forms.TextBox _txtName;

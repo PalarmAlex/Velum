@@ -830,8 +830,10 @@ public sealed class VelumTemplateCatalogRulesTests
 
   /// <summary>
   /// Разбор имени параметра по грамматике справочника: <c>type → entity → qualifier</c>.
-  /// Кейсы приёмки ТЗ: <c>dia_thr</c>, <c>num_hol</c>, <c>pos_x</c> (индексный суффикс —
-  /// не токен, имя «не парсится»), имя с qualifier первым токеном — «не парсится».
+  /// Кейсы приёмки ТЗ: <c>dia_thr</c>, <c>num_hol</c>; имя с qualifier первым токеном —
+  /// «не парсится». Индексные суффиксы разбираются отдельным тестом
+  /// <c>TryParseParameterName_ИндексныйСуффиксНеЯвляетсяТокеном</c> (случай 160); здесь
+  /// конвенции без <c>indexSuffixes</c>, поэтому «pos_x» остаётся «не парсится».
   /// </summary>
   [Theory]
   [InlineData("dia_thr@Эскиз1", new[] { "dia", "thr" }, true)]
@@ -960,6 +962,210 @@ public sealed class VelumTemplateCatalogRulesTests
 
     Assert.Equal(expectedNamePart, namePart);
     Assert.Equal(expectedSuffix, featureSuffix);
+  }
+
+  /// <summary>
+  /// Валидация собранного имени (слот «Индекс»): индекс допускается только после сущности;
+  /// индекс вне whitelist, первый сегмент не-тип и повтор кода отклоняются.
+  /// Кейсы приёмки ТЗ: <c>dia_hol_a</c> валидно; <c>dia_a</c> (индекс без сущности) — нет.
+  /// </summary>
+  [Theory]
+  [InlineData("dia", true)]              // только тип
+  [InlineData("dia_thr", true)]          // тип + сущность
+  [InlineData("dia_in", true)]           // тип + уточнитель (сущность опциональна)
+  [InlineData("dia_hol_a", true)]        // тип + сущность + индекс
+  [InlineData("dia_hol_in_a", true)]     // тип + сущность + уточнитель + индекс
+  [InlineData("", false)]                // пустое имя
+  [InlineData("dia__a", false)]          // пустой сегмент
+  [InlineData("dia_a", false)]           // индекс без сущности
+  [InlineData("dia_hol_z", false)]       // суффикс вне whitelist — не токен и не индекс
+  [InlineData("dia_hol_a_b", false)]     // индекс только последний сегмент
+  [InlineData("hol_dia", false)]         // первый сегмент — не тип
+  [InlineData("dia_dia", false)]         // повтор кода
+  public void TryValidateParameterName_ИндексТолькоПослеСущности(string name, bool expectedValid)
+  {
+    VelumTemplateTokenRepository repository = NewIndexTestRepository();
+
+    string error;
+    bool valid = VelumTemplateCatalogRules.TryValidateParameterName(name, repository, out error);
+
+    Assert.Equal(expectedValid, valid);
+    if (!expectedValid)
+      Assert.False(string.IsNullOrEmpty(error), "для невалидного имени ожидалось сообщение об ошибке");
+  }
+
+  /// <summary>
+  /// Текст ошибки «индекс без сущности» — из ТЗ: «индекс допускается только после сущности».
+  /// </summary>
+  [Fact]
+  public void TryValidateParameterName_ИндексБезСущности_ТекстОшибки()
+  {
+    VelumTemplateTokenRepository repository = NewIndexTestRepository();
+
+    string error;
+    Assert.False(VelumTemplateCatalogRules.TryValidateParameterName("dia_a", repository, out error));
+    Assert.Contains("Индекс допускается только после сущности", error);
+  }
+
+  /// <summary>
+  /// Пустой <c>conventions.indexSuffixes</c>: валидатор дублирует проверку whitelist —
+  /// суффикс <c>a</c> отклоняется как неизвестный сегмент (программная сборка имени).
+  /// </summary>
+  [Fact]
+  public void TryValidateParameterName_ПустойWhitelist_СуффиксОтклоняется()
+  {
+    var grammar = new GrammarRepository(new List<VelumTemplateToken>
+    {
+      new VelumTemplateToken { Code = "dia", Meaning = "диаметр", Kind = VelumTemplateTokenKind.Type, ValueType = VelumTemplateTokenValueType.Dimension },
+      new VelumTemplateToken { Code = "hol", Meaning = "отверстие", Kind = VelumTemplateTokenKind.Entity }
+    });
+    grammar.Repository.SetConventionsForTests(Newtonsoft.Json.Linq.JObject.Parse(
+        @"{ ""delimiter"": ""_"" }"));
+
+    Assert.True(grammar.Repository.GetIndexSuffixes().Count == 0);
+
+    string error;
+    Assert.False(VelumTemplateCatalogRules.TryValidateParameterName(
+        "dia_hol_a", grammar.Repository, out error));
+    Assert.Contains("conventions.indexSuffixes", error);
+  }
+
+  /// <summary>Незагруженный репозиторий: валидация невозможна — имя отклоняется.</summary>
+  [Fact]
+  public void TryValidateParameterName_РепозиторийНеЗагружен_Отклоняет()
+  {
+    var repository = new VelumTemplateTokenRepository();
+
+    string error;
+    Assert.False(VelumTemplateCatalogRules.TryValidateParameterName(
+        "dia_hol_a", repository, out error));
+    Assert.Contains("Справочник токенов не загружен", error);
+  }
+
+  /// <summary>
+  /// Разбор имени с индексным суффиксом (случай 160): последний сегмент, совпадающий с
+  /// <c>conventions.indexSuffixes</c>, трактуется как индекс (<c>conventions.parseRule</c>) —
+  /// не токен словаря и не входит в codes. До правки <c>dia_hol_a</c> не разбиралось
+  /// (индексные суффиксы были «резервом»), и переименование в файле шаблона пропускалось —
+  /// имя оставалось <c>D1@Эскиз1</c>.
+  /// </summary>
+  [Theory]
+  [InlineData("dia_hol_a", new[] { "dia", "hol" })]
+  [InlineData("dst_hol_a", new[] { "dst", "hol" })]
+  [InlineData("num_hol_a", new[] { "num", "hol" })]
+  [InlineData("dia_hol_in_a", new[] { "dia", "hol", "in" })]
+  [InlineData("dia_hol_a@Эскиз1", new[] { "dia", "hol" })]
+  [InlineData("dia_a", new[] { "dia" })]
+  [InlineData("dia_in_a", new[] { "dia", "in" })]
+  [InlineData("pos_x", new[] { "pos" })]
+  public void TryParseParameterName_ИндексныйСуффиксНеЯвляетсяТокеном(
+      string fullName, string[] expectedCodes)
+  {
+    VelumTemplateTokenRepository repository = NewIndexParseRepository();
+
+    List<string> codes;
+    bool parsed = VelumTemplateCatalogRules.TryParseParameterName(fullName, repository, out codes);
+
+    Assert.True(parsed, "имя с индексным суффиксом должно разбираться: " + fullName);
+    Assert.Equal(expectedCodes, codes);
+  }
+
+  /// <summary>
+  /// Границы разбора индекса (случай 160): одиночный суффикс именем не является.
+  /// Индекс без сущности («dia_a») разбором допускается — запрет «индекс только после
+  /// сущности» живёт в <c>TryValidateParameterName</c> (валидация формы), а разбор
+  /// шире: имена попадают в переименование и статусы независимо от валидатора.
+  /// </summary>
+  [Fact]
+  public void TryParseParameterName_ОдиночныйСуффиксНеРазбирается()
+  {
+    VelumTemplateTokenRepository repository = NewIndexParseRepository();
+
+    List<string> codes;
+    Assert.False(VelumTemplateCatalogRules.TryParseParameterName("a", repository, out codes));
+    Assert.Empty(codes);
+  }
+
+  /// <summary>
+  /// Сегмент вне whitelist («z») токеном не является — имя «dia_hol_z» не парсится
+  /// (молчаливого отбрасывания неизвестного сегмента нет); два суффикса подряд
+  /// («dia_hol_a_b») не парсятся — отсечён только последний сегмент, «a» остаётся неизвестным.
+  /// </summary>
+  [Theory]
+  [InlineData("dia_hol_z", null, false)]
+  [InlineData("dia_hol_a_b", null, false)]
+  public void TryParseParameterName_СегментВнеWhitelistНеРазбирается(string fullName, string[] expected, bool expectedParsed)
+  {
+    VelumTemplateTokenRepository repository = NewIndexParseRepository();
+
+    List<string> codes;
+    bool parsed = VelumTemplateCatalogRules.TryParseParameterName(fullName, repository, out codes);
+
+    Assert.Equal(expectedParsed, parsed);
+    if (expectedParsed)
+      Assert.Equal(expected, codes);
+  }
+
+  /// <summary>
+  /// Без <c>indexSuffixes</c> в конвенциях суффикс <c>a</c> неизвестен — имя с ним
+  /// не парсится (поведение до появления слота «Индекс» сохраняется для справочников
+  /// без блока indexSuffixes).
+  /// </summary>
+  [Fact]
+  public void TryParseParameterName_БезIndexSuffixesСуффиксНеРазбирается()
+  {
+    var grammar = new GrammarRepository(new List<VelumTemplateToken>
+    {
+      new VelumTemplateToken { Code = "dia", Meaning = "диаметр", Kind = VelumTemplateTokenKind.Type, ValueType = VelumTemplateTokenValueType.Dimension },
+      new VelumTemplateToken { Code = "hol", Meaning = "отверстие", Kind = VelumTemplateTokenKind.Entity }
+    });
+    grammar.Repository.SetConventionsForTests(Newtonsoft.Json.Linq.JObject.Parse(
+        @"{ ""delimiter"": ""_"" }"));
+
+    List<string> codes;
+    Assert.False(VelumTemplateCatalogRules.TryParseParameterName(
+        "dia_hol_a", grammar.Repository, out codes));
+  }
+
+  /// <summary>
+  /// Репозиторий для тестов разбора с индексом: токены dia/dst/num/hol/in/pos +
+  /// <c>indexSuffixes</c> из справочника (a, b, c, x, y, u, d).
+  /// </summary>
+  /// <returns>Репозиторий с наполненными индексами и конвенциями.</returns>
+  private static VelumTemplateTokenRepository NewIndexParseRepository()
+  {
+    var grammar = new GrammarRepository(new List<VelumTemplateToken>
+    {
+      new VelumTemplateToken { Code = "dia", Meaning = "диаметр", Kind = VelumTemplateTokenKind.Type, ValueType = VelumTemplateTokenValueType.Dimension },
+      new VelumTemplateToken { Code = "dst", Meaning = "расстояние", Kind = VelumTemplateTokenKind.Type, ValueType = VelumTemplateTokenValueType.Dimension },
+      new VelumTemplateToken { Code = "num", Meaning = "количество", Kind = VelumTemplateTokenKind.Type, ValueType = VelumTemplateTokenValueType.Dimension },
+      new VelumTemplateToken { Code = "pos", Meaning = "координата", Kind = VelumTemplateTokenKind.Type, ValueType = VelumTemplateTokenValueType.Dimension },
+      new VelumTemplateToken { Code = "hol", Meaning = "отверстие", Kind = VelumTemplateTokenKind.Entity },
+      new VelumTemplateToken { Code = "in", Meaning = "внутренний", Kind = VelumTemplateTokenKind.Qualifier }
+    });
+    grammar.Repository.SetConventionsForTests(Newtonsoft.Json.Linq.JObject.Parse(
+        @"{ ""delimiter"": ""_"", ""indexSuffixes"": [""a"", ""b"", ""c"", ""x"", ""y"", ""u"", ""d""] }"));
+    return grammar.Repository;
+  }
+
+  /// <summary>
+  /// Репозиторий для индексных тестов: токены dia/thr/hol/in/lnk + conventions с
+  /// <c>indexSuffixes</c> из справочника (a, b, c, x, y, u, d).
+  /// </summary>
+  /// <returns>Репозиторий с наполненными индексами и конвенциями.</returns>
+  private static VelumTemplateTokenRepository NewIndexTestRepository()
+  {
+    var grammar = new GrammarRepository(new List<VelumTemplateToken>
+    {
+      new VelumTemplateToken { Code = "dia", Meaning = "диаметр", Kind = VelumTemplateTokenKind.Type, ValueType = VelumTemplateTokenValueType.Dimension },
+      new VelumTemplateToken { Code = "thr", Meaning = "резьба", Kind = VelumTemplateTokenKind.Entity },
+      new VelumTemplateToken { Code = "hol", Meaning = "отверстие", Kind = VelumTemplateTokenKind.Entity },
+      new VelumTemplateToken { Code = "in", Meaning = "внутренний", Kind = VelumTemplateTokenKind.Qualifier },
+      new VelumTemplateToken { Code = "lnk", Meaning = "слева", Kind = VelumTemplateTokenKind.Qualifier }
+    });
+    grammar.Repository.SetConventionsForTests(Newtonsoft.Json.Linq.JObject.Parse(
+        @"{ ""delimiter"": ""_"", ""indexSuffixes"": [""a"", ""b"", ""c"", ""x"", ""y"", ""u"", ""d""] }"));
+    return grammar.Repository;
   }
 
   /// <summary>

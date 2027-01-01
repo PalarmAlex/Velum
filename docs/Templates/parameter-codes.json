@@ -1,13 +1,14 @@
 {
-  "version": "2026-12-31",
+  "version": "2027-01-01",
   "conventions": {
-    "nameFormat": "код_сущность[[_сущность]_[a/b/...]]",
+    "nameFormat": "type[_entity][_qualifier | _индекс]",
+    "order": "type → entity → qualifier; индексный суффикс — последний сегмент",
     "delimiter": "_",
-    "parseRule": "код — первый токен до `_`, латиница, нижний регистр",
+    "parseRule": "код — первый токен до `_`, латиница, нижний регистр; последний сегмент, совпадающий с элементом indexSuffixes, трактуется как индекс",
+    "indexSuffixes": ["a", "b", "c", "x", "y", "u", "d"],
     "unitPolicy": "углы в интерфейсе и таблице — градусы; при записи в SolidWorks конвертировать в радианы",
-    "derivedPolicy": "derived-параметры агенту как редактируемые не показываются",
-    "duplicateMeaningPolicy": "при загрузке дубликаты meaning логировать",
-    "indexSuffixes": ["a", "b", "x", "y", "u", "d"]
+    "derivedPolicy": "derived-параметры агенту как редактируемым не показываются",
+    "duplicateMeaningPolicy": "при загрузке дубликаты meaning логировать"
   },
   "tokens": [
     { "code": "thk", "meaning": "толщина", "kind": "type", "valueType": "dimension", "note": "аналог ЕСКД `s`" },
@@ -15,17 +16,17 @@
     { "code": "wid", "meaning": "ширина", "kind": "type", "valueType": "dimension", "note": "аналог ЕСКД `b`" },
     { "code": "hgt", "meaning": "высота", "kind": "type", "valueType": "dimension", "note": "не путать с `dep`" },
     { "code": "dep", "meaning": "глубина", "kind": "type", "valueType": "dimension", "note": "пазы, отверстия" },
-    { "code": "dia", "meaning": "диаметр", "kind": "type", "valueType": "dimension", "note": "сущность в суффиксе: `dia_hol`" },
-    { "code": "rad", "meaning": "радиус", "kind": "type", "valueType": "dimension", "note": "аналог ЕСКД `R`" },
+    { "code": "dia", "meaning": "диаметр", "kind": "type", "valueType": "dimension", "note": "сущность в суффиксе: `dia_hol`, `dia_thr`" },
+    { "code": "rad", "meaning": "радиус", "kind": "type", "valueType": "dimension", "note": "аналог ЕСКД `R`; скругление кромки/угла — `rad_crn`" },
     { "code": "chm", "meaning": "фаска, катет", "kind": "type", "valueType": "dimension", "note": "угол — отдельно `ang`; 45° не подразумевать" },
     { "code": "ang", "meaning": "угол", "kind": "type", "valueType": "dimension", "unit": "deg", "note": "для фасок обязателен" },
     { "code": "swe", "meaning": "угол дуги/сектора", "kind": "type", "valueType": "dimension", "unit": "deg", "note": "пара к `arc`" },
     { "code": "arc", "meaning": "длина дуги", "kind": "type", "valueType": "derived", "note": "производная от `rad` и `swe` — через уравнение" },
-    { "code": "dst", "meaning": "расстояние между элементами", "kind": "type", "valueType": "dimension", "note": "межцентровое, от кромки до оси" },
-    { "code": "pos", "meaning": "координата от базы", "kind": "type", "valueType": "dimension", "note": "`pos_x`, `pos_y`" },
+    { "code": "dst", "meaning": "расстояние между элементами", "kind": "type", "valueType": "dimension", "note": "межцентровое, от кромки до оси; радиус окружности расположения отверстий — `dst_hol_a`" },
+    { "code": "pos", "meaning": "координата от базы", "kind": "type", "valueType": "dimension", "note": "`pos_x`, `pos_y` — индексные суффиксы осей" },
     { "code": "stp", "meaning": "шаг ступени", "kind": "type", "valueType": "dimension", "note": "уступы, ступенчатые валы" },
-    { "code": "pit", "meaning": "шаг повторяющихся элементов", "kind": "type", "valueType": "dimension", "note": "массивы: `pit_hol`; тип первым: `pit_thr`" },
-    { "code": "num", "meaning": "количество", "kind": "type", "valueType": "dimension", "unit": "шт", "note": "`num_hol`; целое, >= 1" },
+    { "code": "pit", "meaning": "шаг повторяющихся элементов", "kind": "type", "valueType": "dimension", "note": "массивы: `pit` + `num`; шаг резьбы — `pit_thr`" },
+    { "code": "num", "meaning": "количество", "kind": "type", "valueType": "dimension", "unit": "шт", "note": "`num_hol_a`; целое, >= 1" },
     { "code": "off", "meaning": "смещение", "kind": "type", "valueType": "dimension", "note": "" },
     { "code": "mrg", "meaning": "отступ/маржа", "kind": "type", "valueType": "dimension", "note": "поле до края" },
     { "code": "gap", "meaning": "зазор", "kind": "type", "valueType": "dimension", "note": "" },
@@ -35,9 +36,14 @@
     { "code": "lnk", "meaning": "слева", "kind": "qualifier", "valueType": null, "note": "позиционный уточнитель" },
     { "code": "rgt", "meaning": "справа", "kind": "qualifier", "valueType": null, "note": "позиционный уточнитель" },
     { "code": "in", "meaning": "внутренний", "kind": "qualifier", "valueType": null, "note": "напр. `wid_in` — по внутренним граням" },
-    { "code": "out", "meaning": "наружный", "kind": "qualifier", "valueType": null, "note": "напр. `wid_out` — по наружным граням" },
-    { "code": "thr", "meaning": "резьба", "kind": "entity", "valueType": null, "note": "сущность после типа: `dia_thr`, `pit_thr`" },
-    { "code": "cbo", "meaning": "зенковка/цековка", "kind": "entity", "valueType": null, "note": "сущность после типа: `dia_cbo` — диаметр цековки" },
-    { "code": "hol", "meaning": "отверстие", "kind": "entity", "valueType": null, "note": "сущность после типа: `num_hol`, `dia_hol`" }
+    { "code": "out", "meaning": "наружный", "kind": "qualifier", "valueType": null, "note": "напр. `wid_out`, `dia_out` — по наружным граням" },
+
+    { "code": "hol", "meaning": "отверстие", "kind": "entity", "valueType": null, "note": "группа отверстий — через индекс: `dia_hol_a`, `num_hol_a`" },
+    { "code": "thr", "meaning": "резьба", "kind": "entity", "valueType": null, "note": "уточнитель к типу: `dia_thr`, `pit_thr`" },
+    { "code": "cbo", "meaning": "зенковка/цековка", "kind": "entity", "valueType": null, "note": "уточнитель к типу: `dia_cbo` — диаметр цековки" },
+    { "code": "bnd", "meaning": "гиб", "kind": "entity", "valueType": null, "note": "листовые: `rad_bnd`, `dst_bnd`, `ang_bnd`" },
+    { "code": "leg", "meaning": "полка", "kind": "entity", "valueType": null, "note": "гнутые профили: `len_leg`, `wid_leg`" },
+    { "code": "wall", "meaning": "стенка", "kind": "entity", "valueType": null, "note": "гнутые профили: `hgt_wall`" },
+    { "code": "crn", "meaning": "скругление кромки/угла", "kind": "entity", "valueType": null, "note": "радиус скругления угла пластины — `rad_crn`; не путать с `rad_bnd`" }
   ]
 }

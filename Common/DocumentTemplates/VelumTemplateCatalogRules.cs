@@ -977,7 +977,7 @@ namespace Velum.UI.DocumentTemplates
     /// </summary>
     /// <param name="codes">Коды из списков формы (пустые/пробельные элементы пропускаются).</param>
     /// <param name="delimiter">Разделитель частей имени (пустая строка → <c>_</c>).</param>
-    /// <returns>Имя вида <c>len</c>, <c>len_lnk</c> или <c>len_lnk_top</c> (пустая строка — кодов нет).</returns>
+    /// <returns>Имя вида <c>len</c>, <c>len_lnk</c> или <c>dia_hol_a</c> (последний сегмент — индексный суффикс; пустая строка — кодов нет).</returns>
     internal static string BuildParameterNameFromCodes(
         IEnumerable<string> codes,
         string delimiter = "_")
@@ -1032,15 +1032,136 @@ namespace Velum.UI.DocumentTemplates
     }
 
     /// <summary>
-    /// Разбирает имя параметра по грамматике справочника токенов: <c>type → entity → qualifier</c>
-    /// (разделитель из конвенций; индексные суффиксы <c>conventions.indexSuffixes</c> — резерв,
-    /// в разборе не участвуют). Имя парсится, если первый сегмент — токен <c>kind=type</c>,
-    /// остальные сегменты — токены <c>kind=entity</c>/<c>qualifier</c> без повторов,
+    /// Валидирует собранное имя параметра по грамматике справочника токенов: первый сегмент
+    /// обязан быть токеном <c>kind=type</c>; последующие сегменты — токены справочника без
+    /// повторов; последний сегмент, совпадающий с <c>conventions.indexSuffixes</c>, — индекс и
+    /// допускается только после сегмента-сущности (имя собирается как
+    /// <c>type → entity → qualifier → индекс</c>). Сегмент, не найденный в словаре и не входящий
+    /// в whitelist индексных суффиксов, отклоняется (защита от программной сборки имени).
+    /// </summary>
+    /// <param name="name">Собранное имя параметра (часть до <c>@</c>, например <c>dia_hol_a</c>).</param>
+    /// <param name="repository">Репозиторий справочника токенов.</param>
+    /// <param name="error">Сообщение о нарушении грамматики или <c>null</c>.</param>
+    /// <returns>true — имя соответствует грамматике.</returns>
+    /// <remarks>
+    /// Валидация дублирует правила формы («Индекс» недоступен без сущности, список индексов
+    /// ограничен whitelist) на случай программной сборки имени вне формы. Разбор уже сохранённых
+    /// имён — отдельная операция (<see cref="TryParseParameterName"/>): там неизвестный сегмент —
+    /// статус «не парсится», а не ошибка.
+    /// </remarks>
+    internal static bool TryValidateParameterName(
+        string name,
+        VelumTemplateTokenRepository repository,
+        out string error)
+    {
+      error = null;
+
+      if (repository == null || !repository.IsLoaded)
+      {
+        error = "Справочник токенов не загружен: имя не может быть проверено.";
+        return false;
+      }
+
+      string value = (name ?? string.Empty).Trim();
+      if (value.Length == 0)
+      {
+        error = "Имя параметра не может быть пустым.";
+        return false;
+      }
+
+      string delimiter = repository.GetDelimiter();
+      string[] parts = value.Split(new[] { delimiter }, StringSplitOptions.None);
+      List<string> indexSuffixes = repository.GetIndexSuffixes();
+
+      bool entitySeen = false;
+      var usedCodes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+      for (int i = 0; i < parts.Length; i++)
+      {
+        string part = (parts[i] ?? string.Empty).Trim();
+        if (part.Length == 0)
+        {
+          error = "Имя параметра содержит пустой сегмент.";
+          return false;
+        }
+
+        bool isLast = i == parts.Length - 1;
+
+        // Последний сегмент, совпадающий с индексным суффиксом (conventions.parseRule), — индекс:
+        // допустим только после сущности (правило «индекс только после сущности»).
+        if (isLast && parts.Length >= 2 && IsIndexSuffix(indexSuffixes, part))
+        {
+          if (!entitySeen)
+          {
+            error = "Индекс допускается только после сущности.";
+            return false;
+          }
+
+          continue;
+        }
+
+        VelumTemplateToken token = repository.GetByCode(part);
+        if (token == null)
+        {
+          error = "Сегмент «" + part + "» не найден в справочнике токенов и не входит "
+              + "в список индексных суффиксов (conventions.indexSuffixes).";
+          return false;
+        }
+
+        if (i == 0 && token.Kind != VelumTemplateTokenKind.Type)
+        {
+          error = "Имя параметра должно начинаться с типа: сегмент «" + part
+              + "» — не токен kind=type.";
+          return false;
+        }
+
+        if (!usedCodes.Add(token.Code))
+        {
+          error = "Код «" + token.Code + "» повторяется в имени параметра.";
+          return false;
+        }
+
+        if (token.Kind == VelumTemplateTokenKind.Entity)
+          entitySeen = true;
+      }
+
+      return true;
+    }
+
+    /// <summary>Проверяет, что сегмент имени совпадает с одним из whitelisted индексных суффиксов.</summary>
+    /// <param name="indexSuffixes">Список суффиксов из <c>conventions.indexSuffixes</c>.</param>
+    /// <param name="segment">Сегмент имени (сравнение без учёта регистра).</param>
+    /// <returns>true — сегмент входит в whitelist индексных суффиксов.</returns>
+    private static bool IsIndexSuffix(List<string> indexSuffixes, string segment)
+    {
+      if (indexSuffixes == null)
+        return false;
+
+      string value = (segment ?? string.Empty).Trim();
+      if (value.Length == 0)
+        return false;
+
+      foreach (string suffix in indexSuffixes)
+      {
+        if (string.Equals(suffix, value, StringComparison.OrdinalIgnoreCase))
+          return true;
+      }
+
+      return false;
+    }
+
+    /// <summary>
+    /// Разбирает имя параметра по грамматике справочника токенов: <c>type → entity → qualifier → индекс</c>
+    /// (разделитель из конвенций). Последний сегмент, совпадающий с элементом
+    /// <c>conventions.indexSuffixes</c>, трактуется как индекс (<c>conventions.parseRule</c>):
+    /// он не является токеном словаря, в подборе ролей не участвует и в <paramref name="codes"/>
+    /// не попадает (у суффиксов нет смысла). Имя парсится, если первый сегмент — токен
+    /// <c>kind=type</c>, остальные сегменты — токены <c>kind=entity</c>/<c>qualifier</c> без повторов,
     /// в фиксированном порядке ролей. Имена вне словаря (легаси) — «не парсятся».
     /// </summary>
-    /// <param name="fullName">Полное имя параметра (например <c>dia_thr@Эскиз1</c>).</param>
+    /// <param name="fullName">Полное имя параметра (например <c>dia_hol_a@Эскиз1</c>).</param>
     /// <param name="repository">Репозиторий справочника токенов.</param>
-    /// <param name="codes">Разобранные коды в порядке тип → сущность → уточнитель (пусто — имя не парсится).</param>
+    /// <param name="codes">Разобранные коды в порядке тип → сущность → уточнитель, без индекса (пусто — имя не парсится).</param>
     /// <returns>true — имя разбирается по справочнику.</returns>
     internal static bool TryParseParameterName(
         string fullName,
@@ -1060,6 +1181,20 @@ namespace Velum.UI.DocumentTemplates
 
       string delimiter = repository.GetDelimiter();
       string[] parts = namePart.Split(new[] { delimiter }, StringSplitOptions.None);
+      List<string> indexSuffixes = repository.GetIndexSuffixes();
+
+      // Индексный суффикс (conventions.parseRule): последний сегмент, совпадающий с элементом
+      // indexSuffixes, — индекс, а не токен словаря. Отсекается до подбора ролей; без него
+      // имя «dia_hol_a» не разбиралось и переименование в файле шаблона пропускалось (случай 160).
+      // Синхронно с TryValidateParameterName: индекс допустим после любого осмысленного
+      // префикса (type, type_entity или type_entity_qualifier); одиночный «a» именем не является.
+      // Отсечён только последний сегмент: «dia_hol_a_b» не парсится — «b» останется неизвестным.
+      int tokenPartCount = parts.Length;
+      if (tokenPartCount >= 2 && IsIndexSuffix(indexSuffixes, parts[tokenPartCount - 1]))
+        tokenPartCount--;
+
+      if (tokenPartCount == 0)
+        return false;
 
       // Роли в фиксированном порядке: type → entity → qualifier. Промежуточная роль
       // опциональна: сегменты сопоставляются с ролями по порядку, пропуская роли, которых
@@ -1073,9 +1208,9 @@ namespace Velum.UI.DocumentTemplates
 
       var usedCodes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
       int roleIndex = 0;
-      foreach (string part in parts)
+      for (int i = 0; i < tokenPartCount; i++)
       {
-        string code = (part ?? string.Empty).Trim();
+        string code = (parts[i] ?? string.Empty).Trim();
         if (code.Length == 0)
           return false;
 

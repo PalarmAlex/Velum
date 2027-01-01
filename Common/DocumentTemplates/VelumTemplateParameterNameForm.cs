@@ -8,26 +8,28 @@ namespace Velum.UI.DocumentTemplates
 {
   /// <summary>
   /// Модальный редактор имени параметра шаблона: имя собирается из кодов справочника
-  /// <c>parameter-codes.json</c> по фиксированной грамматике <c>type → entity → qualifier</c>
+  /// <c>parameter-codes.json</c> по фиксированной грамматике <c>type → entity → qualifier → индекс</c>
   /// (разделитель — из <c>conventions.delimiter</c>), описание — из соответствующих смыслов.
   /// </summary>
   /// <remarks>
   /// <para>
   /// Слот 1 — только токены <c>kind=type</c> (тип обязателен); слот 2 — <c>kind=entity</c>
-  /// (опционально); слот 3 — <c>kind=qualifier</c> (опционально). Списки показывают
-  /// «код — смысл» (<c>thk  толщина</c>), имя склеивается через разделитель из конвенций,
+  /// (опционально); слот 3 — <c>kind=qualifier</c> (опционально); слот 4 — индексный суффикс
+  /// из <c>conventions.indexSuffixes</c> (опционально, доступен только после выбора сущности).
+  /// Списки кодов показывают «код — смысл» (<c>thk  толщина</c>), список индексов — сам суффикс
+  /// (у суффиксов нет смысла); имя склеивается через разделитель из конвенций,
   /// описание — через пробел.
   /// </para>
   /// <para>
   /// Поля имени и описания — только чтение: они формируются выбором кодов, ручная правка
   /// не предусмотрена (имя параметра задаётся соглашением об именах). При пустом списке
-  /// выводится причина (справочник не загружен / нет токенов нужного kind с разбивкой по kind),
-  /// а не молчание.
+  /// выводится причина (справочник не загружен / нет токенов нужного kind с разбивкой по kind /
+  /// пуст <c>conventions.indexSuffixes</c>), а не молчание.
   /// </para>
   /// </remarks>
   internal sealed partial class VelumTemplateParameterNameForm : Form
   {
-    /// <summary>Число списков-частей имени (максимум три сегмента по соглашению об именах).</summary>
+    /// <summary>Число списков-частей имени из токенов справочника (максимум три сегмента по соглашению об именах).</summary>
     private const int CodeSlotCount = 3;
 
     /// <summary>Роли слотов в фиксированном порядке грамматики: type → entity → qualifier.</summary>
@@ -53,6 +55,12 @@ namespace Velum.UI.DocumentTemplates
     /// <summary>Коды списков в том же порядке, в котором они склеиваются в имя.</summary>
     private readonly List<ComboBox> _codeBoxes = new List<ComboBox>();
 
+    /// <summary>
+    /// Whitelisted индексные суффиксы (<c>conventions.indexSuffixes</c>) — единственный
+    /// источник списка <see cref="_cmbIndex"/>; пуст, если блок в справочнике отсутствует.
+    /// </summary>
+    private readonly List<string> _indexSuffixes = new List<string>();
+
     /// <summary>Создаёт форму.</summary>
     internal VelumTemplateParameterNameForm()
     {
@@ -65,6 +73,9 @@ namespace Velum.UI.DocumentTemplates
 
       _repository = VelumTemplateTokenCatalog.GetRepository();
 
+      // Индекс наполняется первым: UpdateHint() внутри PopulateCodeBoxes учитывает
+      // состояние списка индексных суффиксов (диагностика пустого conventions.indexSuffixes).
+      PopulateIndexBox();
       PopulateCodeBoxes();
       WireEvents();
       ApplyIcons();
@@ -155,6 +166,96 @@ namespace Velum.UI.DocumentTemplates
     }
 
     /// <summary>
+    /// Наполняет список «Индекс» ТОЛЬКО из <c>conventions.indexSuffixes</c> (не из словаря
+    /// токенов): первый элемент — служебная запись «(нет)» (пустое значение), остальные —
+    /// сами суффиксы (у суффиксов нет смысла, поэтому «код — смысл» не показывается).
+    /// При пустом списке причина выводится в подсказку формы (<see cref="UpdateHint"/>),
+    /// а слот остаётся видимым в отключённом состоянии.
+    /// </summary>
+    private void PopulateIndexBox()
+    {
+      _indexSuffixes.Clear();
+      _indexSuffixes.AddRange(_repository.GetIndexSuffixes());
+
+      _cmbIndex.Items.Clear();
+      _cmbIndex.Items.Add(new IndexItem(string.Empty, "(нет)"));
+      foreach (string suffix in _indexSuffixes)
+        _cmbIndex.Items.Add(new IndexItem(suffix, suffix));
+      _cmbIndex.DisplayMember = "Display";
+      _cmbIndex.SelectedIndex = 0;
+
+      UpdateIndexAvailability();
+    }
+
+    /// <summary>
+    /// Применяет правило «индекс только после сущности»: пока в слоте сущности нет выбора,
+    /// «Индекс» отключён, а выбор сбрасывается в «(нет)». При пустом
+    /// <c>conventions.indexSuffixes</c> слот отключён независимо от сущности.
+    /// </summary>
+    private void UpdateIndexAvailability()
+    {
+      bool entitySelected = SelectedCode(_cmbCode2).Length > 0;
+      _cmbIndex.Enabled = entitySelected && _indexSuffixes.Count > 0;
+
+      if (!entitySelected && _cmbIndex.SelectedIndex != 0)
+        _cmbIndex.SelectedIndex = 0;
+    }
+
+    /// <summary>Код, выбранный в списке кодов (пустая строка — выбор отсутствует).</summary>
+    /// <param name="box">Список кодов.</param>
+    /// <returns>Код выбранного элемента.</returns>
+    private static string SelectedCode(ComboBox box)
+    {
+      var item = box.SelectedItem as CodeItem;
+      return item == null ? string.Empty : item.Code;
+    }
+
+    /// <summary>Выбранный индексный суффикс (пустая строка — «(нет)»).</summary>
+    /// <returns>Значение выбранного элемента списка «Индекс».</returns>
+    private string SelectedIndexValue()
+    {
+      var item = _cmbIndex.SelectedItem as IndexItem;
+      return item == null ? string.Empty : item.Value;
+    }
+
+    /// <summary>Проверяет, что сегмент имени совпадает с одним из whitelisted индексных суффиксов.</summary>
+    /// <param name="segment">Сегмент имени (сравнение без учёта регистра).</param>
+    /// <returns>true — сегмент входит в <c>conventions.indexSuffixes</c>.</returns>
+    private bool IsIndexSuffix(string segment)
+    {
+      string value = (segment ?? string.Empty).Trim();
+      if (value.Length == 0)
+        return false;
+
+      foreach (string suffix in _indexSuffixes)
+      {
+        if (string.Equals(suffix, value, StringComparison.OrdinalIgnoreCase))
+          return true;
+      }
+
+      return false;
+    }
+
+    /// <summary>Индекс элемента списка «Индекс» с указанным суффиксом; 0 — «(нет)».</summary>
+    /// <param name="suffix">Суффикс из имени параметра.</param>
+    /// <returns>Индекс элемента списка.</returns>
+    private int FindSuffixIndex(string suffix)
+    {
+      string value = (suffix ?? string.Empty).Trim();
+      if (value.Length == 0)
+        return 0;
+
+      for (int i = 1; i < _cmbIndex.Items.Count; i++)
+      {
+        var item = _cmbIndex.Items[i] as IndexItem;
+        if (item != null && string.Equals(item.Value, value, StringComparison.OrdinalIgnoreCase))
+          return i;
+      }
+
+      return 0;
+    }
+
+    /// <summary>
     /// Добавляет в подсказку формы причину пустого списка слота: справочник не загружен
     /// (путь и ошибки) либо токенов нужного <c>kind</c> нет (с разбивкой по kind).
     /// </summary>
@@ -223,8 +324,15 @@ namespace Velum.UI.DocumentTemplates
       if (emptyType)
         return;
 
-      UpdateHint("Тип обязателен; сущность и уточнитель — опционально. "
-          + "Имя собирается в порядке: тип → сущность → уточнитель.");
+      // Пустой whitelist индексных суффиксов — причина видна в подсказке, слот не прячется.
+      if (_indexSuffixes.Count == 0)
+      {
+        UpdateHint("Список индексных суффиксов пуст — проверьте блок conventions справочника.");
+        return;
+      }
+
+      UpdateHint("Тип обязателен; сущность, уточнитель и индекс — опционально. "
+          + "Имя собирается в порядке: тип → сущность → уточнитель → индекс.");
     }
 
     /// <summary>Подписывает обработчики списков и кнопок.</summary>
@@ -234,11 +342,14 @@ namespace Velum.UI.DocumentTemplates
       {
         if (s is ComboBox)
           ((ComboBox)s).DropDownStyle = ComboBoxStyle.DropDownList;
+        UpdateIndexAvailability();
         RefreshResult();
       };
 
       foreach (ComboBox box in _codeBoxes)
         box.SelectedIndexChanged += recompute;
+
+      _cmbIndex.SelectedIndexChanged += recompute;
 
       _btnApply.Click += OnApplyClick;
     }
@@ -262,15 +373,20 @@ namespace Velum.UI.DocumentTemplates
       string delimiter = _repository.GetDelimiter();
       var tip = new ToolTip();
       tip.SetToolTip(_codesRow,
-          "Части имени параметра по грамматике «тип → сущность → уточнитель»: "
-          + "в списках — коды и смыслы из справочника кодов. Тип обязателен, "
-          + "сущность и уточнитель — опционально.");
+          "Части имени параметра по грамматике «Тип / Сущность / Уточнитель / Индекс»: "
+          + "в списках — коды и смыслы из справочника кодов, в списке индексов — суффиксы из "
+          + "conventions.indexSuffixes. Тип обязателен, сущность, уточнитель и индекс — "
+          + "опционально (индекс — только после сущности).");
       tip.SetToolTip(_cmbCode1, "Тип величины (kind=type), например «толщина» — код thk. Обязателен.");
       tip.SetToolTip(_cmbCode2, "Сущность (kind=entity), например «резьба» — код thr. Опционально.");
       tip.SetToolTip(_cmbCode3, "Уточнитель (kind=qualifier), например «слева» — код lnk. Опционально.");
+      tip.SetToolTip(_cmbIndex,
+          "Индекс — суффикс из списка conventions.indexSuffixes (a, b, c, x, y, u, d); последний "
+          + "сегмент имени (например dia_hol_a). Доступен только после выбора сущности; в описании "
+          + "не участвует.");
       tip.SetToolTip(_txtName,
           "Имя параметра собирается автоматически: коды выбранных частей через «"
-          + delimiter + "» в порядке тип → сущность → уточнитель. Только чтение.");
+          + delimiter + "» в порядке Тип → Сущность → Уточнитель → Индекс. Только чтение.");
       tip.SetToolTip(_txtDescription,
           "Описание собирается автоматически из выбранных смыслов; буквенный код в начале "
           + "(например «Ш:») сохраняется. Только чтение.");
@@ -281,8 +397,10 @@ namespace Velum.UI.DocumentTemplates
     /// <summary>
     /// Подбирает коды списков по текущему имени параметра: часть до <c>@</c> разбирается
     /// по разделителю из конвенций, каждый сегмент ищется в справочнике (без учёта регистра)
-    /// и расставляется по слоту его роли (<c>kind</c>). Сегменты, не найденные в справочнике,
-    /// игнорируются (имя «не парсится» — статус реестра, не ошибка формы).
+    /// и расставляется по слоту его роли (<c>kind</c>). Последний сегмент, совпадающий с
+    /// индексным суффиксом (<c>conventions.indexSuffixes</c>), трактуется как индекс и в словарь
+    /// не ищется. Сегменты, не найденные в справочнике, игнорируются (имя «не парсится» —
+    /// статус реестра, не ошибка формы).
     /// </summary>
     /// <param name="fullName">Полное имя параметра (например <c>dia_thr@Эскиз1</c>).</param>
     private void SelectCodesFromName(string fullName)
@@ -299,10 +417,22 @@ namespace Velum.UI.DocumentTemplates
 
       for (int i = 0; i < CodeSlotCount; i++)
         _codeBoxes[i].SelectedIndex = 0;
+      _cmbIndex.SelectedIndex = 0;
 
-      foreach (string part in parts)
+      // Индексный суффикс (conventions.parseRule): последний сегмент, совпадающий с элементом
+      // indexSuffixes, — индекс. Выбор ставится ПОСЛЕ сущности: UpdateIndexAvailability
+      // сохраняет его только при выбранной сущности (индекс без сущности недопустим).
+      int tokenPartCount = parts.Length;
+      string indexPart = null;
+      if (tokenPartCount >= 2 && IsIndexSuffix(parts[tokenPartCount - 1]))
       {
-        string code = (part ?? string.Empty).Trim();
+        indexPart = parts[tokenPartCount - 1];
+        tokenPartCount--;
+      }
+
+      for (int i = 0; i < tokenPartCount; i++)
+      {
+        string code = (parts[i] ?? string.Empty).Trim();
         if (code.Length == 0)
           continue;
 
@@ -316,6 +446,9 @@ namespace Velum.UI.DocumentTemplates
 
         _codeBoxes[slot].SelectedIndex = FindCodeIndex(_codeBoxes[slot], code);
       }
+
+      if (indexPart != null)
+        _cmbIndex.SelectedIndex = FindSuffixIndex(indexPart);
     }
 
     /// <summary>Индекс слота для роли токена (type → 0, entity → 1, qualifier → 2).</summary>
@@ -363,8 +496,15 @@ namespace Velum.UI.DocumentTemplates
         codes.Add(item.Code);
       }
 
+      // Индекс — последний сегмент имени (тип → сущность → уточнитель → индекс); порядка
+      // сегментов жёсткий. Смысла в словаре нет — в описание не входит.
+      string index = SelectedIndexValue();
+      var nameCodes = new List<string>(codes);
+      if (index.Length > 0)
+        nameCodes.Add(index);
+
       string delimiter = _repository.GetDelimiter();
-      ParameterName = VelumTemplateCatalogRules.BuildParameterNameFromCodes(codes, delimiter);
+      ParameterName = VelumTemplateCatalogRules.BuildParameterNameFromCodes(nameCodes, delimiter);
       string meaning = VelumTemplateCatalogRules.BuildParameterDescriptionFromCodes(
           codes, _meanings);
 
@@ -392,6 +532,19 @@ namespace Velum.UI.DocumentTemplates
         MessageBox.Show(this,
             "Выберите тип — имя параметра начинается с него.",
             "Имя параметра", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        return;
+      }
+
+      // Валидация собранного имени перед передачей наружу: первый токен — тип (kind=type),
+      // коды не повторяются, индекс допускается только после сущности. Комбобоксы делают
+      // некорректный выбор невозможным, но валидатор дублирует проверку на случай
+      // программной сборки имени.
+      string grammarError;
+      if (!VelumTemplateCatalogRules.TryValidateParameterName(newName, _repository, out grammarError))
+      {
+        MessageBox.Show(this,
+            grammarError ?? "Имя параметра не соответствует грамматике справочника.",
+            "Имя параметра", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         return;
       }
 
@@ -501,6 +654,36 @@ namespace Velum.UI.DocumentTemplates
           return Code + " — " + Meaning;
         }
       }
+
+      /// <summary>Текст элемента (для списков с текстовым отображением).</summary>
+      /// <returns>Подпись <see cref="Display"/>.</returns>
+      public override string ToString()
+      {
+        return Display;
+      }
+    }
+
+    /// <summary>
+    /// Элемент списка «Индекс»: значение суффикса (часть имени) и подпись. В отличие от
+    /// <see cref="CodeItem"/>, подписи «код — смысл» нет: индексные суффиксы не являются
+    /// токенами словаря и смысла не имеют — отображается сам суффикс.
+    /// </summary>
+    private sealed class IndexItem
+    {
+      /// <summary>Создаёт элемент списка.</summary>
+      /// <param name="value">Значение суффикса (пустая строка — служебная запись «(нет)»).</param>
+      /// <param name="display">Подпись в списке (сам суффикс или «(нет)»).</param>
+      internal IndexItem(string value, string display)
+      {
+        Value = value ?? string.Empty;
+        Display = display ?? string.Empty;
+      }
+
+      /// <summary>Значение суффикса (входит в имя параметра).</summary>
+      internal string Value { get; }
+
+      /// <summary>Подпись в списке (сам суффикс или «(нет)»).</summary>
+      internal string Display { get; }
 
       /// <summary>Текст элемента (для списков с текстовым отображением).</summary>
       /// <returns>Подпись <see cref="Display"/>.</returns>
