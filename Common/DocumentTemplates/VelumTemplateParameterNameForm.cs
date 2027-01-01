@@ -80,6 +80,7 @@ namespace Velum.UI.DocumentTemplates
       WireEvents();
       ApplyIcons();
       ApplyTooltips();
+      ApplyDropDownWidths();
     }
 
     /// <summary>
@@ -365,6 +366,29 @@ namespace Velum.UI.DocumentTemplates
       _btnApply.ImageAlign = ContentAlignment.MiddleLeft;
       _btnApply.Padding = new Padding(4, 0, 0, 0);
       _btnApply.TextAlign = ContentAlignment.MiddleCenter;
+    }
+
+    /// <summary>
+    /// Раскрывает выпадающие списки на 30% шире самого списка: по умолчанию ширина раскрывающегося
+    /// списка равна ширине комбобокса, и длинные значения («код — смысл») обрезались. Ширина
+    /// выставляется по событию <see cref="Control.DropDown"/> — когда комбобокс уже отразился
+    /// и его фактическая ширина известна (в конструкторе размер ещё не финален).
+    /// </summary>
+    private void ApplyDropDownWidths()
+    {
+      const double DropDownWidthFactor = 1.3;
+
+      EventHandler widen = (s, e) =>
+      {
+        ComboBox box = s as ComboBox;
+        if (box != null && box.Width > 0)
+          box.DropDownWidth = (int)(box.Width * DropDownWidthFactor);
+      };
+
+      foreach (ComboBox box in _codeBoxes)
+        box.DropDown += widen;
+
+      _cmbIndex.DropDown += widen;
     }
 
     /// <summary>Расставляет всплывающие подсказки.</summary>

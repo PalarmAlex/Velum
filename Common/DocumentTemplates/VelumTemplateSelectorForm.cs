@@ -1831,7 +1831,9 @@ namespace Velum.UI.DocumentTemplates
 
     /// <summary>
     /// Контекстное меню таблицы параметров: «Редактировать параметр» открывает
-    /// модальный сборщик имени по кодам справочника <c>parameter-codes.json</c>.
+    /// модальный сборщик имени по кодам справочника <c>parameter-codes.json</c>;
+    /// «Вверх»/«Вниз» перемещают выбранную строку на одну позицию (порядок строк
+    /// сохраняется в карточке при «Сохранить»).
     /// </summary>
     private void SetupParamsGridMenu()
     {
@@ -1840,12 +1842,21 @@ namespace Velum.UI.DocumentTemplates
           new ToolStripMenuItem("Редактировать параметр",
               TryLoadMenuBitmap("Modify.png"),
               (s, e) => EditSelectedParameterName()));
+      _paramsGrid.ContextMenuStrip.Items.Add(
+          new ToolStripMenuItem("Вверх",
+              TryLoadMenuBitmap("Up.png"),
+              (s, e) => MoveSelectedParamRow(-1)));
+      _paramsGrid.ContextMenuStrip.Items.Add(
+          new ToolStripMenuItem("Вниз",
+              TryLoadMenuBitmap("Down.png"),
+              (s, e) => MoveSelectedParamRow(+1)));
       _paramsGrid.ContextMenuStrip.Opening += OnParamsGridMenuOpening;
     }
 
     /// <summary>
-    /// Пункт «Редактировать параметр» доступен только администратору и только
-    /// при выбранной строке таблицы параметров.
+    /// Пункты контекстного меню таблицы параметров доступны только администратору
+    /// и только при выбранной строке; «Вверх» отключается на первой строке,
+    /// «Вниз» — на последней.
     /// </summary>
     /// <param name="sender">Источник события.</param>
     /// <param name="e">Аргументы события.</param>
@@ -1855,7 +1866,59 @@ namespace Velum.UI.DocumentTemplates
       if (menu == null || menu.Items.Count == 0)
         return;
 
-      menu.Items[0].Enabled = _isAdmin && _paramsGrid.CurrentRow != null;
+      bool rowSelected = _isAdmin && _paramsGrid.CurrentRow != null && !_paramsGrid.CurrentRow.IsNewRow;
+      menu.Items[0].Enabled = rowSelected;
+
+      if (menu.Items.Count > 2)
+      {
+        int index = rowSelected ? _paramsGrid.CurrentRow.Index : -1;
+        menu.Items[1].Enabled = rowSelected && index > 0;
+        menu.Items[2].Enabled = rowSelected && index >= 0 && index < _paramsGrid.Rows.Count - 1;
+      }
+    }
+
+    /// <summary>
+    /// Перемещает выбранную строку таблицы параметров на одну позицию вверх или вниз:
+    /// меняются местами значения ячеек всех колонок, метка статуса «не парсится»
+    /// (<c>row.Tag</c>) и подсказка ячейки имени. Порядок строк сохраняется в карточке
+    /// при «Сохранить» (сборка параметров обходит строки по порядку).
+    /// </summary>
+    /// <param name="delta">-1 — вверх, +1 — вниз.</param>
+    private void MoveSelectedParamRow(int delta)
+    {
+      if (!_isAdmin)
+        return;
+
+      _paramsGrid.EndEdit();
+      DataGridViewRow row = _paramsGrid.CurrentRow;
+      if (row == null || row.IsNewRow)
+        return;
+
+      int target = row.Index + delta;
+      if (target < 0 || target >= _paramsGrid.Rows.Count)
+        return;
+
+      DataGridViewRow other = _paramsGrid.Rows[target];
+
+      // Значения ячеек всех колонок меняются местами.
+      foreach (DataGridViewColumn column in _paramsGrid.Columns)
+      {
+        object value = row.Cells[column.Index].Value;
+        row.Cells[column.Index].Value = other.Cells[column.Index].Value;
+        other.Cells[column.Index].Value = value;
+      }
+
+      // Метка статуса «не парсится» и подсказка ячейки имени следуют за строкой.
+      object tag = row.Tag;
+      row.Tag = other.Tag;
+      other.Tag = tag;
+
+      string tip = row.Cells["colParamName"].ToolTipText;
+      row.Cells["colParamName"].ToolTipText = other.Cells["colParamName"].ToolTipText;
+      other.Cells["colParamName"].ToolTipText = tip;
+
+      // Выделение остаётся на перемещённой строке.
+      _paramsGrid.CurrentCell = _paramsGrid.Rows[target].Cells["colParamName"];
     }
 
     /// <summary>

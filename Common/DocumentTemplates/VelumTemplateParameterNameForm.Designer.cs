@@ -129,7 +129,7 @@ namespace Velum.UI.DocumentTemplates
             this._codeColumn1.RowCount = 2;
             this._codeColumn1.RowStyles.Add(new System.Windows.Forms.RowStyle());
             this._codeColumn1.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Percent, 100F));
-            this._codeColumn1.Size = new System.Drawing.Size(168, 52);
+            this._codeColumn1.Size = new System.Drawing.Size(126, 52);
             this._codeColumn1.TabIndex = 0;
             // 
             // _lblCode1
@@ -139,7 +139,7 @@ namespace Velum.UI.DocumentTemplates
             this._lblCode1.Location = new System.Drawing.Point(3, 0);
             this._lblCode1.Margin = new System.Windows.Forms.Padding(3, 0, 3, 3);
             this._lblCode1.Name = "_lblCode1";
-            this._lblCode1.Size = new System.Drawing.Size(162, 13);
+            this._lblCode1.Size = new System.Drawing.Size(120, 13);
             this._lblCode1.TabIndex = 0;
             this._lblCode1.Text = "Тип";
             // 
@@ -150,7 +150,7 @@ namespace Velum.UI.DocumentTemplates
             this._cmbCode1.FormattingEnabled = true;
             this._cmbCode1.Location = new System.Drawing.Point(3, 19);
             this._cmbCode1.Name = "_cmbCode1";
-            this._cmbCode1.Size = new System.Drawing.Size(162, 21);
+            this._cmbCode1.Size = new System.Drawing.Size(120, 21);
             this._cmbCode1.TabIndex = 1;
             // 
             // _codeColumn2
@@ -160,13 +160,13 @@ namespace Velum.UI.DocumentTemplates
             this._codeColumn2.Controls.Add(this._lblCode2, 0, 0);
             this._codeColumn2.Controls.Add(this._cmbCode2, 0, 1);
             this._codeColumn2.Dock = System.Windows.Forms.DockStyle.Fill;
-            this._codeColumn2.Location = new System.Drawing.Point(168, 0);
+            this._codeColumn2.Location = new System.Drawing.Point(126, 0);
             this._codeColumn2.Margin = new System.Windows.Forms.Padding(0);
             this._codeColumn2.Name = "_codeColumn2";
             this._codeColumn2.RowCount = 2;
             this._codeColumn2.RowStyles.Add(new System.Windows.Forms.RowStyle());
             this._codeColumn2.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Percent, 100F));
-            this._codeColumn2.Size = new System.Drawing.Size(168, 52);
+            this._codeColumn2.Size = new System.Drawing.Size(126, 52);
             this._codeColumn2.TabIndex = 1;
             // 
             // _lblCode2
@@ -176,7 +176,7 @@ namespace Velum.UI.DocumentTemplates
             this._lblCode2.Location = new System.Drawing.Point(3, 0);
             this._lblCode2.Margin = new System.Windows.Forms.Padding(3, 0, 3, 3);
             this._lblCode2.Name = "_lblCode2";
-            this._lblCode2.Size = new System.Drawing.Size(162, 13);
+            this._lblCode2.Size = new System.Drawing.Size(120, 13);
             this._lblCode2.TabIndex = 0;
             this._lblCode2.Text = "Сущность";
             // 
@@ -187,7 +187,7 @@ namespace Velum.UI.DocumentTemplates
             this._cmbCode2.FormattingEnabled = true;
             this._cmbCode2.Location = new System.Drawing.Point(3, 19);
             this._cmbCode2.Name = "_cmbCode2";
-            this._cmbCode2.Size = new System.Drawing.Size(162, 21);
+            this._cmbCode2.Size = new System.Drawing.Size(120, 21);
             this._cmbCode2.TabIndex = 1;
             // 
             // _codeColumn3
@@ -197,13 +197,13 @@ namespace Velum.UI.DocumentTemplates
             this._codeColumn3.Controls.Add(this._lblCode3, 0, 0);
             this._codeColumn3.Controls.Add(this._cmbCode3, 0, 1);
             this._codeColumn3.Dock = System.Windows.Forms.DockStyle.Fill;
-            this._codeColumn3.Location = new System.Drawing.Point(336, 0);
+            this._codeColumn3.Location = new System.Drawing.Point(252, 0);
             this._codeColumn3.Margin = new System.Windows.Forms.Padding(0);
             this._codeColumn3.Name = "_codeColumn3";
             this._codeColumn3.RowCount = 2;
             this._codeColumn3.RowStyles.Add(new System.Windows.Forms.RowStyle());
             this._codeColumn3.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Percent, 100F));
-            this._codeColumn3.Size = new System.Drawing.Size(170, 52);
+            this._codeColumn3.Size = new System.Drawing.Size(126, 52);
             this._codeColumn3.TabIndex = 2;
             // 
             // _lblCode3
@@ -213,7 +213,7 @@ namespace Velum.UI.DocumentTemplates
             this._lblCode3.Location = new System.Drawing.Point(3, 0);
             this._lblCode3.Margin = new System.Windows.Forms.Padding(3, 0, 3, 3);
             this._lblCode3.Name = "_lblCode3";
-            this._lblCode3.Size = new System.Drawing.Size(164, 13);
+            this._lblCode3.Size = new System.Drawing.Size(120, 13);
             this._lblCode3.TabIndex = 0;
             this._lblCode3.Text = "Уточнитель";
             // 
@@ -224,7 +224,7 @@ namespace Velum.UI.DocumentTemplates
             this._cmbCode3.FormattingEnabled = true;
             this._cmbCode3.Location = new System.Drawing.Point(3, 19);
             this._cmbCode3.Name = "_cmbCode3";
-            this._cmbCode3.Size = new System.Drawing.Size(164, 21);
+            this._cmbCode3.Size = new System.Drawing.Size(120, 21);
             this._cmbCode3.TabIndex = 1;
             // 
             // _codeColumn4
