@@ -355,6 +355,23 @@ namespace Velum.UI.DocumentTemplates
     }
 
     /// <summary>
+    /// Безопасно читает <c>GetPathName</c> документа для диагностики (пустая строка при сбое).
+    /// </summary>
+    /// <param name="doc">Документ SolidWorks.</param>
+    /// <returns>Полный путь документа или пустая строка.</returns>
+    private static string SafeGetPathName(ModelDoc2 doc)
+    {
+      try
+      {
+        return doc == null ? string.Empty : (doc.GetPathName() ?? string.Empty);
+      }
+      catch
+      {
+        return string.Empty;
+      }
+    }
+
+    /// <summary>
     /// Привязывает файл шаблона к карточке и синхронизирует параметры.
     /// </summary>
     /// <param name="sw">Экземпляр SolidWorks (может быть <c>null</c>).</param>
@@ -1215,7 +1232,11 @@ namespace Velum.UI.DocumentTemplates
       // Имя размера задаётся через свойство Dimension.Name (set-аксессор set_Name есть
       // в обеих PIA). Метода SetName у размера НЕТ: InvokeMember «SetName» даёт
       // DISP_E_UNKNOWNNAME 0x80020006 (случай 159).
-      if (!TrySetComProperty(dim, "Name", newName))
+      // ВАЖНО (случай 161): свойству Name передаётся ТОЛЬКО часть до «@» (oldNamePart),
+      // без суффикса фичи. Суффикс «@Эскиз1» SolidWorks дописывает к FullName сам;
+      // если передать полное имя «hgt@Эскиз1», часть имени станет «hgt@Эскиз1» и
+      // FullName — «hgt@Эскиз1@Эскиз1» (двойная ссылка на фичу).
+      if (!TrySetComProperty(dim, "Name", oldNamePart))
       {
         error = "Не удалось переименовать размер «" + oldName + "» в «" + newName
             + "»: свойство Name не задано (см. журнал).";
@@ -1239,10 +1260,12 @@ namespace Velum.UI.DocumentTemplates
 
     /// <summary>
     /// Ищет в документе размер фичи <c>&lt;суффикс&gt;</c> (например <c>@Эскиз1</c>)
-    /// с заданным значением: перебирает D-номера <c>D1..D40</c> этого фичи, сравнивает
-    /// прочитанное значение с целевым (допуск 1e-6 — значения приходят из той же карточки).
+    /// с заданным значением: сначала обход DisplayDimension всех фич с сопоставлением
+    /// по имени фичи и значению (находит размеры, уже переименованные в карточках —
+    /// они больше не доступны по D-номерам), затем зондирование D-номеров
+    /// <c>D1..D40</c> этого фичи (запасной путь для ещё не переименованных размеров).
     /// </summary>
-    /// <param name="doc">Документ шаблона.</param>
+    /// <param name="doc">Документ SolidWorks.</param>
     /// <param name="featureSuffix">Суффикс имени после <c>@</c> вместе с <c>@</c>.</param>
     /// <param name="targetValue">Целевое значение (единицы карточки).</param>
     /// <returns>Найденный размер или <c>null</c>.</returns>
@@ -1254,6 +1277,55 @@ namespace Velum.UI.DocumentTemplates
         return null;
 
       int lengthUnit = ReadLengthUnit(doc);
+      string featureName = featureSuffix.TrimStart('@');
+
+      // Источник 1 (основной): обход DisplayDimension — находит уже переименованные размеры.
+      try
+      {
+        Feature feature = doc.FirstFeature() as Feature;
+        while (feature != null)
+        {
+          try
+          {
+            bool matchFeature = string.Equals(ReadFeatureName(feature), featureName,
+                StringComparison.OrdinalIgnoreCase);
+            DisplayDimension dispDim = feature.GetFirstDisplayDimension() as DisplayDimension;
+            while (dispDim != null)
+            {
+              try
+              {
+                Dimension dim = dispDim.GetDimension() as Dimension;
+                if (dim != null && matchFeature)
+                {
+                  string dimName = ReadDimensionFullName(dim);
+                  double? value = TryReadDimensionValue(doc, dim, dimName, lengthUnit);
+                  if (value.HasValue && Math.Abs(value.Value - targetValue) <= 1e-6)
+                  {
+                    Logger.Info("Velum template parameter sync: размер «" + dimName
+                        + "» найден обходом DisplayDimension (значение "
+                        + value.Value.ToString(CultureInfo.InvariantCulture) + ")");
+                    return dim;
+                  }
+                }
+              }
+              catch { /* размер может быть недоступен */ }
+
+              object current = dispDim;
+              dispDim = feature.GetNextDisplayDimension(current) as DisplayDimension;
+            }
+          }
+          catch { /* не все фичи поддерживают DisplayDimension */ }
+
+          try { feature = feature.GetNextFeature() as Feature; }
+          catch { break; }
+        }
+      }
+      catch (Exception ex)
+      {
+        Logger.Warning("Velum template parameter sync: ошибка обхода DisplayDimension в FindDimensionByValue — " + ex.Message);
+      }
+
+      // Источник 2 (запасной): зондирование D-номеров — для ещё не переименованных размеров.
       for (int n = 1; n <= MaxProbedFeatureDimensions; n++)
       {
         string candidate = "D" + n.ToString(CultureInfo.InvariantCulture) + featureSuffix;
@@ -1265,7 +1337,12 @@ namespace Velum.UI.DocumentTemplates
 
           double? value = TryReadDimensionValue(doc, dim, candidate, lengthUnit);
           if (value.HasValue && Math.Abs(value.Value - targetValue) <= 1e-6)
+          {
+            Logger.Info("Velum template parameter sync: размер «" + candidate
+                + "» найден зондированием D-номера (значение "
+                + value.Value.ToString(CultureInfo.InvariantCulture) + ")");
             return dim;
+          }
         }
         catch { /* размер с таким номером нет */ }
       }
